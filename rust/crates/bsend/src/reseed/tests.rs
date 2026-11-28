@@ -1822,6 +1822,34 @@ fn release_tech_tokens_are_reordered_in_place() {
 }
 
 #[test]
+fn longpt_moves_region_before_source() {
+    // 实站标题：Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE。
+    // 通用重排会先排片源再排地区；LongPT 这一站要把地区挪回片源前。
+    assert_eq!(
+        normalize_title_for_site(
+            "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE",
+            "longpt"
+        ),
+        "Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE"
+    );
+    // 地区本来就在片源前时不动；其他站也不跟着改。
+    assert_eq!(
+        normalize_title_for_site(
+            "Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE",
+            "longpt"
+        ),
+        "Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE"
+    );
+    assert_eq!(
+        normalize_title_for_site(
+            "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE",
+            "other"
+        ),
+        "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE"
+    );
+}
+
+#[test]
 fn hdr10_tag_detected_from_uhd_title() {
     let info = ReleaseInfo {
         name: "Movie.2024.2160p.UHD.BluRay.HDR10.x265-GRP".into(),
@@ -1857,6 +1885,25 @@ fn longpt_site_tags_add_high_frame_and_hdr() {
     let tags = wanted_tags_for_site("longpt", &hd);
     assert!(tags.contains(&"HDR"), "{tags:?}");
     assert!(!wanted_tags_for_site("other", &hd).contains(&"HDR"));
+}
+
+#[test]
+fn longpt_high_douban_score_adds_high_score_tag() {
+    // LongPT 51416 的真实退审：豆瓣 8.5/10，未勾「高分」。
+    let info = ReleaseInfo {
+        descr: "◎豆瓣评分\u{a0}8.5/10 (232790 人评价)\n◎豆瓣链接 https://movie.douban.com/subject/1919245/".into(),
+        ..Default::default()
+    };
+    let tags = wanted_tags_for_site("longpt", &info);
+    assert!(tags.contains(&"高分"), "{tags:?}");
+    assert!(!wanted_tags_for_site("other", &info).contains(&"高分"));
+
+    let low = ReleaseInfo {
+        descr: "<b>豆瓣评分</b> 7.9/10".into(),
+        ..Default::default()
+    };
+    assert!(!wanted_tags_for_site("longpt", &low).contains(&"高分"));
+    assert_eq!(longpt_douban_score("没有评分"), None);
 }
 
 #[test]
@@ -2199,13 +2246,13 @@ fn form_parsing_scoped_to_upload_form() {
 
 #[test]
 fn form_action_does_not_fall_back_to_donation_form() {
-    // longpt 实测：upload.php 里只有 bonusrain.php 捐款表单，没有上传表单。
-    // 不能退回整页取第一个 form，否则会把种子 POST 到捐款接口。
+    // 只有 bonusrain.php 捐款表单、没有上传表单时，不能退回整页取第一个 form，
+    // 否则会把种子 POST 到捐款接口。LongPT 登录后另有 takeupload.php 真表单，不靠这条覆盖。
     let page = r#"<form action="bonusrain.php" method="post">
 <input type="hidden" name="action" value="donate"><input type="number" name="amount"></form>"#;
     assert!(upload_form_block(page).is_none());
     assert_eq!(
-        form_action(page, &Url::parse("https://longpt.org/upload.php").unwrap()),
+        form_action(page, &Url::parse("https://example.org/upload.php").unwrap()),
         None
     );
 }
@@ -3283,6 +3330,17 @@ fn descr_order_skipped_when_rule_unconfigured() {
     assemble_descr_by_order(&mut prep, &rules, Some(&ctx));
     assert_eq!(submitted_descr(&prep, ""), before);
     assert_eq!(prep.fields, fields_before);
+}
+
+#[test]
+fn carpt_boilerplate_is_stripped_for_longpt() {
+    // Coraline 源页 CarPT 的两段声明：第一段没有裸域名，第二段只有中文站名 CarPT。
+    let src = "[quote]\n本站所有资源均为网友上传，仅供试看，请于下载后24小时内删除。\n[/quote]\n\n[quote]\n您的保种是PT站长久发展的重要保证！感谢您对CarPT的支持~\n[/quote]\n\n正文";
+    let (out, removed) = strip_cross_site_boilerplate(src, "https://longpt.org/takeupload.php");
+    assert_eq!(removed, 2, "{out}");
+    assert!(!out.to_lowercase().contains("carpt"), "{out}");
+    assert!(!out.contains("本站所有资源均为网友上传"), "{out}");
+    assert!(out.contains("正文"), "{out}");
 }
 
 #[test]

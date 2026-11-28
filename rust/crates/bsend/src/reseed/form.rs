@@ -2026,8 +2026,8 @@ pub(super) fn select_summary(prep: &PreparedUpload) -> String {
 }
 
 /// 明显不是上传处理页的端点 basename：导航搜索/奖励/登录/索引/列表/详情一类。
-/// 命中即中止提交——绝不能把种子 POST 到错误接口（longpt 被解析到 bonusrain.php、
-/// tangpt 被解析到 search.php 就是这类误配）。
+/// 命中即中止提交——绝不能把种子 POST 到错误接口（捐款 `bonusrain.php`、
+/// 搜索 `search.php` 就是这类误配）。
 pub(super) const NON_UPLOAD_ENDPOINTS: &[&str] = &[
     "search.php",
     "bonusrain.php",
@@ -2813,11 +2813,24 @@ pub(super) fn strip_cross_site_boilerplate(descr: &str, form_url: &str) -> (Stri
         let end = start + end_rel + "[/quote]".len();
         let block = &rest[start..end];
         let lower = block.to_lowercase();
-        let has_promo = ["本站(", "您的保种是(", "免责声明", "小提示"]
-            .iter()
-            .any(|p| lower.contains(p));
+        let has_promo = [
+            "本站(",
+            "本站所有资源均为网友上传",
+            "您的保种是",
+            "免责声明",
+            "小提示",
+        ]
+        .iter()
+        .any(|p| lower.contains(p));
         let mut foreign = false;
+        // 源站常见“本站所有资源均为网友上传”“您的保种是PT站…”这类固定声明，
+        // 即使没写源站域名/英文名，也只在块里没有目标站标识时按源站残留清掉。
+        let generic_source_promo =
+            lower.contains("本站所有资源均为网友上传") || lower.contains("您的保种是pt站");
         if has_promo {
+            if generic_source_promo && !lower.contains(&target_label.to_lowercase()) {
+                foreign = true;
+            }
             for site in crate::sites::builtin_sites() {
                 let Some(host) = crate::sites::url_host(site.url) else {
                     continue;

@@ -32,7 +32,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | --- | --- | --- | --- | --- |
 | ptzone | 可发 | 已发布 2 条；标题补年份、`team_sel` 自动选 `Other` | https://ptzone.xyz/details.php?id=194730 ｜ `2c5fc00e…`；历史 190916 | 2026-11-28 新发《伪装者》194730，作者 `Schalkiii`、创建 13:59:41；回包 `existed=1` 但页面作者/时间证明是新发。已挂回 qB、校验 100%，tracker 仍 `status=1`，覆盖 `verifying` |
 | kufei | 可发 | 已发布，五项发布检查全过 | https://kufei.org/details.php?id=141933 ｜ `266fbb06…` | 没有独立的 MediaInfo/IMDb 字段，内容并入简介 |
-| longpt | 上传入口未定位（2026-11-27 复核） | 2026-11-22 已发布 51065；11-27 复核 `upload.php` 只有 `bonusrain.php` 捐款表单（hidden + number，0 个 file input），`takeupload.php` GET 只回“上传失败！”页；11-28 复核已补「HDR」「英字」「高分」，站点页出现本账号做种 | https://longpt.org/details.php?id=51065 ｜ `91882f95…` | 程序现在按 `no-form` 中止，不再把种子 POST 到捐款接口；真实上传入口仍未定位，v1 暂不支持 |
+| longpt | 可发（2026-11-29 复核） | 2026-11-29 已新发 51416（Coraline 1080p BD50），详情页作者 `Schalkiii`、43.71 GB、5 张图；带有效登录态访问 `upload.php` 同时有 `bonusrain.php` 捐款表单和 `takeupload.php` 真上传表单（file input + textarea），旧 `no-form` 是抓页时没带有效登录态，不是站点没有入口 | https://longpt.org/details.php?id=51416 ｜ 上传构造 `cfa97ef0…`，站点改写后 `c70ce0e0…` | 标题按站点习惯把地区放在片源前（`1080p USA Blu-ray AVC …`）；源页豆瓣 8.5/10，站点自动审核退审要求「高分」，已补标签 13、等自动重审；qB 已挂回、校验 100%，tracker 仍 `status=1`，站点页当时 0 做种者，覆盖 `review_rejected`，不能写成已做种 |
 | tangpt | 可发 | 已发布，五项发布检查全过 | https://www.tangpt.top/details.php?id=72943 ｜ `2c7da189…` | 第一次抓到的是搜索表单；TLS 需要跳过校验 |
 | ptlgs | 可发 | 已发布，五组下拉全填 | https://ptlgs.org/details.php?id=115117 ｜ `aa85a3ad…` | 硬性要求海报、至少 3 张截图（总图 ≥4）、MediaInfo；没有 DDP/E-AC3 |
 | dragonhd | 可发 | 已发布并挂回 | https://www.dragonhd.xyz/details.php?id=48745 ｜ `bac2dd51…` | 中字、国语、HDR10 标签要人工补 |
@@ -96,7 +96,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | 站点 | 结果 | 详情页 | 备注 |
 | --- | --- | --- | --- |
 | baozi | 2 条，等审核 | https://p.t-baozi.cc/details.php?id=83738 | 波洛 294GB、知否；已挂回 qB |
-| longpt | 1 条，等审核 | https://longpt.org/details.php?id=51248 | 知否；第二条上传页只有 `bonusrain.php` 捐款表单，程序按 `no-form` 中止，未发 |
+| longpt | 1 条，等审核 | https://longpt.org/details.php?id=51248 | 知否；当时第二条上传页只有 `bonusrain.php` 捐款表单，程序按 `no-form` 中止、未发。2026-11-29 复核：带有效登录态有 `takeupload.php` 真表单，旧结论是抓页没带登录态 |
 | ptcafe | 1 条新发 + 1 条同 hash 已做种 | https://ptcafe.club/details.php?id=137250 | 伪装者 137250；人民的名义 https://ptcafe.club/details.php?id=137241 是原种已挂 ptcafe tracker，qB progress=1，按 `bsend pull` 复核记为 `seeding` |
 | ptfans | 2 条已发布（11-26 复核受限，见 2.1/第 3 节） | https://ptfans.cc/details.php?id=11125 | 知否、人民的名义；2026-11-26 Coraline 被归到 H 漫/动漫区、源详情页超时，配置 note 仍写 `publishEnabled false` |
 | pthome | 1 条已发布 + 1 条已存在补挂 | https://www.pthome.net/details.php?id=284810 | 金枝欲孽 78566 已补挂 |
@@ -182,7 +182,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | kufei | 默认 | 没有独立 MediaInfo/IMDb 字段，内容并进简介；上传回包正文可能才带唯一详情链接 |
 | lajidui | `processing_sel`=文件容器（MP4/MKV）；`source_sel`=地区；`team_sel`=制作组 | 2026-11-26 起程序按容器、地区、名尾制作组自动填；制作组不在站点列表时选 Other，不冒充驻站组 |
 | lemonhd | 默认（无规则） | 站上会改写元信息，按 pieces + 文件清单核对（白名单仅日志）；回包可能不给详情链接，必要时下载目标种补挂 |
-| longpt | 自动审核看标签：60fps 要「高帧」、HDR 要「HDR」、豆瓣高分要「高分」；上传入口仍按 `no-form` 保守中止 | 2026-11-28 复核：51248 补「高帧」、51065 补「HDR」「英字」「高分」后，站点页标签已出现、断种警告消失；51065 的 qB 目标是独立种 `91882f95…`，不要把它和 0ff 同内容种 `ae9d48d6…` 混成一条。`upload.php` 仍只有 `bonusrain.php` 捐款表单，真实入口未定位，v1 不硬发 |
+| longpt | 自动审核看标签：60fps 要「高帧」、HDR 要「HDR」、豆瓣 8 分以上要「高分」；带登录态上传页有 `takeupload.php` 真表单 | 2026-11-28 复核：51248 补「高帧」、51065 补「HDR」「英字」「高分」后，站点页标签已出现、断种警告消失；51065 的 qB 目标是独立种 `91882f95…`，不要把它和 0ff 同内容种 `ae9d48d6…` 混成一条。2026-11-29 带有效登录态抓 `upload.php`，除 `bonusrain.php` 捐款表单外还有 `takeupload.php` 真表单（file input + textarea）；旧“只有捐款表单”是没带登录态，已真发 [51416](https://longpt.org/details.php?id=51416)；51416 又因豆瓣 8.5 分未勾「高分」被退审，已补标签 13、等自动重审 |
 | luckpt | LuckAudit 官方预审；BDRip → `medium_sel=Encode(7)`；每日 20；链接 + MediaInfo | 预审 100/100 才发；截图不足先换图，不靠关图门禁；表单没有 BDRip 档。LuckAudit 还查“中字”标签：标题/简介有中文字幕时必须勾「中字」（LuckPT 表单值 6；23 是「原创」，不要混）。2026-11-28 的 61102 旧拒绝里写中字未选，但实际编辑页已勾中字=6，旧拒绝原因已不成立。程序侧 `preflight` 对幸运站把这条记硬错误，`enforce_chinese_sub_tag` 再按最终勾选查一次；官方 LuckAudit 仍是最终证据，不能把“预检通过”当成预审通过 |
 | ptba | 默认 | 站上改写 `info.source`，按 pieces + 文件清单核对（白名单仅日志）；下载目标种后核对 pieces 和文件清单，不要求标题一字不差 |
 | ptcafe | 默认（无规则） | 同 hash 先查 tracker/progress；不要把“同 hash”直接当已做种 |
@@ -390,7 +390,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 | 站点 | 最新站内信/页面事实 | 本轮处理 | 当前状态 |
 |---|---|---|---|
-| LongPT | 78748（2 天 23 时前）51248 未勾「高帧」；78660（4 天前）51065 断种提醒 | 51248 补「高帧」；51065 补「HDR」「英字」「高分」；51065 的 qB tracker 从 33 位错误 passkey 改回 32 位，站点同伴表已出现 `Schalkiii`、断种警告消失 | [51248](https://longpt.org/details.php?id=51248) 标签“高帧 完结”；[51065](https://longpt.org/details.php?id=51065) 站点页已有本账号做种、断种警告消失；上传入口仍未定位，程序继续按 `no-form` 不硬发 |
+| LongPT | 78748（2 天 23 时前）51248 未勾「高帧」；78660（4 天前）51065 断种提醒 | 51248 补「高帧」；51065 补「HDR」「英字」「高分」；51065 的 qB tracker 从 33 位错误 passkey 改回 32 位，站点同伴表已出现 `Schalkiii`、断种警告消失 | [51248](https://longpt.org/details.php?id=51248) 标签“高帧 完结”；[51065](https://longpt.org/details.php?id=51065) 站点页已有本账号做种、断种警告消失；2026-11-29 已确认 `takeupload.php` 真入口并新发 [51416](https://longpt.org/details.php?id=51416) |
 | AGSVPT | 647086（14 时前）546963 简介顺序拒绝；647085 同时间“种子被编辑”；646994 是 1 天 23 时前旧拒绝 | 把海报移到 `kdescr` 最前，顺序改为“海报→文字→截图”，`edited=1` | [546963](https://www.agsvpt.com/details.php?id=546963) 仍显示 `( 禁止 )` 和旧拒绝横幅；站点没有用户侧“重新审核”按钮，只能等管理重审。不重复提交，不发站内信 |
 | UBits | 1604294（3 天 1 时前）“被站点管理员审核通过”；1604480（1 天 17 时前）候选通过；1604226 是 3 天 7 时前旧拒绝 | 不需要再改种子；核对详情页 | [379266](https://ubits.club/details.php?id=379266) 页面已显示 `(通过)`，同伴表有 `d492602647` 上传 98.80 GB；旧“页面仍标不通过”结论作废 |
 | 熊猫 | 492589 审核通过 1 时 3 分前；492588 编辑 1 时 3 分前；492590 拒绝 1 时前但正文原因为空；492591 标记未审核 1 时前；492527 是 10 时前简介顺序拒绝 | 141840 已按“转载出处→制作说明→海报→简介→info→截图”重排，完整 MediaInfo 放独立框，`edited=1` | [141840](https://pandapt.net/details.php?id=141840) 标题旁绿色 `title="通过"`、1 做种者、18 下载者。页面证据强于“拒绝原因为空”的消息，按页面通过记录；等下一轮消息再确认，不重复提交 |
@@ -416,8 +416,8 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | 收敛层 | 站点/规则 | 现状 | 下一步 |
 |---|---|---|---|
 | 已收敛，代码会拦 | 全站单 tracker、上传后立即挂回、pieces/文件清单核对、剪死图、图片底线、标题技术参数顺序、完结去 `Complete`、青蛙 `Blu-ray`→`BluRay`、青蛙蓝光/原盘要 BDInfo、熊猫六段简介、hdvideo 地区/剧情必填 | 已在 `gates.rs`、`reseed/`、配置里执行；发布前会阻断或自动修正 | 保持，不为个别站关掉硬规则 |
-| 半收敛，已补自动化 | 青蛙/AGSVPT 海报必须在简介文字之前；LongPT 60fps→「高帧」、HDR→「HDR」；跨站整体复制简介要删掉源站免责声明/保种提示 | 2026-11-28 已加 `posterFirst`、`strip_cross_site_boilerplate`（`gates.rs`/`config.rs`/`form.rs`）和 `wanted_tags_for_site`（`reseed.rs`），补了三条单测；当前全量 578 条测试、fmt/clippy 绿；凤凰 39168 已用真实种子回放并修好 | 真站回放确认字段落点；AGSVPT 复审结果出来后核对 |
-| 未收敛，仍需人工或补代码 | AGSVPT「方舟计划」入选条件、LongPT 真实上传入口和 `User` 等级发布时段、杏坛书籍专业分类/ISBN、haoxue 单页应用、audiences 的 Turnstile 判重、站点临时改规则和人工主观审核 | 这些不是“配置漏填”，是站点侧条件或外部链路；杏坛、haoxue 已明确移出自动名单；杏坛封面转官方图床已改成程序自动（2026-11-28），不再算人工缺口；AGSVPT 546963 虽有「⛵方舟」标签，仍因海报顺序被拒，说明“有标签≠会通过” | 规则表继续逐站记；只有能确定性判定的才进门禁，主观条件不硬编码成“所有种子” |
+| 半收敛，已补自动化 | 青蛙/AGSVPT 海报必须在简介文字之前；LongPT 60fps→「高帧」、HDR→「HDR」、豆瓣 8 分以上→「高分」、地区放在片源前；跨站整体复制简介要删掉源站免责声明/保种提示 | 2026-11-28 已加 `posterFirst`、`strip_cross_site_boilerplate`（`gates.rs`/`config.rs`/`form.rs`）和 `wanted_tags_for_site`（`reseed.rs`）；2026-11-29 又把 CarPT 这类不带括号的“本站所有资源均为网友上传”“您的保种是PT站”纳入清洗，LongPT 标题加 `longpt_region_before_source`，豆瓣 8 分以上自动补「高分」；当前全量 581 条测试、fmt/clippy 绿；凤凰 39168 和 LongPT 51416 已用真实种子回放 | 真站回放确认字段落点；51416 补高分后等自动重审；AGSVPT 复审结果出来后核对 |
+| 未收敛，仍需人工或补代码 | AGSVPT「方舟计划」入选条件、LongPT `User` 等级发布时段、杏坛书籍专业分类/ISBN、haoxue 单页应用、audiences 的 Turnstile 判重、站点临时改规则和人工主观审核 | 这些不是“配置漏填”，是站点侧条件或外部链路；LongPT 真实上传入口 2026-11-29 已确认并真发 51416，不再算入口缺口；51416 已补「高分」但站点页面仍挂旧退审文案，等自动重审；杏坛、haoxue 已明确移出自动名单；杏坛封面转官方图床已改成程序自动（2026-11-28）；AGSVPT 546963 虽有「⛵方舟」标签，仍因海报顺序被拒，说明“有标签≠会通过” | 规则表继续逐站记；只有能确定性判定的才进门禁，主观条件不硬编码成“所有种子” |
 | 外部依赖 | 图床/WAF/TLS/Cloudflare、站点详情页超时、收件箱 `messages.php` 连接重置 | 只能用真实浏览器或重试兜底；`hdbao` 本轮仍 `ERR_CONNECTION_TIMED_OUT` | 收件箱巡检继续保留“打不开”的证据，不把失败写成干净 |
 
 **发布成功和做种成功要分开记（2026-11-28 补）**：
@@ -430,7 +430,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 **本轮新增的自动化**：
 
 - `posterFirst`：青蛙、AGSVPT 默认开启；提交前把简介第一张 `[img]` 图提到最前，已合规的简介不动，后面的截图顺序不变。代码在 `gates::SiteRules`、`CoverageSettings::rules_for`、`reseed/form.rs`。
-- `strip_cross_site_boilerplate`：`reseed/form.rs` 提交前删掉“引用块里有源站 bare host”的整段；只删源站引用，目标站自己的 `[quote]` 保留；已有单测覆盖“删源站引用、保留目标站引用”。
+- `strip_cross_site_boilerplate`：`reseed/form.rs` 提交前删掉“引用块里有源站 bare host”的整段；只删源站引用，目标站自己的 `[quote]` 保留；2026-11-29 又识别“本站所有资源均为网友上传”“您的保种是”等固定声明，即使没有括号或源站域名、只要块里没有目标站标识也按源站残留删除；已有单测覆盖“删源站引用、保留目标站引用”和 CarPT 两条声明。
 - LongPT 站点标签：`wanted_tags_for_site` 在通用标签后补「高帧」「HDR」；只对 `longpt` 生效，避免影响其他站。
 - 收件箱扫描脚本：`scripts/scan-site-messages.py`，按配置里的站点和 `cookies.json` 并发读 `messages.php`，输出 `artifacts/site-message-scan3-20261128.json`；它只读，不点消息、不回信。另加 `scripts/browser-inbox-check.py` 用真实浏览器补读打不开的站。
 - 图片与编辑脚本：`scripts/seed-images.py` 新增 `--poster-file`，`upload_pixhost` 改成 6 次重试（20 秒超时、间隔 4 秒）；`scripts/edit-seed.py` 的 cookie 值先 `unquote` 再设置，编辑页 GET 改成 6 次重试（每次 25 秒、间隔 4 秒）。
@@ -439,7 +439,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 **本轮补读的站内规则**（只记和发布/审核直接相关的）：
 
 - **AGSVPT**（`rules.php` + FAQ）：标题严禁非英文字符；副标题可以用中文，但不能含广告/求种；电影电视剧必须有 IMDb 等外链；简介必须有海报/横幅/封面，尽可能有截图、文件详情、演职员和剧情；MediaInfo 要规范、不能放正文；不得改动种审员修改（上传者可以修正错误）。`方舟计划` 是 `torrents.php?tag_id=52` 的标签/专区，规则页和 FAQ 都没写入选条件，不能给所有种子自动勾 52；546963 已有「⛵方舟」标签，仍因海报顺序被 `(禁止)`。
-- **LongPT**（`rules.php` + FAQ）：规则模板和 AGSVPT 同一套，标题/副标题/外链/海报要求相同；FAQ 写明“只有授权用户才能发布种子”，`User` 等级只能在周六 12:00–周日 23:59 发布；`upload.php` 仍只有 `bonusrain.php` 捐款表单，真实上传入口没定位，程序继续按 `no-form` 中止。
+- **LongPT**（`rules.php` + FAQ）：规则模板和 AGSVPT 同一套，标题/副标题/外链/海报要求相同；FAQ 写明“只有授权用户才能发布种子”，`User` 等级只能在周六 12:00–周日 23:59 发布。**2026-11-29 复核：带有效登录态访问 `upload.php` 会同时返回 `bonusrain.php` 捐款表单和 `takeupload.php` 真上传表单（file input + textarea）；没有登录态才是登录页，旧“只有捐款表单、按 `no-form` 中止”的结论是抓页没带有效登录态，已作废。** 当日已真发 [51416](https://longpt.org/details.php?id=51416)，标题按站点习惯把地区放在片源前；表单没有「原生原盘」复选框，通用的“请发布后手动补”警告对这条没有可执行动作。
 - **杏坛**（`rules.php` + 论坛指南）：只收专业/学术资源；单资源为主，不允许大包/集合（独家大包走大包专区）；同系列有连续/从属关系才可合发；期刊按年发；小说只收近现代经典/获奖作品；论文只收付费文献；标题只写书名/视频名，不带作者、出版社、无关符号；翻译版/外文版按站内格式；作者/译者用 `&` 连接；出版社、出版年、ISBN/DOI 必填或写“暂无”；封面、目录、正文截图要有；**封面必须转到杏坛官方图床 `img.xingtan.one`**；书籍格式多选一；专业资源勾 HR；标签“确认”是提交审核标志。官方图床登录页是 `https://img.xingtan.one/login`，注册页是 `https://img.xingtan.one/register`；`/upload` 本身要登录。2026-11-28 已把 456304 的封面转到官方图床：编辑页没有独立的封面字段，封面是 `descr` 第一张 `[img]`；编辑后站点会问“是否需要添加确认标签?”，要选“是”，否则只留「修正」、没有「确认」。当前详情页仍是 `[免费] 剩余 1 天 15 时`、标题旁 `title="未审"`，不是审核通过；封面已合规，审核状态另算。**2026-11-28 起封面转存不再手工**：程序在正式提交前自动上传简介首图到 `img.xingtan.one` 并替换；登录态失效会明确中止，dry-run 不触发上传。杏坛仍只支持书籍/PDF 等类目，影视类目不在自动化范围。
 - **haoxue**：`rules.php` 6 次直连均 `ReadTimeout`，没有读到；站点是单页应用，静态上传表单走不了，已移出自动名单。
 - **凤凰**（`rules.php`）：副标题不含广告/求种；影视必须有 IMDb 外链；必须有海报/横幅/封面；不要改管理员修改（上传者可以修正错误）。39168 被 admin 编辑后留下的跨站免责声明和死图，按这条清理，没有回滚管理员改动。
@@ -463,6 +463,37 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 **8 条 `verifying` 的真正原因**：逐条拿 announce URL 直接请求，hdvideo、ptzone、sbpt 回 `Banned Client, Please goto ... acceptable clients`，pthome 回 `Anti-Cheater`。当前 qBittorrent 5.3.0 被这些站禁用，qB 顶层 tracker 因此一直 `status=1`；种子已挂回、本地校验 100%，但站点没有接受这次 announce。换站点允许的客户端之前，不能写成“已做种”。这不是漏挂，也不是站点没这条种子。
 
 **旧草稿清理**：22 条 note 命中“旧草稿 / 批量测试清理”的 `failed` 改成 `skipped`，`failed` 从 47 降到 23。`skipped` 只表示这轮不自动发，不是站点拒绝；要发仍要重新生成草稿。
+
+### 2.15 2026-11-29 LongPT 真实入口确认、新发 51416 与补高分标签
+
+**旧结论作废**：此前 `doc/SITES.md`、`doc/ROADMAP.md`、`doc/ARCHITECTURE.md` 都写“LongPT `upload.php` 只有 `bonusrain.php` 捐款表单，程序按 `no-form` 中止”。2026-11-29 用 `cookies.json` 里 `longpt.org` 的登录态、经本机 7890 代理重抓 `https://longpt.org/upload.php`，页面同时存在两个 form：`bonusrain.php`（捐款）和 `takeupload.php`（真实上传，含 file input、textarea、23 个 input、11 个 select）。没有 cookie 时返回登录页；直连 `upload.php` 仍超时，走代理 200。**旧 `no-form` 是抓页没带有效登录态，不是站点没有表单。** 用程序跑 `formcheck --sites longpt` 也返回 ok。
+
+**两条草稿**：`reseed --site longpt --draft 1` 是《伪装者》HDTV，源 hdsky 27637，被“MediaInfo 为空”阻断，本地没有内容落地路径，未发；`reseed --site longpt --draft 2` 是 `Coraline (2009) - BD50 (Shout! Factory)`，源 CarPT 198553，预检通过。
+
+**真发前修的两处，不是手点站点表单**：
+
+1. **标题地区位置**：通用重排输出 `Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE`，LongPT 实站习惯是 `1080p USA Blu-ray AVC ...`，地区在片源前。`reseed.rs` 新增 `longpt_region_before_source`，只对 `longpt` 生效，把地区 token 挪回片源前；单测 `longpt_moves_region_before_source`。
+2. **CarPT 源站声明残留**：源简介开头两段 `[quote]` 分别是“本站所有资源均为网友上传……”和“您的保种是PT站……感谢您对CarPT的支持~”。旧的 `strip_cross_site_boilerplate` 只认“本站(”或“您的保种是(”这类带括号的写法，两段都没删掉。现在识别“本站所有资源均为网友上传”“您的保种是”等固定声明；块里没有目标站标识就按源站残留删除。单测 `carpt_boilerplate_is_stripped_for_longpt`。复核后简介删掉 2 段，从 11,780 字节降到 11,139 字节，开头变为正常的“花絮介绍”。
+
+**站内同片核对**：LongPT 只搜到 2160p WEB-DL、2160p WEB-DL HEVC 两个 Coraline 版本，没有 1080p/Blu-ray；本条是版本缺口，按“站上有同名其他版本照样发”的规则继续。
+
+**发布结果**：
+- 详情页：[https://longpt.org/details.php?id=51416](https://longpt.org/details.php?id=51416)
+- 标题：`Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE`
+- 作者：`Schalkiii`；大小 43.71 GB；`[免费]` 剩余 14 天 23 时；简介 5 张图（豆瓣海报 1 张 + pixhost 截图 4 张）
+- 上传构造 hash：`cfa97ef0c29c71831dedc79bf2a9efc0da91583a`
+- 站点改写后目标 hash：`c70ce0e00c0b97102381ab3ce014d4269489543f`
+- pieces 和文件清单一致（178 个文件，46,931,099,631 字节）；站点改写了 `info.source`/标题，程序按 pieces 和文件清单放行挂回
+- 已从 LongPT 下载站点种子加入 qB，只挂 LongPT tracker，progress=1，state=`stalledUP`
+- `auto-audit.jsonl` 新增 `result=posted_verifying`、`manual=true`、URL 51416 的记录
+
+**站点自动审核退审：缺「高分」标签**：`bsend followup --sites longpt` 读到站内结论“【LongPT种子自动审核】：审核不通过，原因：【错误】：标签错误：豆瓣评分8分以上，【高分】未选择”。源页 CarPT 198553 的简介写着“豆瓣评分 8.5/10”，本条确实该勾「高分」。已给 `wanted_tags_for_site` 补 LongPT 专属规则：简介里“豆瓣评分”后第一段数字 ≥ 8.0 时自动加「高分」；新增单测 `longpt_high_douban_score_adds_high_score_tag`，低于 8 分和其他站不加。已发种子用 `scripts/edit-seed.py --site longpt --id 51416 --add-tag 13 --proxy http://127.0.0.1:7890 --apply` 补标签；编辑页回 302 `details.php?id=51416&edited=1`，复核编辑页 `tags[4][]=13`（高分）已勾选。页面仍挂着旧的退审文案和“修改完成后会自动进入待审队列”，截至本轮结束还没看到自动重审结果；覆盖记录仍是 `review_rejected`，不写成已通过。
+
+**做种确认还没完成**：LongPT `announce.php` 直连 20 秒超时；经 7890 代理不带 `passkey` 时能回 200（bencode 的 `Missing key: info_hash`），带 `passkey`/`info_hash` 和 qBittorrent/5.3.0 UA 的完整 announce 现在能回 200 成功 bencode（`complete 0 / incomplete 6 / interval 1995`），说明站点接受当前客户端，不是 `Banned Client`。qB 的 tracker 状态仍是 `status=1`、`msg=''`、`updating=true`；把 qB 代理改成 HTTP + `proxy_misc=true` 后强制 reannounce 仍是 `status=1`，已恢复 `None`。重启后抽样 300 条做种中的种子，303 个顶层 tracker 里只有 2 个 `status=2`，其余全是 `status=1`，说明 qB 4 万多条的 announce 队列还没跑完，不是 LongPT 单独被拒；不能把 51416 写成已做种。为恢复代理，对 qB 调了 `app/shutdown`，进程长时间不退出，强制结束后重启；qB 现已恢复 WebUI，加载 **42,499 条成员种子**（不是 3,388，3,388 是覆盖索引里的内容组数），LongPT 51416 仍是 `progress=1`、`stalledUP`、只挂一个 LongPT tracker、上传 0。qB 代理已恢复为原来的 `None`，避免影响其他 4 万多条种子；加载完成前不能再次中断；站点详情页当时显示 `0 个做种者 | 0 个下载者`。
+
+**表单标签**：LongPT 实际只有禁转、首发、DIY、国语、中字、HDR、去广告纯享版、高帧、高码、臻彩MAX、高分、分集、特效、杜比、完结、英字；没有「原生原盘」。审阅仍打印“表单里没找到「原生原盘」类标签复选框，请发布后手动补”，但页面没有这个标签，当前没有可执行动作。详情页当时 `0 个做种者 | 0 个下载者`；CLI 报“等站点审核：未审”，独立 HTML 正文没有搜到“未审”字样，审核状态以页面为准。
+
+**站侧阻塞没变**：cspt `gatecheck --sites cspt` 仍 `[no_permission]`；hdbao `messages.php` 仍 HTTP 500；AGSVPT [546963](https://www.agsvpt.com/details.php?id=546963) 仍 `( 禁止 )`，没有用户侧重审入口。
 
 ## 3. 全部站点（147 个）
 
@@ -557,7 +588,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | kufei | 库非 | kufei.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-25 核对《人民的名义》`142202`：站点种同 `info hash`，qB progress=1、只挂 kufei tracker，按 `bsend pull` 复核记 `seeding`；2026-11-27 真实下拉 `medium_sel[4]=6` 是 BD Remux，草稿 79 已落 6 |
 | lajidui | 垃圾堆 | pt.lajidui.top | NexusPHP | 是 | — | — | ok | processing_sel[4] 未选 | ok | 1 | 2026-11-26 程序已自动填 MP4/MKV、大陆/日韩/欧美、制作组或 Other；表单检查显示“未选”是检查工具只读原表单，不是发种时留空。**候选范围失守：85084、85085 是安全集（允许转载内容范围）之外误发**，这条此前没记；后续选种要先核对内容是否在安全集内，再谈下拉和图片 |
 | lemonhd | 柠檬不甜 | lemonhd.net | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-23 首次实发 48970（`3c00cbb2…`）并补挂校验 100%；站上改写 hash，已加入白名单；savept.icu 同名 LemonHD（lemonhd.club）标注已关站 2026-03-13，本配置域名 lemonhd.net 实测存活 |
-| longpt | 龙 | longpt.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 2026-11-28 复核：51248 补「高帧」，51065 补「HDR」「英字」「高分」并修正 33 位错误 passkey，站点页已出现本账号做种、断种警告消失。`upload.php` 仍只有 `bonusrain.php` 捐款表单，程序按 `no-form` 中止；FAQ 写明只有授权用户能发布、`User` 等级仅周六 12:00–周日 23:59 可发，真实入口仍未定位，v1 不硬发 |
+| longpt | 龙 | longpt.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 2026-11-29 真发 [51416](https://longpt.org/details.php?id=51416)《Coraline 1080p BD50》，作者 `Schalkiii`、43.71 GB、5 图；带登录态的 `upload.php` 有 `takeupload.php` 真表单，旧 `no-form` 结论作废。站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13、等自动重审；qB 已挂回、校验 100%，tracker 仍 `status=1`、站点页 0 做种者，覆盖 `review_rejected`。FAQ 仍写只有授权用户能发布、`User` 仅周六 12:00–周日 23:59 可发；表单没有「原生原盘」复选框 |
 | luckpt | 幸运 | pt.luckpt.de | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 4 | 2026-11-24 晚《伪装者》`61102` 简介 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图），回包 `edited=1&audit_pending=1`；2026-11-25 新发 A Touch of Zen `61704`、绿里奇迹 `61705`、The Intern `61706`、Black `61707`，均已审核结束、qB progress=1、只挂 luckpt tracker。**2026-11-28 收件箱 85608（10 天 1 时前）**：61102 被 LuckAudit 拒绝，原因写“未勾中字标签、简介缺 IMDb/豆瓣/TMDB 链接、MediaInfo 为空”；当前详情页已有 IMDb 链接和 MediaInfo，编辑页也已勾「中字」（值 6，23 是原创），页面无禁止/未审标记、1 个做种者。旧拒绝里的“中字未选”与实际不符，不再记为待修；后续预审仍要查中字、链接和 MediaInfo。
 | nanyang | 南洋 | nanyangpt.com | NexusPHP | 是 | — | — | ok | [nanyang] 表单里没找到「中字/完结/国语」类标签复选框，请发布后手动补 | unsupported | 6 | 2026-11-24 首次实发 `226159`（《知否》，源 soulvoice）；站上 hash 与构造不同（构造 `187d1487…`，站上 `8a9b9ab2…`），已加入 hash 改写白名单，把站点种子下回来挂进 qB，校验 100%、单站 tracker（见 2.3） |
 | nicept | 老师 | nicept.net | NexusPHP | 是 | — | — | ok | type 未选 | ok | 1 |  |

@@ -374,7 +374,7 @@ fn wanted_tags(info: &ReleaseInfo) -> Vec<&'static str> {
 }
 
 /// 站点专属标签：通用推导后再补该站审核明确要求的标签。
-/// LongPT 的自动审核会点名“60FPS 要勾高帧”“HDR 要勾 HDR”；
+/// LongPT 的自动审核会点名“60FPS 要勾高帧”“HDR 要勾 HDR”“豆瓣 8 分以上要勾高分”；
 /// 1080p HDR 不在通用 `HDR10` 分支里，所以只在这里补，避免影响其他站。
 fn wanted_tags_for_site(site_id: &str, info: &ReleaseInfo) -> Vec<&'static str> {
     let mut out = wanted_tags(info);
@@ -392,7 +392,32 @@ fn wanted_tags_for_site(site_id: &str, info: &ReleaseInfo) -> Vec<&'static str> 
     if hay.contains("hdr") && !out.contains(&"HDR10") && !out.contains(&"HDR") {
         out.push("HDR");
     }
+    if longpt_douban_score(&info.descr).is_some_and(|score| score >= 8.0) && !out.contains(&"高分")
+    {
+        out.push("高分");
+    }
     out
+}
+
+/// 从源简介里取“豆瓣评分 8.5/10”这类分数。简介可能是 HTML，允许标签和空白夹在
+/// “豆瓣评分”和数字之间；只取标记后第一段数字，避免把“/10”当成新分数。
+fn longpt_douban_score(descr: &str) -> Option<f64> {
+    let normalized = descr.replace(['\u{a0}', '\u{3000}'], " ");
+    let idx = normalized.find("豆瓣评分")?;
+    let tail = &normalized[idx + "豆瓣评分".len()..];
+    let mut seen_digit = false;
+    let mut number = String::new();
+    for ch in tail.chars().take(160) {
+        if ch.is_ascii_digit() {
+            seen_digit = true;
+            number.push(ch);
+        } else if seen_digit && ch == '.' {
+            number.push(ch);
+        } else if seen_digit {
+            break;
+        }
+    }
+    number.parse::<f64>().ok()
 }
 
 pub fn preflight(
@@ -768,11 +793,40 @@ fn normalize_release_title_for(name: &str, completed: bool) -> String {
     reorder_release_title(&cleaned, completed)
 }
 
+/// LongPT 的实站标题把地区写在片源前：`1080p USA Blu-ray AVC ...`。
+/// 通用重排按“分辨率 → 片源 → 地区”排，到了这个站再把地区挪回片源前。
+fn longpt_region_before_source(name: &str) -> String {
+    let sep = if name.contains(' ') {
+        ' '
+    } else if name.contains('.') {
+        '.'
+    } else {
+        return name.to_string();
+    };
+    let mut tokens: Vec<&str> = name.split(sep).filter(|t| !t.is_empty()).collect();
+    let Some(source_idx) = tokens.iter().position(|t| tech_rank(t) == Some(2)) else {
+        return name.to_string();
+    };
+    let Some(region_rel) = tokens[source_idx + 1..]
+        .iter()
+        .position(|t| tech_rank(t) == Some(3))
+    else {
+        return name.to_string();
+    };
+    let region_idx = source_idx + 1 + region_rel;
+    let region = tokens.remove(region_idx);
+    tokens.insert(source_idx, region);
+    tokens.join(&sep.to_string())
+}
+
 /// 站点对标题片源写法的硬性要求。青蛙实测：Remux 资源必须写 `BluRay`，
 /// 不能带 `Blu-ray` 的横杠；只改目标站标题，不改源站页和其他站口径。
 /// 大小写（`Blu-ray`/`Blu-Ray`/`BLU-RAY`/`blu-ray`）、连字符/空格（`Blu ray`）、
 /// 无分隔（`BLURAY`）变体都归一到 `BluRay`。
 fn normalize_title_for_site(name: &str, site_id: &str) -> String {
+    if site_id == "longpt" {
+        return longpt_region_before_source(name);
+    }
     if site_id != "qingwa" {
         return name.to_string();
     }

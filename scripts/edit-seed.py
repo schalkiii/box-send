@@ -131,6 +131,7 @@ def main() -> int:
         metavar="NAME=VALUE",
         help="透传一个表单字段（站点 JS 异步注入、静态解析取不到的必填项用），可重复",
     )
+    ap.add_argument("--proxy", help="HTTP 代理，例如 http://127.0.0.1:7890")
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 
@@ -139,6 +140,8 @@ def main() -> int:
     edit_url = f"{base_url}/edit.php?id={args.id}"
     host = urlparse(base_url).hostname or ""
     s = session_for(host)
+    if args.proxy:
+        s.proxies.update({"http": args.proxy, "https": args.proxy})
     r = None
     for attempt in range(6):
         try:
