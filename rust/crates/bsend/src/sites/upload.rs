@@ -213,8 +213,8 @@ mod tests {
 
     #[test]
     fn donation_form_with_only_hidden_fields_is_not_an_upload_form() {
-        // longpt 实测：upload.php 只有一个 bonusrain.php 捐款表单（hidden + number），
-        // 不能因为有 hidden 就当成静态上传表单。
+        // 捐款页可能只有 hidden + number 控件；不能因为有 hidden 就当成静态上传表单。
+        // （LongPT 登录后另有 takeupload.php 真表单，这条只测“只有捐款表单”的页面。）
         let html = r#"<form action="bonusrain.php" method="post">
 <input type="hidden" name="action" value="donate">
 <input type="hidden" name="nonce" value="x">

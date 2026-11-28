@@ -252,7 +252,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 | xingyunge | 2 条已挂回等审核 | 能全自动 | 192758 https://pt.xingyungept.org/details.php?id=192758 ；192759 https://pt.xingyungept.org/details.php?id=192759 |
 | ptba | 本轮无缺口条目，没有可发内容 | 能全自动（历史证据） | 历史 106718 https://1ptba.com/details.php?id=106718 已发布并挂回、校验 100%；本轮源站本身，缺口已被覆盖 |
 | audiences | 2 次上传失败，通用"上传失败！" | 需补适配（叠加站点侧人工依赖） | 上传页是自定义 JS 表单，`type` 以隐藏值 `0` 提交，程序没有对应选档逻辑；判重检索还依赖真实浏览器前台渲染 Turnstile，后台标签页 token 为空（`kimi.rs` 已报"标签页在后台"） |
-| longpt | 4 条中止：表单 action 落到 `bonusrain.php` | 需补适配 | 审计 error："上传表单 action 不是上传处理页：https://longpt.org/bonusrain.php（命中 bonusrain.php），已中止提交"；历史 51065 曾发成，入口识别现在仍会走错 |
+| longpt | 2026-11-29 已真发 51416；补「高分」等重审 | 入口缺口已解决，审核/做种待确认 | 旧审计“表单 action 落到 `bonusrain.php`”是抓页没带有效登录态；带登录态 `upload.php` 同时有捐款表单和 `takeupload.php` 真表单，已按程序新发 [51416](https://longpt.org/details.php?id=51416)，qB 校验 100%，tracker 仍 `status=1`、站点页 0 做种者。站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13、等自动重审，覆盖 `review_rejected` |
 | ptfans | 本轮未发：分类归到 H 漫区；源站详情页超时 | 需补适配 | Coraline 被自动归到"H漫(动漫、漫画)"区，分类映射错误；另一条源站 `carpt.net/details.php?id=198553` 请求超时 |
 | ptzone | 1 条被 G2 拦（`audiocodec_sel` 未选）；1 条详情页复核超时 | 需补适配（超时重试已落地） | 112597 https://ptzone.xyz/details.php?id=112597 复核请求超时；2026-11-27 已加自动重试，单测过，真站复测未做；历史 190916 五项检查全过、发成过 |
 | city13 | 2 条 HTTP 200 未识别失败；2 条被 G2 拦 | 需补适配 | 回包既不是详情页也不是错误框，程序认不出；历史 88256 https://13city.org/details.php?id=88256 是靠站内搜索人工兜底确认已发 |
@@ -284,7 +284,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 | 缺口类型 | 涉及站点 | 本轮证据 | 修一次能覆盖几站 |
 | --- | --- | --- | --- |
-| 上传表单结构不支持（自定义 JS 表单、隐藏字段、action 落到别处） | audiences、longpt | audiences：`type` 隐藏值 0，无选档逻辑；longpt：action 误判到 `bonusrain.php` 中止 | 白名单 2 站；同一套表单解析改造还能给 hddolby、mypt、ptt、rousi、ttg 等动态站打底 |
+| 上传表单结构不支持（自定义 JS 表单、隐藏字段、action 落到别处） | audiences | audiences：`type` 隐藏值 0，无选档逻辑；longpt 已在 2026-11-29 确认 `takeupload.php` 真表单并新发 51416，不再是缺口 | 白名单 1 站；同一套表单解析改造还能给 hddolby、mypt、ptt、rousi、ttg 等动态站打底 |
 | 判重/详情页检索超时，或回包认不出来 | dragonhd、ptzone、pthome、city13、hdvideo、cyanbug | dragonhd 检索超时（已加重试，真站未复测）；ptzone 详情页超时（同上）；pthome"已存在！"已补识别（真实回包未复测）；city13 HTTP 200 未识别；hdvideo `existed=1` 线索定位不到；cyanbug 首轮 TLS EOF | 6 站（统一加检索重试 + 错误文案/回包分类 + 站内搜索兜底确认）；2026-11-27 已部分落地 |
 | G2 选档下拉匹配不上（`medium_sel`/`audiocodec_sel` 未选） | hdfans、kufei、hdvideo、ptsbao、city13、ptzone | 今日被 G2 拦下的条目，片源/音频 token 对不上站点真实选项；同站另有条目发成，说明是偶发或单类型映射缺口 | 6 站（补选档映射和 `selectPicks`；匹配不上仍落人工，不硬填） |
 | 分类映射错误 | ptfans | Coraline 被归到"H漫(动漫、漫画)"区 | 1 站；分类文案映射表是全站共用，修正后其他站同类问题一并受益 |
@@ -301,9 +301,9 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 2. **补 G2 选档映射**（hdfans、kufei、hdvideo、ptsbao、city13、ptzone 6 站）
    - 把今日被拦条目的片源、音频 token 对到站点真实选项；站点列表里没有的选项落人工，不硬填。
    - **2026-11-27 已完成**：六站 `gatecheck` 的 G2 全部 pass，只剩“简介图片全被剪掉 0 张”的 G3 block；新增 Remux 专用选档，hdfans 草稿 78 落 `medium_sel[4]=23`（BD Remux）、kufei 79 落 `6`（BD Remux）、ptsbao 82 落 `medium_sel[1]=1`（BluRay）+ processing=Remux + source=电影-Remux。hdvideo、ptzone、city13 的真实下拉已逐站核对（分别有 `Remux` 档 12/3/3），选档单测覆盖。
-3. **修表单入口识别和隐藏/JS 字段解析**（longpt 已复核为 no-form；audiences 仍待做）
-   - longpt 的 `upload.php` 只有 `bonusrain.php` 捐款表单，`takeupload.php` GET 只回“上传失败！”页；程序现在按 `no-form` 中止，不会提交到捐款接口，但真实上传入口仍未定位，v1 不支持。audiences 隐藏 `type=0` 字段要有选档逻辑；提交链路仍标注需要浏览器前台 Turnstile。
-   - 验收：longpt 演练明确落 `no-form`、不再出现 `bonusrain.php` action；audiences 表单能构造出 `type` 选值；audiences 判重仍走真实浏览器，后台标签页明确报"标签页在后台"。
+3. **修表单入口识别和隐藏/JS 字段解析**（longpt 已解决；audiences 仍待做）
+   - ~~longpt 的 `upload.php` 只有 `bonusrain.php` 捐款表单，`takeupload.php` GET 只回“上传失败！”页；程序按 `no-form` 中止，真实入口仍未定位。~~ **2026-11-29 已解决**：带有效登录态 `upload.php` 有 `takeupload.php` 真表单（file input + textarea），旧 `no-form` 是抓页没带登录态；已真发 [51416](https://longpt.org/details.php?id=51416)。audiences 隐藏 `type=0` 字段要有选档逻辑；提交链路仍标注需要浏览器前台 Turnstile。
+   - 验收：longpt 已用真实种子走完上传、下载站点种子、pieces/文件清单核对、挂回 qB；不再出现 `bonusrain.php` action。audiences 表单能构造出 `type` 选值；audiences 判重仍走真实浏览器，后台标签页明确报"标签页在后台"。
 4. **修分类映射和候选安全集范围**（解锁 ptfans、lajidui 2 站）
    - ptfans 影视条目不再落到 H 漫/动漫区；候选生成只走白名单和安全集，恢复禁转标记后不扩大范围。
    - 验收：Coraline→ptfans 分类落到电影/剧集；lajidui 候选里不再出现安全集外的人民的名义、伪装者；用回放脚本复现同两条问题条目。
@@ -333,7 +333,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 1. **cspt**：`SITES.md` 2.1、2.5、第 3 节表标"可发，259870 已挂回"；今日审计 4 条都是"该账号无发布权限"。权限疑似被收回，状态需要改。
 2. **ptfans**：`SITES.md` 2.1 标"可发 11111"，2.5 行只记了 `medium_sel=8` 选档；今日分类被归到 H 漫/动漫区，源详情页还超时；配置 note 写着 `publishEnabled 仍 false`，文档没反映分类映射问题。
-3. **longpt**：`SITES.md` 2.2 表标"可发 51065"，2.5 行备注 action 可能误配但读起来像已修；今日 4 条仍落到 `bonusrain.php` 中止。
+3. **longpt**：`SITES.md` 2.2 表旧写“可发 51065”，2.5 行备注 action 可能误配；2026-11-29 已确认带登录态 `upload.php` 有 `takeupload.php` 真表单并真发 51416，旧“只有捐款表单、按 `no-form` 中止”结论作废。
 4. **audiences**：`SITES.md` 2.5 行只记了 Turnstile/后台标签页；今日两次失败在上传表单结构（自定义 JS、`type` 隐藏值 0，程序不支持），这个表单缺口文档没记。
 5. **city13**：`SITES.md` 2.4 记 88256 靠站内搜索确认已发；今日 2 条仍 HTTP 200 未识别，回包缺口还在。
 6. **itzmx**：`SITES.md` 2.1 标"可发（限小种）"；今日出现 HTTP 403（Coraline）和通用上传失败（War），403 是新现象，文档未记。
@@ -396,7 +396,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 3. ~~**财神结构门禁**：MediaInfo 放独立栏、简介不带 MediaInfo、图片外不包 `[url]`、海报 + 3 张有效截图；先把 259870 这类旧重复草稿和 211128 的拒绝原因做成回放用例。~~ **2026-11-28 已完成（代码与单测）**：`SiteRules` 新增 `separateMediainfo` / `descrNoMediainfo` / `descrNoLinkedImages`，只有财神默认打开；`image_floor_detail("cspt")` 给 4 张 = 1 张海报 + 3 张截图；`GateInput.mediainfo_field` 记录独立栏，`descr_has_mediainfo_block` 扫 code/quote/pre/fieldset 块和正文，`has_url_wrapped_image` 扫 `[url]…[img]` 与 `<a>…<img>`；`reseed::form::enforce_structural_rules` 在最终简介装配后把同样三条写进 `required_gaps`，手动 `reseed` 和自动发种都硬拦。单测覆盖“MediaInfo 内嵌简介 + 图片包 URL + 没有独立栏”全红、“独立栏 + 4 张裸图”全绿。真站只读演练没走通：2026-11-28 晚带登录态访问 `upload.php` 仍明确回“你没有发布种子的权限，普通会员请到候选区提交”，收件箱 211299/211298 只是两条种子审核通过、不等于上传权限恢复；没有构造提交字段，也没硬发。
 4. ~~**幸运中字标签（已核对 2026-11-28）**：LuckAudit 会查「中字」；`wanted_tags` 已有中字推导。61102 编辑页实际已勾「中字」（值 6），23 是「原创」，旧拒绝里的“中字未选”不再成立；后续只在预审里保留“有中文字幕必须勾中字”的断言。~~ **2026-11-28 已完成**：`preflight` 对 `luckpt` 把「有中文字幕但没勾中字」从提示改成硬错误；`reseed::form::enforce_chinese_sub_tag` 按最终 `picked_tags` 再查一次，表单实际没勾上「中字」就写 `required_gaps`，上传前中止。只读回放《人民的名义》草稿时，LuckAudit 报「中文字幕未选择中字标签」并让程序中止；这条标题/简介没有「中字」等标记、生成的 MediaInfo 也没有 Text 段，本地 `has_chinese_subs()` 没识别出来，最终靠官方预审拦住。不要把“预检通过”当成 LuckAudit 通过。
 5. ~~**藏宝阁图片复核**：提交前逐图探测还不够，站点审核时会再查一次；先记录图床稳定性，再决定是否把“提交后 10 分钟再探一次”做成可选步骤。~~ **2026-11-28 已完成发后即时复探**：`reseed::post::verify_posted` 抓到新种详情页后，对 `cangbao` 额外解析页面简介，再逐图探测；有打不开的图就追加警告“新种页简介有 N 张图片复探打不开（藏宝阁审核会再查图）”。只警告，不改覆盖状态、不自动换图，也没有新增定时器；10 分钟定时复探暂不做，等图床稳定性有更多记录再决定。只读审阅《大侦探波洛》草稿时，12 张源图剪到 3 张仍达到藏宝阁 3 张底线，说明剪死图和最低图数在真实源上按预期工作。
-6. **AGSVPT「方舟计划」与 LongPT 发布条件**：方舟是 `tag_id=52` 标签/专区，规则页和 FAQ 没写入选条件，不能自动勾所有种子；LongPT 只有授权用户能发、`User` 仅周六 12:00–周日 23:59 可发，真实上传入口仍未定位，程序继续按 `no-form` 中止。
+6. **AGSVPT「方舟计划」与 LongPT 发布条件**：方舟是 `tag_id=52` 标签/专区，规则页和 FAQ 没写入选条件，不能自动勾所有种子。~~LongPT 只有授权用户能发、`User` 仅周六 12:00–周日 23:59 可发，真实上传入口仍未定位，程序继续按 `no-form` 中止。~~ **2026-11-29 已解决入口**：带有效登录态 `upload.php` 有 `takeupload.php` 真表单，已真发 [51416](https://longpt.org/details.php?id=51416)；仍保留 `User` 周末窗口检查。站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13、等自动重审；tracker 仍 `status=1`、做种未确认。LongPT 现在剩“审核重审 + tracker 回包”两件站点侧的事。
 7. **hdbao 收件箱仍打不开**：浏览器 `ERR_CONNECTION_TIMED_OUT`、直连 500、代理连接重置；保留错误证据，不当作“没有消息”，也不为扫消息改站点配置。
 
 ### 7.11 2026-11-28 站点推进优先级
@@ -411,7 +411,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 | 4 | xingtan | 不在自动名单；站内只有书籍/PDF 等类目，没有影视；封面图床已自动化，真实上传 id 91773 返回 200 | 若要自动发书籍，需要补 ISBN/出版社/年份/目录等字段抽取和书籍类目判定；影视仍不发 | 封面已完成，书籍自动化另做 |
 | 5 | haoxue | 不在自动名单；Next.js 单页应用，静态表单走不了；2026-11-27 已走 `POST /api/v1/torrents` 真发 23943 待审 | 把 FluxTorrent 接口做成独立适配器，审核通过后由回访挂回 qB | 可做接口适配，不是补静态表单 |
 | — | audiences | 已在自动名单，0 条；判重和 Turnstile 走 Kimi WebBridge，上传表单是自定义 JS | 先把浏览器标签页切前台让 Turnstile 渲染；要全自动得找站点 API 或补浏览器提交流程 | 当前不能全自动 |
-| — | longpt | 已在自动名单，2 条历史；`upload.php` 只有捐款表单，`User` 限周末窗口 | 找真实上传入口或站点 API；找不到就保持 `no-form` 中止 | 硬阻塞，不硬发 |
+| — | longpt | **2026-11-29 已真发** [51416](https://longpt.org/details.php?id=51416)《Coraline 1080p BD50》，43.71 GB、5 图；带登录态 `upload.php` 有 `takeupload.php` 真表单，旧 `no-form` 结论作废；qB 已挂回、校验 100% | 站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13、等自动重审；tracker 仍 `status=1`、站点页 0 做种者，不写成已做种 | 入口缺口已解决，审核/做种待确认 |
 | — | agsvpt | 已在自动名单，0 条；546963 仍是 `( 禁止 )`，没有用户侧重审入口 | 等站点处理或换有发布权限的账号；不重复提交 | 硬阻塞，等站点 |
 | — | 35 个暂停站 | `reseedPausedSites` 里已有适配但暂停转种，如 hdsky、chdbits、hdhome、cmct、pter | 按站点恢复情况和缺口逐站解冻，不要一次全开 | 支持在，先别误判成缺口 |
 

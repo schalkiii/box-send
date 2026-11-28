@@ -197,7 +197,7 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 **通用拒绝的回包留档（2026-11-27 新增能力，已落地并有单测；当天 iloli 真实拒绝回包已留档实样核对）**：上传被站点拒绝、又解析不出具体原因时（通用“上传失败！”等），把回包正文原样写到系统临时目录 `bsend-upload-<站点id>-<时间戳>.html`，错误信息里带文件路径和剥掉标签后的可见文字；HTTP 200 未识别回包在转成“未确认发布”前也会先留一份。已经能解析出具体原因的失败（缺必填、重复、种子过大、会话失效等）不写临时文件。写盘失败静默忽略，不影响原错误上报。
 
-**没有上传控件的页面不拿别的表单顶替（2026-11-27 起）**：`form_action` 只在“含 file input 或 textarea 的上传表单块”里取 action，找不到就返回空，不再退回整页第一个 `<form>`；`has_static_form` 同样只认 file input / textarea，只有 hidden、number 的捐款、搜索、登录表单归 `NoForm`。longpt 的 `upload.php` 实测只有 `bonusrain.php` 捐款表单（0 个 file input），`takeupload.php` GET 只回“上传失败！”页，因此程序现在明确报“目标站没有可解析的静态上传表单，v1 暂不支持”，不会把种子 POST 到捐款接口。
+**没有上传控件的页面不拿别的表单顶替（2026-11-27 起）**：`form_action` 只在“含 file input 或 textarea 的上传表单块”里取 action，找不到就返回空，不再退回整页第一个 `<form>`；`has_static_form` 同样只认 file input / textarea，只有 hidden、number 的捐款、搜索、登录表单归 `NoForm`。2026-11-29 复核 LongPT 时纠正了旧结论：带有效登录态抓 `https://longpt.org/upload.php`，页面同时有 `bonusrain.php` 捐款表单和 `takeupload.php` 真上传表单（file input、textarea、23 个 input、11 个 select）；没有登录态才会落到登录页，`takeupload.php` 单独 GET 仍回“上传失败！”，不能拿它证明站点没有入口。旧“longpt 只有捐款表单、按 `no-form` 中止”是抓页没带有效登录态，已作废；程序现在按 `takeupload.php` 正常构造并已真发 51416。
 
 上传成功后，从目标站下载刚发布的 `.torrent`，作为一份**独立种子**加进 qB。这是**硬步骤**：下载失败不是“发完就算”，程序会在 4 轮、每轮 15 秒内重试（站点刚建种时常先回 `torrent not registered`），仍拿不到才记 `posted_unresolved` 待人工，回访用 `bsend pull` 补；站点要先审才给下载的落 `pending_review`，审完由回访自动挂回。上传回包里的 `details.php?id=` 不能单独当证据：成功页常混着侧边栏的相关旧种，实测直接取第一条会挂错。程序现在按 id 配对详情和下载链接，最终跳转是详情页时优先用它；只有一类链接时用唯一那条；详情和下载的 id 对不上就两个都不用。拿不到链接时会再按「发布名 + 本地总大小」做站内检索，结果行或详情页大小对不上就不采；仍然定位不到才记 `posted_unresolved` 待人工确认，不会拿本地构造种顶替。
 

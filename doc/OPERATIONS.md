@@ -226,7 +226,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/live-smoke.ps1`：跑一遍真站只读巡检，核对已发种子的详情页、上传量和 tracker 回包。
 - `scripts/seed-images.py`：源站简介没有图时，按内容键从本地视频抽帧（默认 3 张，可多条视频各取一帧），也可用 `--douban <条目id>` 自动取豆瓣海报或传 `--poster-url`；上传 pixhost 后写 `screenshot-overrides.json`；`--dry-run` 只抽帧不上传。同一部剧有多个内容键（如 HDTV 和 WEB-DL）时，用 `--also-content <内容键>` 逐个带齐，或 `--for-name <名称片段>` 在覆盖记录里找齐同名内容键；不要只补一个键。
 - `scripts/imgbox-upload.py`：把本地海报/截图传到 imgbox，输出原图直链；匿名、无需 API key、单图 10MB。当前常规图床是 pixhost，imgbox 只作历史兼容，UBits 会把 imgbox 当死图。
-- `scripts/edit-seed.py`：只改已发布种子的标题/简介；默认演练，`--apply` 才提交，其余表单原样回填。`--processing` 改文件容器（MP4/MKV）下拉，`--team` 改制作组下拉，`--append-image <url>` 在简介末尾追加一张图（已有同链接就跳过）。
+- `scripts/edit-seed.py`：只改已发布种子的标题/简介；默认演练，`--apply` 才提交，其余表单原样回填。`--processing` 改文件容器（MP4/MKV）下拉，`--team` 改制作组下拉，`--append-image <url>` 在简介末尾追加一张图（已有同链接就跳过）。站点直连不通时加 `--proxy http://127.0.0.1:7890`；LongPT 51416 补高分标签就是用这个入口提交的。
 - `scripts/clean-live-descr.py`：清理已发布种子的简介残留；默认只读演练，打印将删的源站 `[quote]`、图片外 `[url]` 包裹和简介里的技术参数块，逐图报 HTTP 状态，输出到 `artifacts/clean-descr-<站点>-<id>.txt`；`--apply` 才交给 `edit-seed.py` 提交。技术参数独立栏不动。
 - `scripts/reclassify-old-drafts.py`：把 note 命中“旧草稿 / 批量测试清理”的 `failed` 格子改成 `skipped`，一次备份。只用于早先演练草稿，不碰真实站点拒绝。
 - `scripts/replay-reseed.py`：按草稿号跑一次 `bsend reseed --draft <N>`（不提交），用 `--expect` 断言必须出现的字段/图片数，用 `--reject` 断言旧问题不能回来；修完问题先跑这个，再谈上线。
@@ -282,7 +282,8 @@ pwsh scripts/live-smoke.ps1 -SkipFollowup
 
 **第一层：站点规则和账号状态**
 
-- 当前账号等级能不能发、今天在不在发布窗口（gtk 的 User 只能周六 12:00–周日 23:59；LongPT 也只限周末且上传页没有发布表单）。
+- 当前账号等级能不能发、今天在不在发布窗口（gtk 的 User 只能周六 12:00–周日 23:59；LongPT 也只限周末，但带有效登录态时 `upload.php` 有 `takeupload.php` 真表单，2026-11-29 已真发 51416，不再按 `no-form` 中止；LongPT 还要看标签：60fps 勾「高帧」、HDR 勾「HDR」、豆瓣 8 分以上勾「高分」，51416 就是漏「高分」被退审后补的）。
+- LongPT 标题按站点习惯把地区放在片源前（`Coraline 2009 1080p USA Blu-ray …`），程序用 `longpt_region_before_source` 只对该站生效；别直接把通用顺序套上去。
 - 目标站要哪些字段和图片：海报/截图是独立字段还是简介图，最低几张，是否必须 MediaInfo、IMDb/豆瓣/TMDB 链接、中字/Remux/方舟等标签。
 - 站内先搜同片、同剧、同版本：`existed=1` 是“站上已有同 `info hash`”，不是“这次新发”；同名不同总大小、不同集数、不同编码/音频版本要按“其他版本可发”判断，不能只凭标题像就跳过。
 - 站点搜索可能不完整：sbpt 搜 `Ghajini` 没结果，但 21785 确实存在；搜不到不能当成没有。
