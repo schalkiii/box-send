@@ -2072,19 +2072,57 @@ fn descr_plain_text(descr: &str, order: &[String]) -> String {
     lines.join("\n")
 }
 
-/// 剥掉其余 HTML 标签（属性不保留），文本原样留下。
+/// 剥掉其余 HTML 标签（属性不保留），文本原样留下；`<br>` 和 `<p>`、`<div>`
+/// 这类块级标签换成换行，避免 HTML 源简介的多行文字被挤成一行。
 fn strip_html_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut in_tag = false;
-    for ch in s.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
+    let mut rest = s;
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let after = &rest[lt + 1..];
+        let Some(gt) = after.find('>') else {
+            // 不是完整标签，按原文保留，避免吞掉后面的正常文字。
+            out.push_str(&rest[lt..]);
+            return out;
+        };
+        if html_tag_breaks_line(&after[..gt]) {
+            out.push('\n');
         }
+        rest = &after[gt + 1..];
     }
+    out.push_str(rest);
     out
+}
+
+/// 判断一个不带尖括号的 HTML 标签是否代表换行或块级边界。
+fn html_tag_breaks_line(tag: &str) -> bool {
+    let name = tag
+        .trim_start()
+        .trim_start_matches('/')
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "br" | "p"
+            | "div"
+            | "li"
+            | "ul"
+            | "ol"
+            | "tr"
+            | "table"
+            | "blockquote"
+            | "section"
+            | "article"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+    )
 }
 
 /// 从发布名末尾取制作组：最后一个 `-` 后的词，排除编码/片源/分辨率等技术词。
