@@ -540,10 +540,17 @@ pub fn preflight(
         }
     }
     // 青蛙蓝光/原盘只收 BDInfo。MediaInfo 看着完整也会被判“工具使用错误”。
-    if site_id == "qingwa" && is_bluray_release(&info.name) && !is_bdinfo_block(&info.mediainfo) {
-        pf.errors.push(
-            "青蛙蓝光/原盘必须填 BDInfo（Disc Label / Playlist / Video / Audio / Subtitle），不能交 MediaInfo；源页没有就先补 BDInfo".into(),
-        );
+    if site_id == "qingwa" && is_bluray_release(&info.name) {
+        if !is_bdinfo_block(&info.mediainfo) {
+            pf.errors.push(
+                "青蛙蓝光/原盘必须填 BDInfo（Disc Label / Playlist / Video / Audio / Subtitle），不能交 MediaInfo；源页没有就先补 BDInfo".into(),
+            );
+        } else if !bdinfo_has_audio(&info.mediainfo) {
+            pf.errors.push(
+                "青蛙 BDInfo 里没有 Audio 音轨行；审核会判“未检测到任何音频轨”，先补完整 BDInfo"
+                    .into(),
+            );
+        }
     }
 
     // ② 链接：有 id 就自动补进简介；三个 id 都缺时按站点规则决定阻断/警告
@@ -1090,11 +1097,29 @@ fn extract_bdinfo(html: &str, descr: &str) -> String {
 }
 
 fn is_bdinfo_block(text: &str) -> bool {
-    let has_disc = text.contains("Disc Label") || text.contains("DISC INFO");
+    let has_disc =
+        text.contains("Disc Label") || text.contains("Disc Title") || text.contains("DISC INFO");
     let has_playlist = text.contains("Playlist:");
     let has_video = text.contains("Video:");
     let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
     lines >= 5 && has_disc && has_playlist && has_video
+}
+
+/// 青蛙的 BDInfo 解析器认 `Disc Title:`；老版 BDInfo 给的是 `Disc Label:`。
+/// 提交前只在这一个站把首行改成它能认的写法，源简介和本地缓存不动。
+fn bdinfo_for_site(text: &str, site_id: &str) -> String {
+    if site_id == "qingwa" && text.contains("Disc Label:") {
+        return text.replacen("Disc Label:", "Disc Title:", 1);
+    }
+    text.to_string()
+}
+
+/// BDInfo 里有没有音轨行。青蛙退审过“未检测到任何音频轨”，上传前先自己拦。
+fn bdinfo_has_audio(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with("Audio:") || line.starts_with("AUDIO:")
+    })
 }
 
 /// 蓝光原盘/Remux 资源：青蛙这类站要求交 BDInfo，而不是 MediaInfo。
@@ -3519,6 +3544,8 @@ pub(crate) fn write_cell(
                 note: Some(note.to_string()),
                 verify_hash: None,
                 last_seed_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
             },
         );
     }
@@ -3568,10 +3595,16 @@ fn unresolved_after_site(
 /// （如 hdvideo 的 `tracker.hdvideo.top` 和 `hdvideo.top`），这不算多站合并；
 /// 只要出现别站 host 或一条都没有，就拒绝。
 fn ensure_trackers_on_site(site: &SiteConf, urls: &[String]) -> Result<()> {
-    if urls.is_empty() {
+    // qB 把 DHT / PeX / LSD 也列在 trackers 里，URL 是 `** [DHT] **` 这种说明文字。
+    // 它们不是站点 announce，不能算“别站 tracker”，也不能因为解析不出 host 就中止。
+    let real: Vec<&String> = urls
+        .iter()
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .collect();
+    if real.is_empty() {
         bail!("新种挂回下载器后没有可用 tracker；中止");
     }
-    let foreign: Vec<&String> = urls
+    let foreign: Vec<&&String> = real
         .iter()
         .filter(|u| {
             Url::parse(u)
@@ -3589,7 +3622,19 @@ fn ensure_trackers_on_site(site: &SiteConf, urls: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// 同 info hash 已在 qB 时，判断这条种子是不是已经在给目标站做种。
+/// 这条内容格此前已经确认在目标站做种（已转种 / 已在做种 / 已辅种）。
+/// 同 hash 检查失败时不能把这种格子降成 `same_hash_skip`：qB 里同 hash
+/// 只有一条，之前已经确认过，只是这次 tracker 还没刷新。
+fn prior_confirmed_status(index: &ContentIndex, key: &str, site: &str) -> Option<CoverageStatus> {
+    let status = index.contents.get(key)?.coverage.get(site)?.status;
+    matches!(
+        status,
+        CoverageStatus::Reseeded | CoverageStatus::Seeding | CoverageStatus::Assisted
+    )
+    .then_some(status)
+}
+
+/// 同 hash 已在 qB 时，判断这条种子是不是已经在给目标站做种。
 /// 只认「progress ≥ 0.999、tracker 非空且每条都属于目标站、至少一条 status=2」；
 /// 读不到 tracker、还没下完或 tracker 没回包时按否处理，交给调用方落
 /// `same_hash_skip`，不把本地校验完成当成站点已看见做种。
@@ -3668,6 +3713,13 @@ fn push_target_torrent(
     // 同 hash 不能 add 第二条，但可以先看原种：如果它只挂目标站 tracker 且
     // progress=1，就是已经在给目标站做种，不能误记成“跳过”。
     if matches!(qb.torrent_progress(&target_hash), Ok(Some(_))) {
+        if let Some(prior) = prior_confirmed_status(index, &req.content_key, &req.target_site) {
+            log(&format!(
+                "下载器里已有同 info hash 种子，且这条此前已确认在目标站做种（{}）；保留原结论，不降成同 hash 跳过",
+                prior.label()
+            ));
+            return Ok(prior);
+        }
         if same_hash_on_target(cfg, qb, &target_hash, &req.target_site) {
             let note =
                 "下载器里已有同 info hash 种子，且只挂目标站 tracker；已在该站做种，不重复添加";
@@ -3727,6 +3779,13 @@ fn push_target_torrent(
     if add.already {
         // 同 hash：qB 不允许同 hash 两条；先看原种到底挂的是不是目标站，
         // 只挂目标站就是已在做种，只挂别站/没有 tracker 才是真没挂上。
+        if let Some(prior) = prior_confirmed_status(index, &req.content_key, &req.target_site) {
+            log(&format!(
+                "下载器里已有同 info hash 种子，且这条此前已确认在目标站做种（{}）；保留原结论，不降成同 hash 跳过",
+                prior.label()
+            ));
+            return Ok(prior);
+        }
         if same_hash_on_target(cfg, qb, &target_hash, &req.target_site) {
             let note =
                 "下载器里已有同 info hash 种子，且只挂目标站 tracker；已在该站做种，不重复添加";

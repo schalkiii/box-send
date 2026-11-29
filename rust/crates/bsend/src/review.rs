@@ -16,7 +16,7 @@ use crate::bencode;
 use crate::config::Config;
 use crate::coverage::{now_unix, verify_hash_from_entry, verifying_was_posted_here};
 use crate::index::{ContentIndex, CoverageStatus};
-use crate::qbittorrent::{tracker_status_note, QBittorrent, TrackerInfo};
+use crate::qbittorrent::{tracker_is_banned, tracker_status_note, QBittorrent, TrackerInfo};
 use crate::reseed::{adapter_for, pull_with_data};
 use crate::sites::host_matches;
 use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, ReviewMark, TorrentPage};
@@ -93,6 +93,10 @@ pub enum Action {
     Settle,
 }
 
+/// 老记录没有存旧退审文案时的宽限期：青蛙会把历史退审横幅一直留在详情页，
+/// 这期间看到同一条旧文案不算新的审核结论。
+const REVIEW_FIX_GRACE_SECS: i64 = 24 * 3600;
+
 /// 看到的情况 → 要做的事。纯函数。
 ///
 /// - 打不开：一律不动（登录失效、限流都不是站点对这条种子的结论）。
@@ -100,6 +104,18 @@ pub enum Action {
 /// - 页面正常（没有审核标记，或图标标着“通过”）：只有之前记了审核结论的才要收尾；
 ///   `all_posted` 带进来的正常条目不用动。
 pub fn decide(current: CoverageStatus, seen: &Seen) -> Action {
+    decide_after_fix(current, seen, None, None, now_unix())
+}
+
+/// 带“人工改完重交”凭据的决策。只看状态时用 [`decide`]；
+/// 真回访要把格子里的 `review_fixed_at` / `review_fixed_reason` 传进来。
+fn decide_after_fix(
+    current: CoverageStatus,
+    seen: &Seen,
+    review_fixed_at: Option<i64>,
+    review_fixed_reason: Option<&str>,
+    now: i64,
+) -> Action {
     match seen {
         Seen::Unreachable(_) => Action::Keep,
         Seen::Gone(_) => {
@@ -117,7 +133,22 @@ pub fn decide(current: CoverageStatus, seen: &Seen) -> Action {
             }
         }
         Seen::Rejected(_) => {
-            if current == CoverageStatus::ReviewRejected {
+            // 刚改完重交的种子，详情页还挂着改之前那条退审横幅：
+            // 文案和重交时记下的一样，就当成旧横幅，留在「等审核」。
+            // 站点换了新退审原因（文案不同）仍然要打回。
+            let same_old_reason = match (seen, review_fixed_reason) {
+                (Seen::Rejected(why), Some(old)) => why == old,
+                _ => false,
+            };
+            // 老记录没有存旧文案时，退回按时间宽限判断。
+            let within_fix_grace = review_fixed_reason.is_none()
+                && current == CoverageStatus::PendingReview
+                && review_fixed_at
+                    .is_some_and(|fixed| now.saturating_sub(fixed) < REVIEW_FIX_GRACE_SECS);
+            let fixed_pending = current == CoverageStatus::PendingReview
+                && review_fixed_at.is_some()
+                && (same_old_reason || within_fix_grace);
+            if fixed_pending || current == CoverageStatus::ReviewRejected {
                 Action::Keep
             } else {
                 Action::Mark(CoverageStatus::ReviewRejected)
@@ -202,6 +233,11 @@ fn mark_cell(
     cell.status = status;
     cell.at = now_unix();
     cell.note = Some(note.to_string());
+    // 新的审核结论落地后，旧的“已改完重交”凭据就作废了。
+    if status != CoverageStatus::PendingReview {
+        cell.review_fixed_at = None;
+        cell.review_fixed_reason = None;
+    }
     // 审核结论变化不改目标种 hash：后面还要靠它在 qB 里找回这条做种副本。
     true
 }
@@ -387,7 +423,19 @@ pub fn recheck_reviews(
                 None => Seen::Unreachable(format!("{e:#}")),
             },
         };
-        match decide(current, &seen) {
+        let (review_fixed_at, review_fixed_reason) = index
+            .contents
+            .get(&key)
+            .and_then(|entry| entry.coverage.get(&site))
+            .map(|cell| (cell.review_fixed_at, cell.review_fixed_reason.clone()))
+            .unwrap_or((None, None));
+        match decide_after_fix(
+            current,
+            &seen,
+            review_fixed_at,
+            review_fixed_reason.as_deref(),
+            now_unix(),
+        ) {
             Action::Keep => match &seen {
                 Seen::Pending(_) => summary.still_pending += 1,
                 Seen::Rejected(_) | Seen::Gone(_) => summary.still_bad += 1,
@@ -538,6 +586,18 @@ fn confirmed_status(current: CoverageStatus, posted_here: bool) -> CoverageStatu
     }
 }
 
+/// 同伴表这一轮没看到自己时用什么状态。
+///
+/// 已经确认过的 `reseeded` / `assisted` 不因为一次统计延迟就降级；
+/// 只有本来就还在校验的格子继续留在 `verifying`。
+fn status_when_peerlist_missing(current: CoverageStatus, posted_here: bool) -> CoverageStatus {
+    match current {
+        CoverageStatus::Reseeded if posted_here => CoverageStatus::Reseeded,
+        CoverageStatus::Assisted => CoverageStatus::Assisted,
+        _ => CoverageStatus::Verifying,
+    }
+}
+
 /// 写一条做种核验结论。状态没变时不改 `at`（`at` 是结论时间），只更新
 /// `last_seed_check`，让下一轮按最久没看过的顺序轮转。
 fn write_seed_cell(
@@ -567,9 +627,10 @@ fn write_seed_cell(
 
 /// 回访一遍：逐条核对“已转种 / 已辅种 / 校验中”的种子，看看现在还在不在做种。
 ///
-/// 证据顺序：先看 qB 里那条挂回种子的 progress 和目标站 tracker 是否回包；
-/// tracker 确认后，再打开站点详情页和 `viewpeerlist.php`，看当前账号在不在做种者列表里。
-/// 只有“qB 校验 100% + 目标站 tracker 回包 + 站点同伴表看到当前账号”才算确认做种。
+/// 证据顺序：先看 qB 里那条挂回种子的 progress 和目标站 tracker；
+/// tracker 明确禁用当前客户端时直接停在“校验中”；其余情况都打开站点详情页和
+/// `viewpeerlist.php`，以站点同伴表看到当前账号为最终证据。qB 5.3 的 tracker
+/// `status=1` 有时只是没刷新，不能因此把已经做种的格子永远卡住。
 /// 同伴表打不开、认不出当前账号、或只看到别人，都不能写成已做种。
 pub fn check_seeding(
     cfg: &Config,
@@ -779,7 +840,8 @@ pub fn check_seeding(
                         &site,
                         CoverageStatus::Verifying,
                         note,
-                        None,
+                        // 这轮没查到不等于 hash 作废；保留它，下一轮还按同一个 hash 找。
+                        Some(&hash),
                         now_unix(),
                     );
                 }
@@ -833,23 +895,24 @@ pub fn check_seeding(
             continue;
         }
 
-        let (tracker_confirmed, tracker_note) = match qb.tracker_info(&hash) {
+        let (has_target_tracker, tracker_note, tracker_banned) = match qb.tracker_info(&hash) {
             Ok(infos) => {
                 let target = target_tracker_infos(&infos, &tgt);
                 (
-                    target.iter().any(|t| t.status == 2),
+                    !target.is_empty(),
                     if target.is_empty() {
                         "qB 里没有该站 tracker".to_string()
                     } else {
                         tracker_status_note(&target)
                     },
+                    tracker_is_banned(&target),
                 )
             }
-            Err(e) => (false, format!("tracker 状态读不到：{e}")),
+            Err(e) => (false, format!("tracker 状态读不到：{e}"), false),
         };
-        if !tracker_confirmed {
-            let note = format!("校验到 100%，但{tracker_note}；还没确认站点看见做种，下一轮复核");
-            log(&format!("等待 tracker 回包（{name} → {site}）：{note}"));
+        if !has_target_tracker {
+            let note = format!("校验到 100%，{tracker_note}；不能算站点看见做种，下一轮复核");
+            log(&format!("没有目标站 tracker（{name} → {site}）：{note}"));
             if !opts.dry_run {
                 dirty |= write_seed_cell(
                     index,
@@ -864,12 +927,11 @@ pub fn check_seeding(
             summary.pending += 1;
             continue;
         }
-
-        if page.current_uid.is_none() && page.current_name.is_none() {
+        if tracker_banned {
             let note = format!(
-                "校验到 100%，{tracker_note}；但页面上认不出当前账号，没法核对站点同伴表，下一轮复核"
+                "校验到 100%，{tracker_note}；当前客户端被站点禁用，不能算做种，下一轮复核"
             );
-            log(&format!("认不出当前账号（{name} → {site}）：{note}"));
+            log(&format!("客户端被禁用（{name} → {site}）：{note}"));
             if !opts.dry_run {
                 dirty |= write_seed_cell(
                     index,
@@ -880,6 +942,35 @@ pub fn check_seeding(
                     Some(&hash),
                     now_unix(),
                 );
+            }
+            summary.pending += 1;
+            continue;
+        }
+        // tracker 状态 1 在 qB 5.3 上经常停在“没联系上”，但站点同伴表可能已经看到
+        // 自己在做种。以站点页面为最终证据，先继续查同伴表；只有明确被 tracker
+        // 拒绝的客户端才在上面提前退出。
+        if !tracker_note.contains("tracker 已回包") {
+            log(&format!(
+                "tracker 没回包，继续查站点同伴表（{name} → {site}）：{tracker_note}"
+            ));
+        }
+
+        if page.current_uid.is_none() && page.current_name.is_none() {
+            let status = status_when_peerlist_missing(current, posted_here);
+            let note = if status == CoverageStatus::Verifying {
+                format!(
+                    "校验到 100%，{tracker_note}；但页面上认不出当前账号，没法核对站点同伴表，下一轮复核"
+                )
+            } else {
+                format!(
+                    "校验到 100%，{tracker_note}；页面上认不出当前账号，本轮没法核对同伴表，保持{}，下一轮复核",
+                    status.label()
+                )
+            };
+            log(&format!("认不出当前账号（{name} → {site}）：{note}"));
+            if !opts.dry_run {
+                dirty |=
+                    write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
             }
             summary.pending += 1;
             continue;
@@ -895,19 +986,19 @@ pub fn check_seeding(
         let peers = match tgt.fetch_peerlist(&url, &page) {
             Ok(p) => p,
             Err(e) => {
-                let note =
-                    format!("校验到 100%，{tracker_note}；但站点同伴表打不开（{e:#}），下一轮复核");
+                let status = status_when_peerlist_missing(current, posted_here);
+                let note = if status == CoverageStatus::Verifying {
+                    format!("校验到 100%，{tracker_note}；但站点同伴表打不开（{e:#}），下一轮复核")
+                } else {
+                    format!(
+                        "校验到 100%，{tracker_note}；站点同伴表打不开（{e:#}），保持{}，下一轮复核",
+                        status.label()
+                    )
+                };
                 log(&format!("同伴表打不开（{name} → {site}）：{note}"));
                 if !opts.dry_run {
-                    dirty |= write_seed_cell(
-                        index,
-                        &key,
-                        &site,
-                        CoverageStatus::Verifying,
-                        &note,
-                        Some(&hash),
-                        now_unix(),
-                    );
+                    dirty |=
+                        write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
                 }
                 summary.pending += 1;
                 summary.errors += 1;
@@ -927,21 +1018,23 @@ pub fn check_seeding(
             }
             summary.confirmed += 1;
         } else {
-            let note = format!(
-                "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{} 个做种者），可能统计延迟，下一轮复核",
-                peers.seeders.unwrap_or(0)
-            );
+            let status = status_when_peerlist_missing(current, posted_here);
+            let note = if status == CoverageStatus::Verifying {
+                format!(
+                    "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{} 个做种者），可能统计延迟，下一轮复核",
+                    peers.seeders.unwrap_or(0)
+                )
+            } else {
+                format!(
+                    "校验到 100%，{tracker_note}；上一轮已确认做种，本轮同伴表暂时没看到当前账号（{} 个做种者），可能统计延迟，保持{}，下一轮复核",
+                    peers.seeders.unwrap_or(0),
+                    status.label()
+                )
+            };
             log(&format!("同伴表未见自己（{name} → {site}）：{note}"));
             if !opts.dry_run {
-                dirty |= write_seed_cell(
-                    index,
-                    &key,
-                    &site,
-                    CoverageStatus::Verifying,
-                    &note,
-                    Some(&hash),
-                    now_unix(),
-                );
+                dirty |=
+                    write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
             }
             summary.pending += 1;
         }
@@ -1025,6 +1118,22 @@ mod tests {
         assert_eq!(
             confirmed_status(CoverageStatus::Reseeded, true),
             CoverageStatus::Reseeded
+        );
+    }
+
+    #[test]
+    fn peerlist_miss_does_not_downgrade_confirmed_seed() {
+        assert_eq!(
+            status_when_peerlist_missing(CoverageStatus::Reseeded, true),
+            CoverageStatus::Reseeded
+        );
+        assert_eq!(
+            status_when_peerlist_missing(CoverageStatus::Assisted, false),
+            CoverageStatus::Assisted
+        );
+        assert_eq!(
+            status_when_peerlist_missing(CoverageStatus::Verifying, true),
+            CoverageStatus::Verifying
         );
     }
 
@@ -1130,6 +1239,71 @@ mod tests {
                 CoverageStatus::Seeding,
                 &Seen::Rejected("审核不通过".into())
             ),
+            Action::Mark(CoverageStatus::ReviewRejected)
+        );
+    }
+
+    #[test]
+    fn freshly_fixed_pending_survives_stale_rejection_banner() {
+        let now = 1_800_000_000;
+        let old_reason = "审核不通过，原因：MediaInfo 残缺";
+        let rejected = Seen::Rejected(old_reason.into());
+        // 重交时记下了旧文案：之后多久看到同一句，都只当旧横幅
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &rejected,
+                Some(now - 3_600),
+                Some(old_reason),
+                now
+            ),
+            Action::Keep
+        );
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &rejected,
+                Some(now - 30 * 24 * 3600),
+                Some(old_reason),
+                now
+            ),
+            Action::Keep
+        );
+        // 站点换了新退审原因，即使还在宽限期也要打回
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &Seen::Rejected("审核不通过，原因：缺少截图".into()),
+                Some(now - 3_600),
+                Some(old_reason),
+                now
+            ),
+            Action::Mark(CoverageStatus::ReviewRejected)
+        );
+        // 老记录没有存旧文案：只按 24 小时宽限
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &rejected,
+                Some(now - 3_600),
+                None,
+                now
+            ),
+            Action::Keep
+        );
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &rejected,
+                Some(now - REVIEW_FIX_GRACE_SECS),
+                None,
+                now
+            ),
+            Action::Mark(CoverageStatus::ReviewRejected)
+        );
+        // 没有“改完重交”凭据的新种子，看到退审就立刻记下来
+        assert_eq!(
+            decide_after_fix(CoverageStatus::PendingReview, &rejected, None, None, now),
             Action::Mark(CoverageStatus::ReviewRejected)
         );
     }

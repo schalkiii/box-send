@@ -2172,6 +2172,10 @@ Subtitle: Spanish / Portuguese / Italian / English";
     assert!(is_bdinfo_block(BDINFO));
     assert_eq!(extract_bdinfo(&html, ""), BDINFO);
     assert!(mediainfo_is_complete(BDINFO));
+    let disc_title = BDINFO.replacen("Disc Label:", "Disc Title:", 1);
+    assert!(is_bdinfo_block(&disc_title));
+    assert_eq!(bdinfo_for_site(BDINFO, "qingwa"), disc_title);
+    assert_eq!(bdinfo_for_site(BDINFO, "other"), BDINFO);
 
     let mi = "General\nDuration : 2h 19m\nVideo\nWidth : 1920\nHeight : 1080";
     let mut bad = ReleaseInfo {
@@ -2208,6 +2212,11 @@ Subtitle: Spanish / Portuguese / Italian / English";
     assert!(tags.contains(&"原生原盘"), "{tags:?}");
     let (fs, picked, _notes) = build_upload_fields_for_site(&info, form, &tags, "qingwa");
     assert_eq!(field_lookup(&fs, "audiocodec_sel[4]"), Some("7"));
+    assert!(
+        field_lookup(&fs, "technical_info").is_some_and(|text| text.starts_with("Disc Title:")),
+        "青蛙表单应把 Disc Label 改成 Disc Title：{:?}",
+        field_lookup(&fs, "technical_info")
+    );
     assert!(picked.contains(&"10".to_string()), "{picked:?}");
 }
 
@@ -2304,6 +2313,33 @@ fn same_hash_pull_keeps_verify_hash_for_next_seed_check() {
             .as_deref(),
         Some("c70ce0e00c0b97102381ab3ce014d4269489543f")
     );
+}
+
+#[test]
+fn prior_confirmed_cell_is_not_downgraded_to_same_hash_skip() {
+    let mut idx = ContentIndex::in_memory();
+    idx.contents.insert("m:a".into(), fake_entry(100, 2));
+    write_cell(
+        &mut idx,
+        "m:a",
+        "longpt",
+        CoverageStatus::Reseeded,
+        Some("https://longpt.org/details.php?id=51425".into()),
+        "已确认做种",
+    );
+    assert_eq!(
+        prior_confirmed_status(&idx, "m:a", "longpt"),
+        Some(CoverageStatus::Reseeded)
+    );
+    write_cell(
+        &mut idx,
+        "m:a",
+        "longpt",
+        CoverageStatus::Verifying,
+        Some("https://longpt.org/details.php?id=51425".into()),
+        "还没确认",
+    );
+    assert_eq!(prior_confirmed_status(&idx, "m:a", "longpt"), None);
 }
 
 #[test]
@@ -3628,11 +3664,15 @@ fn tracker_check_allows_same_site_aliases_but_rejects_foreign() {
     let same_site = vec![
         "https://tracker.hdvideo.top/announce.php?passkey=a".to_string(),
         "https://hdvideo.top/announce.php?passkey=a".to_string(),
+        "** [DHT] **".to_string(),
+        "** [PeX] **".to_string(),
+        "** [LSD] **".to_string(),
     ];
     assert!(ensure_trackers_on_site(&site, &same_site).is_ok());
     let foreign = vec!["https://tracker.other.example/announce".to_string()];
     assert!(ensure_trackers_on_site(&site, &foreign).is_err());
     assert!(ensure_trackers_on_site(&site, &[]).is_err());
+    assert!(ensure_trackers_on_site(&site, &["** [DHT] **".to_string()]).is_err());
 }
 
 #[test]

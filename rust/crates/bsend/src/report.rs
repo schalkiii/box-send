@@ -818,6 +818,8 @@ mod tests {
                                 note: None,
                                 verify_hash: None,
                                 last_seed_check: None,
+                                review_fixed_at: None,
+                                review_fixed_reason: None,
                             },
                         )
                     })
@@ -916,6 +918,8 @@ mod tests {
                         note: None,
                         verify_hash: None,
                         last_seed_check: None,
+                        review_fixed_at: None,
+                        review_fixed_reason: None,
                     },
                 )]
                 .into_iter()
@@ -1066,6 +1070,8 @@ mod tests {
                 note: None,
                 verify_hash: None,
                 last_seed_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
             },
         );
         assert_eq!(
@@ -1485,6 +1491,8 @@ mod tests {
                         note: None,
                         verify_hash: None,
                         last_seed_check: None,
+                        review_fixed_at: None,
+                        review_fixed_reason: None,
                     },
                 )]
                 .into_iter()

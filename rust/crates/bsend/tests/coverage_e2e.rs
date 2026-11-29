@@ -21,7 +21,7 @@ use bsend::index::{
 };
 use bsend::qbittorrent::QBittorrent;
 use bsend::reseed::{review_reseed, run_reseed, run_reseed_reviewed, ReseedOutcome, ReseedRequest};
-use bsend::review::{recheck_reviews, ReviewCheckOptions};
+use bsend::review::{check_seeding, recheck_reviews, ReviewCheckOptions, SeedingCheckOptions};
 use bsend::sites::nexusphp::NexusPhp;
 use bsend::sites::Framework;
 
@@ -934,6 +934,8 @@ fn e2e_verifying_collect_reseeded_for_new_post() {
                     note: Some("本站新发种校验到 100%，但 tracker 还没回包；下一轮复核".into()),
                     verify_hash: Some(hash.clone()),
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: None,
@@ -1947,6 +1949,8 @@ fn e2e_duplicate_hit_pushes_target_torrent_to_downloader() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -2072,6 +2076,8 @@ fn e2e_same_hash_skips_without_touching_existing_torrent() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -2257,6 +2263,8 @@ fn e2e_posted_root_rename_is_mounted() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -2367,6 +2375,8 @@ fn e2e_review_rejected_keeps_mounted_and_records_review() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -2500,6 +2510,8 @@ fn e2e_unfinished_verification_is_posted_verifying() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -2626,6 +2638,8 @@ fn e2e_full_progress_without_tracker_keeps_verify_hash() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -2858,6 +2872,58 @@ fn review_settle_server(torrent: Arc<Vec<u8>>) -> MockServer {
     }))
 }
 
+/// 做种核验 mock：详情页认得出当前账号，同伴表也列出当前账号正在做种。
+fn seeding_peerlist_server() -> MockServer {
+    MockServer::start(Arc::new(move |_method, path, _body| {
+        if path.starts_with("/details.php?id=2001") {
+            let html = format!(
+                r#"<html><body>
+<div>欢迎回来, <a href="userdetails.php?id=10265"><b>Schalkiii</b></a></div>
+<h1 id="top">{NAME}</h1>
+<a href="download.php?id=2001">下载种子</a>
+</body></html>"#
+            );
+            return (200, "text/html", html.into_bytes());
+        }
+        if path.starts_with("/viewpeerlist.php") {
+            let html = r#"<html><body>
+<div>欢迎回来, <a href="userdetails.php?id=10265"><b>Schalkiii</b></a></div>
+<b>1 做种者</b>
+<table>
+<tr><td class="colhead">用户</td><td class="colhead">可连接</td><td class="colhead">客户端</td></tr>
+<tr><td><a href="userdetails.php?id=10265"><b>Schalkiii</b></a></td><td>是</td><td>qBittorrent/5.3.0</td></tr>
+</table>
+<b>0 下载者</b>
+</body></html>"#;
+            return (200, "text/html", html.as_bytes().to_vec());
+        }
+        (404, "text/plain", Vec::new())
+    }))
+}
+
+/// qB mock：目标种校验 100%、正在做种，但 tracker 顶层状态停在 1。
+fn qb_tracker_not_contacted_server(hash: String) -> MockServer {
+    MockServer::start(Arc::new(move |_method, path, _body| {
+        if path.starts_with("/api/v2/auth/login") {
+            return (200, "text/plain", b"Ok.".to_vec());
+        }
+        if path.starts_with("/api/v2/app/version") {
+            return (200, "text/plain", b"v5.3.0".to_vec());
+        }
+        if path.starts_with("/api/v2/torrents/info") {
+            let json = format!(
+                r#"[{{"hash":"{hash}","progress":1.0,"state":"stalledUP","name":"Pack","save_path":"/data/"}}]"#
+            );
+            return (200, "application/json", json.into_bytes());
+        }
+        if path.starts_with("/api/v2/torrents/trackers") {
+            let json = r#"[{"url":"http://localhost/announce?passkey=ZZZ","status":1,"msg":"","num_seeds":-1,"num_leeches":-1}]"#.to_string();
+            return (200, "application/json", json.into_bytes());
+        }
+        (404, "text/plain", Vec::new())
+    }))
+}
+
 fn insert_review_cell(index: &mut ContentIndex, key: &str, url: String, status: CoverageStatus) {
     index.contents.insert(
         key.to_string(),
@@ -2879,6 +2945,8 @@ fn insert_review_cell(index: &mut ContentIndex, key: &str, url: String, status: 
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: None,
@@ -3186,6 +3254,66 @@ fn e2e_review_settle_unconfirmed_tracker_stays_verifying() {
 }
 
 #[test]
+fn e2e_tracker_status_1_confirms_from_site_peerlist() {
+    let dir = temp_dir("tracker-status-1-peerlist");
+    let target_hash = "a".repeat(40);
+    let qb = qb_tracker_not_contacted_server(target_hash.clone());
+    let site = seeding_peerlist_server();
+    let mut cfg = test_config(qb.port, site.port, site.port, &dir);
+    cfg.coverage.per_site_interval_sec = 0.0;
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+
+    let key = "m:trackerstatus1peer";
+    let detail_url = format!("http://localhost:{}/details.php?id=2001", site.port);
+    insert_review_cell(
+        &mut index,
+        key,
+        detail_url.clone(),
+        CoverageStatus::Verifying,
+    );
+    let cell = index
+        .contents
+        .get_mut(key)
+        .unwrap()
+        .coverage
+        .get_mut("hdsky")
+        .unwrap();
+    cell.verify_hash = Some(target_hash.clone());
+    cell.note = Some("校验到 100%，tracker 还没回包；还没确认站点看见做种".into());
+    index.save().unwrap();
+
+    let mut logs = Vec::new();
+    let summary = check_seeding(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &SeedingCheckOptions {
+            limit: Some(1),
+            ..Default::default()
+        },
+        &mut |line| logs.push(line.to_string()),
+    )
+    .unwrap();
+
+    assert_eq!(summary.confirmed, 1, "日志：{logs:?}");
+    assert_eq!(summary.pending, 0, "日志：{logs:?}");
+    let cell = &index.contents[key].coverage["hdsky"];
+    assert_eq!(
+        cell.status,
+        CoverageStatus::Reseeded,
+        "tracker 状态 1 但站点同伴表看到自己，应确认做种；日志：{logs:?}"
+    );
+    assert!(
+        cell.note
+            .as_deref()
+            .is_some_and(|note| note.contains("站点同伴表看到当前账号")),
+        "{:?}",
+        cell.note
+    );
+}
+
+#[test]
 fn e2e_upload_pending_review_holds_without_mounting() {
     let dir = temp_dir("pending-review");
     let t_src = Arc::new(torrent_bytes("Pack", FILES));
@@ -3239,6 +3367,8 @@ fn e2e_upload_pending_review_holds_without_mounting() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -3380,6 +3510,8 @@ fn e2e_torrent_too_large_stays_pending_offers_without_retry() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -3504,6 +3636,8 @@ fn e2e_posted_inner_file_mismatch_marks_unresolved_not_failed() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -3606,6 +3740,8 @@ fn e2e_reviewed_release_reuses_fields_without_refetching() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -3749,6 +3885,8 @@ fn e2e_site_rejected_upload_marks_failed_and_skips_downloader() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
@@ -3851,6 +3989,8 @@ fn e2e_upload_existed_pushes_target_torrent_to_downloader() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {
