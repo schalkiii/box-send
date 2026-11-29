@@ -29,12 +29,20 @@ class CoverageLockTest(unittest.TestCase):
         lock = coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
         try:
             self.assertTrue(self.lock_path.exists())
-            self.assertIn("pid=", self.lock_path.read_text(encoding="utf-8"))
+            body = self.lock_path.read_text(encoding="utf-8")
+            self.assertIn("pid=", body)
+            self.assertIn("token=", body)
         finally:
             lock.release()
         self.assertFalse(self.lock_path.exists())
         # 重复释放不能报错，atexit 会再调一次
         lock.release()
+
+    def test_release_does_not_remove_a_lock_replaced_by_another_owner(self) -> None:
+        lock = coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
+        self.lock_path.write_text("pid=999\ntoken=other-owner\n", encoding="utf-8")
+        lock.release()
+        self.assertTrue(self.lock_path.exists(), "旧持有者不能删掉接管者的新锁")
 
     def test_second_process_reports_running_task(self) -> None:
         holder_code = (
