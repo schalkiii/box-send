@@ -3537,6 +3537,23 @@ fn descr_plain_text_keeps_multiline_html_intro() {
 }
 
 #[test]
+fn descr_plain_text_ignores_inline_section_mention() {
+    let descr = "简介正文提到【info】只是举例。\n\n【简介】\n真正的正文";
+    let plain = descr_plain_text(descr, &panda_descr_order());
+    assert_eq!(plain, "简介正文提到【info】只是举例。\n真正的正文");
+}
+
+#[test]
+fn section_header_accepts_bbcode_formatting_prefix() {
+    let text = "[b][color=#fff]【info】[/color][/b]\nH.264";
+    let idx = text.find("【info】").unwrap();
+    assert!(is_section_header_at(text, idx), "{text}");
+    let inline = "正文里提到【info】不算段标题";
+    let idx = inline.find("【info】").unwrap();
+    assert!(!is_section_header_at(inline, idx), "{inline}");
+}
+
+#[test]
 fn descr_order_partial_source_sections_do_not_duplicate_info() {
     let rules = crate::gates::SiteRules {
         descr_order: panda_descr_order(),
