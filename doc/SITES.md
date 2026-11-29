@@ -241,7 +241,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | cangbao（藏宝阁） | [44189](https://cangbao.ge/details.php?id=44189) | 已解决（`reseeded`，已做种） | 审核通过，页面已无审核标记，回访判定干净，覆盖记录 `reseeded`。 |
 | ubits（优堡） | [379934](https://ubits.club/details.php?id=379934) | 已解决（`reseeded`） | 候选被允许并审核通过，页面无审核标记，回访判定干净，覆盖记录 `reseeded`。 |
 | qingwa（青蛙） | [208804](https://qingwapt.com/details.php?id=208804) | 已解决（`reseeded`） | 站内信里“标题片源拼写错误、要勾 Remux 标签”的拒绝是修复前的旧状态；当前标题已是 `BluRay`、Remux 标签已勾、页面无审核标记，回访判定干净，覆盖记录 `reseeded`，没有重复提交。同站 [208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 仍是“审核没过、等站点重审”，属于历史待跟进。 |
-| agsvpt（末日） | [546963](https://www.agsvpt.com/details.php?id=546963) | 审核没过（`review_rejected`），等复审 | 今天被审核拒绝（方舟计划种子未选方舟标签、缺少海报或截图）。已修好：补勾方舟标签 52、简介从 11 张图（1 张豆瓣 + 6 张 pterclub + 4 张 pixhost）剪到 4 张 pixhost 活图（1 海报 + 3 截图），其他字段原样保留，只提交一次。页面仍挂着管理复审前的旧“审核不通过 / (禁止)”横幅（站点没有用户侧重提入口），要等管理重新看过才会消；不重发、不私信。 |
+| agsvpt（末日） | [546963](https://www.agsvpt.com/details.php?id=546963) | 已解决（`reseeded`，已做种） | 2026-11-29 复核：页面已无 `(禁止)` 和审核横幅，详情页显示 `2 个做种者 \| 0 个下载者`；`bsend followup --sites agsvpt --all` 判“页面正常没有审核标记”，qB tracker 已回包、同伴表看到 `Schalkiii` 在做种，覆盖记录 `reseeded`。此前已补方舟标签 52、把简介从 11 张图剪到 4 张 pixhost 活图（1 海报 + 3 截图），旧拒绝状态作废；没有重发、没有私信。 |
 
 ### 2.7 2026-11-26 站点可用性复核（未启用 / 暂停 / 动态界面 / 表单缺口）
 
@@ -391,7 +391,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | 站点 | 最新站内信/页面事实 | 本轮处理 | 当前状态 |
 |---|---|---|---|
 | LongPT | 78748（2 天 23 时前）51248 未勾「高帧」；78660（4 天前）51065 断种提醒 | 51248 补「高帧」；51065 补「HDR」「英字」「高分」；51065 的 qB tracker 从 33 位错误 passkey 改回 32 位，站点同伴表已出现 `Schalkiii`、断种警告消失 | [51248](https://longpt.org/details.php?id=51248) 标签“高帧 完结”；[51065](https://longpt.org/details.php?id=51065) 站点页已有本账号做种、断种警告消失；2026-11-29 已确认 `takeupload.php` 真入口并新发 [51416](https://longpt.org/details.php?id=51416) |
-| AGSVPT | 647086（14 时前）546963 简介顺序拒绝；647085 同时间“种子被编辑”；646994 是 1 天 23 时前旧拒绝 | 把海报移到 `kdescr` 最前，顺序改为“海报→文字→截图”，`edited=1` | [546963](https://www.agsvpt.com/details.php?id=546963) 仍显示 `( 禁止 )` 和旧拒绝横幅；站点没有用户侧“重新审核”按钮，只能等管理重审。不重复提交，不发站内信 |
+| AGSVPT | 647086（14 时前）546963 简介顺序拒绝；647085 同时间“种子被编辑”；646994 是 1 天 23 时前旧拒绝 | 把海报移到 `kdescr` 最前，顺序改为“海报→文字→截图”，`edited=1` | [546963](https://www.agsvpt.com/details.php?id=546963) 2026-11-29 复核已无 `(禁止)`/审核横幅，页面 `2 个做种者 \| 0 个下载者`；`followup --all` 判页面正常并确认做种，覆盖 `reseeded`。旧拒绝横幅不再成立。 |
 | UBits | 1604294（3 天 1 时前）“被站点管理员审核通过”；1604480（1 天 17 时前）候选通过；1604226 是 3 天 7 时前旧拒绝 | 不需要再改种子；核对详情页 | [379266](https://ubits.club/details.php?id=379266) 页面已显示 `(通过)`，同伴表有 `d492602647` 上传 98.80 GB；旧“页面仍标不通过”结论作废 |
 | 熊猫 | 492589 审核通过 1 时 3 分前；492588 编辑 1 时 3 分前；492590 拒绝 1 时前但正文原因为空；492591 标记未审核 1 时前；492527 是 10 时前简介顺序拒绝 | 141840 已按“转载出处→制作说明→海报→简介→info→截图”重排，完整 MediaInfo 放独立框，`edited=1` | [141840](https://pandapt.net/details.php?id=141840) 标题旁绿色 `title="通过"`、1 做种者、18 下载者。页面证据强于“拒绝原因为空”的消息，按页面通过记录；等下一轮消息再确认，不重复提交 |
 | 青蛙 | 643787（1 天 20 时前）审核拒绝：`A Touch of Zen` 的 `Blu-ray` 应写 `BluRay`、Remux 要勾标签；643723 是 `Bitter Moon` 的 MediaInfo/BDInfo 原因；643710/643639 是《伪装者》的 Complete/标题顺序/缺封面 | 208692 已换 676 字节 BDInfo、音频选 Other、补原生原盘标签；208575 已去 `Complete`、补完结标签和海报；208804 已通过 | [208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 编辑后约 30 小时仍 `( 禁止 )`；按站点“修改后自动进复审”继续等，不重复提交。[208804](https://qingwapt.com/details.php?id=208804) 已通过并做种 |
@@ -417,7 +417,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 |---|---|---|---|
 | 已收敛，代码会拦 | 全站单 tracker、上传后立即挂回、pieces/文件清单核对、剪死图、图片底线、标题技术参数顺序、完结去 `Complete`、青蛙 `Blu-ray`→`BluRay`、青蛙蓝光/原盘要 BDInfo、熊猫六段简介、hdvideo 地区/剧情必填 | 已在 `gates.rs`、`reseed/`、配置里执行；发布前会阻断或自动修正 | 保持，不为个别站关掉硬规则 |
 | 半收敛，已补自动化 | 青蛙/AGSVPT 海报必须在简介文字之前；LongPT 60fps→「高帧」、HDR→「HDR」、豆瓣 8 分以上→「高分」、地区放在片源前；跨站整体复制简介要删掉源站免责声明/保种提示 | 2026-11-28 已加 `posterFirst`、`strip_cross_site_boilerplate`（`gates.rs`/`config.rs`/`form.rs`）和 `wanted_tags_for_site`（`reseed.rs`）；2026-11-29 又把 CarPT 这类不带括号的“本站所有资源均为网友上传”“您的保种是PT站”纳入清洗，LongPT 标题加 `longpt_region_before_source`，豆瓣 8 分以上自动补「高分」；当前全量 581 条测试、fmt/clippy 绿；凤凰 39168 和 LongPT 51416 已用真实种子回放 | 真站回放确认字段落点；51416 补高分后等自动重审；AGSVPT 复审结果出来后核对 |
-| 未收敛，仍需人工或补代码 | AGSVPT「方舟计划」入选条件、LongPT `User` 等级发布时段、杏坛书籍专业分类/ISBN、haoxue 单页应用、audiences 的 Turnstile 判重、站点临时改规则和人工主观审核 | 这些不是“配置漏填”，是站点侧条件或外部链路；LongPT 真实上传入口 2026-11-29 已确认并真发 51416，不再算入口缺口；51416 已补「高分」但站点页面仍挂旧退审文案，等自动重审；杏坛、haoxue 已明确移出自动名单；杏坛封面转官方图床已改成程序自动（2026-11-28）；AGSVPT 546963 虽有「⛵方舟」标签，仍因海报顺序被拒，说明“有标签≠会通过” | 规则表继续逐站记；只有能确定性判定的才进门禁，主观条件不硬编码成“所有种子” |
+| 未收敛，仍需人工或补代码 | AGSVPT「方舟计划」入选条件、LongPT `User` 等级发布时段、杏坛书籍专业分类/ISBN、haoxue 单页应用、audiences 的 Turnstile 判重、站点临时改规则和人工主观审核 | 这些不是“配置漏填”，是站点侧条件或外部链路；LongPT 真实上传入口 2026-11-29 已确认并真发 51416，不再算入口缺口；51416 已补「高分」但站点页面仍挂旧退审文案，等自动重审；杏坛、haoxue 已明确移出自动名单；杏坛封面转官方图床已改成程序自动（2026-11-28）；AGSVPT 546963 修海报顺序后，2026-11-29 页面已无禁止/审核标记、`followup --all` 确认做种，旧的“有标签≠会通过”现场已收口；方舟入选条件仍没摸清 | 规则表继续逐站记；只有能确定性判定的才进门禁，主观条件不硬编码成“所有种子” |
 | 外部依赖 | 图床/WAF/TLS/Cloudflare、站点详情页超时、收件箱 `messages.php` 连接重置 | 只能用真实浏览器或重试兜底；`hdbao` 本轮仍 `ERR_CONNECTION_TIMED_OUT` | 收件箱巡检继续保留“打不开”的证据，不把失败写成干净 |
 
 **发布成功和做种成功要分开记（2026-11-28 补）**：
@@ -438,7 +438,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 **本轮补读的站内规则**（只记和发布/审核直接相关的）：
 
-- **AGSVPT**（`rules.php` + FAQ）：标题严禁非英文字符；副标题可以用中文，但不能含广告/求种；电影电视剧必须有 IMDb 等外链；简介必须有海报/横幅/封面，尽可能有截图、文件详情、演职员和剧情；MediaInfo 要规范、不能放正文；不得改动种审员修改（上传者可以修正错误）。`方舟计划` 是 `torrents.php?tag_id=52` 的标签/专区，规则页和 FAQ 都没写入选条件，不能给所有种子自动勾 52；546963 已有「⛵方舟」标签，仍因海报顺序被 `(禁止)`。
+- **AGSVPT**（`rules.php` + FAQ）：标题严禁非英文字符；副标题可以用中文，但不能含广告/求种；电影电视剧必须有 IMDb 等外链；简介必须有海报/横幅/封面，尽可能有截图、文件详情、演职员和剧情；MediaInfo 要规范、不能放正文；不得改动种审员修改（上传者可以修正错误）。`方舟计划` 是 `torrents.php?tag_id=52` 的标签/专区，规则页和 FAQ 都没写入选条件，不能给所有种子自动勾 52；546963 曾因海报顺序被 `(禁止)`，把海报移到 `kdescr` 最前后，2026-11-29 页面已无审核/禁止标记、确认 2 个做种者，旧拒绝状态作废。
 - **LongPT**（`rules.php` + FAQ）：规则模板和 AGSVPT 同一套，标题/副标题/外链/海报要求相同；FAQ 写明“只有授权用户才能发布种子”，`User` 等级只能在周六 12:00–周日 23:59 发布。**2026-11-29 复核：带有效登录态访问 `upload.php` 会同时返回 `bonusrain.php` 捐款表单和 `takeupload.php` 真上传表单（file input + textarea）；没有登录态才是登录页，旧“只有捐款表单、按 `no-form` 中止”的结论是抓页没带有效登录态，已作废。** 当日已真发 [51416](https://longpt.org/details.php?id=51416)，标题按站点习惯把地区放在片源前；表单没有「原生原盘」复选框，通用的“请发布后手动补”警告对这条没有可执行动作。
 - **杏坛**（`rules.php` + 论坛指南）：只收专业/学术资源；单资源为主，不允许大包/集合（独家大包走大包专区）；同系列有连续/从属关系才可合发；期刊按年发；小说只收近现代经典/获奖作品；论文只收付费文献；标题只写书名/视频名，不带作者、出版社、无关符号；翻译版/外文版按站内格式；作者/译者用 `&` 连接；出版社、出版年、ISBN/DOI 必填或写“暂无”；封面、目录、正文截图要有；**封面必须转到杏坛官方图床 `img.xingtan.one`**；书籍格式多选一；专业资源勾 HR；标签“确认”是提交审核标志。官方图床登录页是 `https://img.xingtan.one/login`，注册页是 `https://img.xingtan.one/register`；`/upload` 本身要登录。2026-11-28 已把 456304 的封面转到官方图床：编辑页没有独立的封面字段，封面是 `descr` 第一张 `[img]`；编辑后站点会问“是否需要添加确认标签?”，要选“是”，否则只留「修正」、没有「确认」。当前详情页仍是 `[免费] 剩余 1 天 15 时`、标题旁 `title="未审"`，不是审核通过；封面已合规，审核状态另算。**2026-11-28 起封面转存不再手工**：程序在正式提交前自动上传简介首图到 `img.xingtan.one` 并替换；登录态失效会明确中止，dry-run 不触发上传。杏坛仍只支持书籍/PDF 等类目，影视类目不在自动化范围。
 - **haoxue**：`rules.php` 6 次直连均 `ReadTimeout`，没有读到；站点是单页应用，静态上传表单走不了，已移出自动名单。
@@ -495,7 +495,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 **表单标签**：LongPT 实际只有禁转、首发、DIY、国语、中字、HDR、去广告纯享版、高帧、高码、臻彩MAX、高分、分集、特效、杜比、完结、英字；没有「原生原盘」。审阅仍打印“表单里没找到「原生原盘」类标签复选框，请发布后手动补”，但页面没有这个标签，当前没有可执行动作。CLI 曾报“等站点审核：未审”，独立 HTML 正文没有搜到“未审”字样，审核状态以页面为准；2026-11-29 01:27 页面已无“未审”，只剩旧退审文案和 `1 个做种者 | 6 个下载者`。
 
-**站侧阻塞没变**：cspt `gatecheck --sites cspt` 仍 `[no_permission]`；hdbao `messages.php` 仍 HTTP 500；AGSVPT [546963](https://www.agsvpt.com/details.php?id=546963) 仍 `( 禁止 )`，没有用户侧重审入口。
+**站侧阻塞**：cspt `gatecheck --sites cspt` 仍 `[no_permission]`；hdbao 首页和 `messages.php` 都还是 HTTP 500（整站打不开，不是单页问题）；AGSVPT [546963](https://www.agsvpt.com/details.php?id=546963) 2026-11-29 已无 `(禁止)`/审核横幅、确认 2 个做种者，旧的“等复审”已收口。LongPT 51416 仍等自动重审。
 
 ## 3. 全部站点（147 个）
 
@@ -564,7 +564,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | musopia | 音乐乌托邦 | musopia.vip | NexusPHP | 是 | — | — | gap | medium_sel 未选 | 未测 | 1 |  |
 | muxuege | 慕雪阁 | pt.muxuege.org | NexusPHP | 是 | — | — | gap | audiocodec_sel 未选 | ok | 1 | 2026-11-27 实发 59990（《知否》4K WEB-DL H265 60fps，源 soulvoice 54682，128,401,739,986 字节 / 73 文件），源简介只剩 1 张豆瓣海报，抽帧补 3 张 pixhost 截图后过门禁；qB hash `76692871e8c0ed233f0d7828e1f6d56a7566ae54`，progress 1、单 tracker `pt.muxuege.org`，校验 100%，`pending_review`，见 2.8 |
 | ptfans | PTFans | ptfans.cc | NexusPHP | 是 | — | — | gap | medium_sel 未选 | ok | 1 | 2026-11-23 已实发 `11111`，`fdf27b29…`，补挂 qB 校验 100%；站上改写 hash，已入白名单；站上已有 720p 其他版本，按策略继续发；表单无“完结”标签，人工补。2026-11-26：Coraline 被归到 H 漫/动漫区、源详情页超时；配置 note 仍写 `publishEnabled false`，“可发 11111”只是 11-23 单次实测 |
-| agsvpt | 末日 | agsvpt.com | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | 未测 | 1 | 2026-11-26 启用：`sourceSites` 里 `enabled:true` 且已加进 `autoReseedSites`（只改 JSON 开关不会进队列，两件事要一起做）。浏览器带本机会话实测上传页 200、登录身份 Schalkiii、表单完整无权限拒绝字样；`gatecheck` 全绿（17 字段 / 9 下拉 / 7 项检查全过）。passkey 不用手填：qB 里 806 条该站 tracker 种子全部 100%，可抄 announce（tracker 主机是 `tracker.agsvpt.cn`，浏览是 `www.agsvpt.com`）。`team_sel[4]` 值表：BeiTai=30、AGSVPT=6、AGSVWEB=21、AGSVMUS=20、GodDramas=23、RL=31、DYZ=28、Hares=29、CatEDU=24、Pack=16、Other=22；配不上驻站组时落 Other=22（`selectPicks` 只在字段为空时兜底，不会覆盖已匹配的组）。[546963](https://www.agsvpt.com/details.php?id=546963) 2026-11-28 仍显示 `( 禁止 )`、旧拒绝横幅：简介顺序不对、海报必须在文字之前；`kdescr` 首项现在已是海报、其后才是文字，站内信 647086/647085 都是 14 时前，没有用户侧复审入口，等管理重审。「方舟计划」不是每条都该勾 52，入选条件还没摸清，没写进必勾标签；`posterFirst` 已加到程序，下一轮发种会自动把海报提到最前 |
+| agsvpt | 末日 | agsvpt.com | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | 未测 | 1 | 2026-11-26 启用：`sourceSites` 里 `enabled:true` 且已加进 `autoReseedSites`（只改 JSON 开关不会进队列，两件事要一起做）。浏览器带本机会话实测上传页 200、登录身份 Schalkiii、表单完整无权限拒绝字样；`gatecheck` 全绿（17 字段 / 9 下拉 / 7 项检查全过）。passkey 不用手填：qB 里 806 条该站 tracker 种子全部 100%，可抄 announce（tracker 主机是 `tracker.agsvpt.cn`，浏览是 `www.agsvpt.com`）。`team_sel[4]` 值表：BeiTai=30、AGSVPT=6、AGSVWEB=21、AGSVMUS=20、GodDramas=23、RL=31、DYZ=28、Hares=29、CatEDU=24、Pack=16、Other=22；配不上驻站组时落 Other=22（`selectPicks` 只在字段为空时兜底，不会覆盖已匹配的组）。[546963](https://www.agsvpt.com/details.php?id=546963) 2026-11-29 复核已无 `(禁止)`/审核横幅、页面 `2 个做种者 \| 0 个下载者`，`followup --all` 判页面正常并确认做种，覆盖 `reseeded`；此前把海报移到 `kdescr` 最前已生效。「方舟计划」不是每条都该勾 52，入选条件还没摸清，没写进必勾标签。 |
 | aling | 爱玲 | pt.aling.de | NexusPHP | 是 | — | — | fail | 抓目标站上传表单失败: HTTP 500 抓页面 https://pt.aling.de/upload.php： | 未测 | 1 | 2026-11-27 两次真实浏览器复核：首页/登录页/上传页全 HTTP ERROR 500；`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站两百多毫秒就报错，不是边缘排队超时也不是 WAF；已移出白名单，待站点恢复后复测，见 2.9 |
 | audiences | 观众 | audiences.me | NexusPHP | 是 | — | — | ok |  | unsupported | 6 | 2026-11-23 判重检索被人机验证拦住，按“未确认重复不上传”中止，未发布；无头 HTTP 复用不了浏览器会话。2026-11-24 晚 Kimi WebBridge 可行性实验通过：真实 Chrome 已登录 `Schalkiii`，页面内 `fetch('/torrents.php?search=…')` 返回 200、命中 2 个详情页、无验证码；只做只读检索，尚未接进程序，暂仍按只人工发处理（见 2.3 末尾）。**2026-11-26 复核：除 Turnstile 和后台标签页问题外，上传表单结构本身也是缺口——自定义 JS 表单、`type` 为隐藏值 0，当前静态解析交不出可提交字段，此前文档没记这条** |
 | baozi | 包子 | p.t-baozi.cc | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 |  |
