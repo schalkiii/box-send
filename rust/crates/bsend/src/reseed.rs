@@ -1845,7 +1845,8 @@ fn assemble_descr_by_order(
             "【制作说明】" => group.clone(),
             "【海报】" => poster.as_deref().map(render_img).unwrap_or_default(),
             "【简介】" => intro.clone(),
-            "【info】" | "【MediaInfo】" => info_body.clone(),
+            "【info】" => info_body.clone(),
+            "【MediaInfo】" => media.clone(),
             "【截图】" => shots
                 .iter()
                 .map(|u| render_img(u))
