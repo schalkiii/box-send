@@ -7,7 +7,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 591 条；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 705 条；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -31,10 +31,10 @@ git -c http.proxy= -c http.sslBackend=openssl push origin master
 配置与数据目录：`C:\Users\Schal\AppData\Local\BoxSend`（`boxsend.json` 是真实配置；`coverage.json` 是覆盖记录；`auto-audit.jsonl` 是发种审计；`reseed-log.jsonl` 是转种动作日志）。字段格式与手改边界见 `doc/OPERATIONS.md`，改 `coverage.json` 前必读。
 
 ## 技术栈
-Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 `anyhow`，HTTP 用 `reqwest`（默认跟随重定向），种子文件格式（Bencode）自实现于 `bencode.rs`。
+Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 `anyhow`，HTTP 用 `reqwest`；普通请求跟随重定向，上传请求单独限制为 302/303 转 GET、禁止 307/308 重放。种子文件格式（Bencode）自实现于 `bencode.rs`。
 
 ## 目录与约定
-- `rust/crates/bsend/src/`：`reseed.rs`（审阅/上传/挂回主流程，约 3.6k 行；表单解析、预审、上传、发后写回、测试已拆到 `reseed/{form,audit,upload,post,tests,title}.rs`）、`autopost.rs`（自动发种编排）、`coverage.rs` / `report.rs`（覆盖记录与统计）、`matcher.rs`（判重）、`sites/nexusphp.rs`（站点适配模块根；文本工具、检索、详情页解析、请求重试已拆到 `sites/nexusphp/{text,search,detail,upload}.rs`）、`config.rs`、`gates.rs`；CLI 参数定义在 `bsend-cli/src/cli.rs`，命令处理在 `bsend-cli/src/commands.rs`。MSRV 1.88（`rust/Cargo.toml` 声明，CI 有 `MSRV 1.88` job）。
+- `rust/crates/bsend/src/`：`reseed.rs`（审阅/上传/挂回主流程；表单解析、预审、上传、发后写回、测试已拆到 `reseed/{form,audit,upload,post,tests,title}.rs`）、`autopost.rs`（自动发种编排）、`coverage.rs` / `report.rs`（覆盖记录与统计）、`matcher.rs`（判重）、`sites/nexusphp.rs`（站点适配模块根；文本工具、检索、详情页解析、请求重试已拆到 `sites/nexusphp/{text,search,detail,upload}.rs`）、`config.rs`、`gates.rs`；CLI 参数定义在 `bsend-cli/src/cli.rs`，命令处理在 `bsend-cli/src/commands.rs`。MSRV 1.88（`rust/Cargo.toml` 声明，CI 有 `MSRV 1.88` job）。
 - 注释语言跟随所在文件既有习惯（现状以中文为主）；日志与文档用中文。
 
 ## 不能违反的规则
@@ -58,7 +58,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **重复判定**：只认最终跳转的 `existed=1`、错误框里的明确重复措辞，或重填页/超过 8KB 的长页面里的“该种子已存在！”/“该种子已经存在！”/“已存在！”精确提示；上传表单原样返回且没有精确提示不算重复，帮助文案里的泛化“提示种子已存在”也不能当重复。
 - **页面抓取重试边界**：检索、详情页、上传表单页读取只在明确的超时/连接重置/连接关闭/管道断开时最多再试 2 次；403、登录墙、站点限流不重试，不能把 cookie 失效当成网络抖动。
 - **`existed=1` 只证明站点有同 `info hash` 的条目，不能证明是谁先发的**：判断归属要看详情页“由 … 发布”和发布时间；不要因为 `existed` 就把自己的条目说成“别人发的可辅种”。sbpt 2026-11-25 核实的七条都是本站账号 `Schalkiiii`，详见 `doc/SITES.md` 2.5.1。
-- **上传 POST 网络中断不重投（2026-11-28 起）**：第一次 POST 可能已经被站点收下，只是回包在链路上断了；原样重投会命中 `existed=1`，把刚发的新种误判成旧种。遇到超时/断连只交回“未确认”，由发后定位按名称+总大小站内核对：找到就下载目标种、核对 pieces 并挂回；找不到落 `posted_unresolved`，绝不靠重投去猜。hdfans 288175/288180 是现场：两条详情页作者都是 `Schalkiii`、目标种内嵌源文件名，旧版因重投误记成补挂，复核后按新发 `posted_verifying` 纠正。
+- **上传 POST 网络中断不重投（2026-11-28 起）**：第一次 POST 可能已经被站点收下，只是回包在链路上断了；原样重投会命中 `existed=1`，把刚发的新种误判成旧种。遇到超时/断连只交回“未确认”，由发后定位按名称+总大小站内核对：找到就下载目标种、核对 pieces 并挂回；找不到落 `posted_unresolved`，绝不靠重投去猜。缺必填项等明确拒绝也不重投；302/303 只能转 GET，307/308 禁止跟随，保证一次任务最多一次 multipart POST。hdfans 288175/288180 是现场：两条详情页作者都是 `Schalkiii`、目标种内嵌源文件名，旧版因重投误记成补挂，复核后按新发 `posted_verifying` 纠正。
 - **上传页的独立海报/截图字段不能省**：站上把海报、截图放在 `posterField` / `screenshotField` 时，程序要从最终简介按顺序抽图填进去；表单没有这个字段就不硬塞，简介没图时清空，不能只把图塞在简介里就算完成。ptlgs 是 `cover` + `screenshots`，站规要求海报加至少 3 张截图。
 - **面向人的文字一律说白话**：不用自造缩写或代号当术语。比如“把站点上的种子下回来挂进 qB”就写这句话，不要只丢一个命令名；命令名只出现在命令示例或“命令是 `bsend xxx`”这种明确指代里，正文先讲做什么，再给命令。日志、`status` / `audit` 输出、文档同样遵守。
 - **等站点侧动作要留成待跟进**：站点要求改走候选入口（如 `torrent_too_large` → `offers.php`）记 `pending_offers`（待走候选入口）；站上已发布但站点还没审完记 `pending_review`（等站点审核）；站点明写审核不通过记 `review_rejected`；回访时详情页说没有这条记 `gone_from_site`。都不算失败、不自动重发、不进失败冷却，但必须能在 `bsend status` / `bsend audit` 里看到；不要写成 `skipped` 一了百了。审核这三类由回访收尾（`bsend followup`；自动发种每轮开头也会跑一次）：页面不再有审核标记就把站点种子下回来挂进 qB。页面标记只认明写的字样，判定规则在 `sites/nexusphp.rs` 的 `review_mark_in`。

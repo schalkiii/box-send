@@ -1,7 +1,6 @@
 //! 内容索引：辅种去重的核心（方案第四节）。
-//! 一段「内容」的身份不依赖任何站点：v1 hash、v2 hash、逐文件清单摘要三者任一相同
-//! 即同一内容（并查集合并）。各站重新打包（改 source/private 标记）hash 不同、manifest
-//! 全等 → 合并；同名不同压制 manifest 不同 → 天然分开。
+//! 一段「内容」的身份只认 v1/v2 hash；文件清单摘要用于描述和比对，不能在缺少
+//! pieces 指纹时把不同 hash 的种子合并成同一内容。同 hash 成员仍可增量更新。
 //!
 //! 独立 `coverage.json` 落盘（与 GUI 版 state.json 分开，不互相撑大）；种子从下载器
 //! 消失后条目保留 `archiveDays` 再清，保住「已辅/已转」记录——同内容重新入下载器时
@@ -32,9 +31,8 @@ pub enum CoverageStatus {
     ReviewPending,
     /// 目标站已有同片其他版本（pieces 不一致），程序化判定，不再人工确认
     OtherVersion,
-    /// 目标种与下载器已有种子 info hash 相同，但不满足“只挂目标站 tracker 且
-    /// progress=1”：qB 不允许同 hash 两条，按策略不改动原种子，跳过该站。
-    /// 原种只挂目标站 tracker 且已完成时走 `Seeding`，不落这个状态。
+    /// 目标种与下载器已有种子 info hash 相同：qB 不允许同 hash 两条，按策略
+    /// 不改动原种子。本地已有不等于本站已做种，保守跳过并留人工核验。
     SameHashSkip,
     /// 人工否决（不是同一内容）
     Rejected,
@@ -258,7 +256,7 @@ impl ContentEntry {
 #[derive(Debug, Clone, Default)]
 pub struct ScanDelta {
     pub new_contents: usize,
-    /// 已有内容新并入的种子数（跨站重新打包被并查集合上的）
+    /// 已有内容新并入的成员种子数（共享 v1/v2 hash 身份）
     pub merged: usize,
     pub removed_torrents: usize,
     pub purged_contents: usize,
@@ -280,9 +278,41 @@ struct IndexFileRef<'a> {
 pub struct ContentIndex {
     path: PathBuf,
     pub contents: BTreeMap<String, ContentEntry>,
-    /// 读取索引时的非“文件不存在”错误（权限、磁盘 I/O 等）。
-    /// 这种时候内存里只能是空索引，save 必须拒绝，不能用空文件盖掉原记录。
+    /// 读取或解析索引失败。此时内存里只能是空索引，save 必须拒绝；
+    /// 即使坏文件已经成功留证，也不能在没有人工恢复的情况下覆盖主账本。
     load_error: Option<String>,
+}
+
+/// 把坏索引复制到唯一备份。`create_new` 同时负责避名和防覆盖，避免并发加载
+/// 或历史上已有多份损坏证据时把旧备份冲掉。
+fn backup_corrupt_index(path: &Path, text: &str) -> std::io::Result<PathBuf> {
+    let mut suffix = 0usize;
+    loop {
+        let extension = if suffix == 0 {
+            "json.corrupt".to_string()
+        } else {
+            format!("json.corrupt.{suffix}")
+        };
+        let backup = path.with_extension(extension);
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&backup)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                suffix += 1;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if let Err(error) = std::io::Write::write_all(&mut file, text.as_bytes()) {
+            drop(file);
+            let _ = std::fs::remove_file(&backup);
+            return Err(error);
+        }
+        return Ok(backup);
+    }
 }
 
 impl ContentIndex {
@@ -306,20 +336,19 @@ impl ContentIndex {
             ),
             Ok(text) => match serde_json::from_str::<IndexFile>(&text) {
                 Ok(f) => (f.contents, None),
-                // 损坏（半截写入一类）：把原文件挪开留证，别让下一次 save 无声覆盖掉——
-                // 「已辅/已转」的记录还能从备份里捞回来
-                Err(_) => {
-                    let backup = path.with_extension("json.corrupt");
-                    let mut backup_error = None;
-                    if let Err(rename_err) = std::fs::rename(path, &backup) {
-                        if let Err(copy_err) = std::fs::copy(path, &backup) {
-                            backup_error = Some(format!(
-                                "覆盖记录解析失败，备份到 {} 也失败（改名：{rename_err}；复制：{copy_err}）",
-                                backup.display()
-                            ));
+                // 损坏（半截写入一类）：原文件留证并拒绝后续覆盖。备份成功只说明
+                // 证据还在，不代表空索引可以接管主账本；「已辅/已转」记录要先人工恢复。
+                Err(error) => {
+                    let load_error = match backup_corrupt_index(path, &text) {
+                        Ok(backup) => format!(
+                            "覆盖记录解析失败（{error}），已备份到 {}；需人工恢复后再保存",
+                            backup.display()
+                        ),
+                        Err(backup_error) => {
+                            format!("覆盖记录解析失败（{error}），备份也失败：{backup_error}")
                         }
-                    }
-                    (BTreeMap::new(), backup_error)
+                    };
+                    (BTreeMap::new(), Some(load_error))
                 }
             },
         };
@@ -330,15 +359,30 @@ impl ContentIndex {
         }
     }
 
-    /// 上一次 load 是否因为权限/磁盘错误没读到索引。
+    /// 上一次 load 是否因为读取或解析失败没读到索引。
     pub fn load_error(&self) -> Option<&str> {
         self.load_error.as_deref()
     }
 
+    /// 任何会读取下载器、请求站点或写账本的入口都必须先调用：
+    /// 坏账本的内存视图只能是空索引，不能拿它继续做业务判断。
+    pub fn ensure_loaded(&self) -> Result<()> {
+        if let Some(err) = &self.load_error {
+            anyhow::bail!("{err}；拒绝用空索引覆盖原文件，也拒绝继续扫描、发布或回访，请先人工恢复或修复读取问题");
+        }
+        Ok(())
+    }
+
     /// 原子落盘（先写 tmp 再 rename）
     pub fn save(&self) -> Result<()> {
-        if let Some(err) = &self.load_error {
-            anyhow::bail!("{err}；拒绝用空索引覆盖原文件，先修好权限或磁盘再重试");
+        self.ensure_loaded()?;
+        if !self.path.as_os_str().is_empty() {
+            let dir = self
+                .path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            crate::lock::ensure_state_lock_owned(dir)?;
         }
         let body = serde_json::to_string_pretty(&IndexFileRef {
             contents: &self.contents,
@@ -380,48 +424,73 @@ impl ContentIndex {
         let mut current: HashSet<String> = HashSet::new();
         // 身份映射本地维护：扫内新建/并入的 hash 立刻可查，不用每条种子重建全表
         let mut h2k = self.hash_to_key();
-        let mut d2k = self.digest_to_key();
 
         for t in torrents {
-            if t.progress < 1.0 {
+            let hashes = t.all_hashes();
+            let mut target_key = hashes.iter().find_map(|h| h2k.get(h).cloned());
+            if t.progress < 1.0 && target_key.is_none() {
+                // 新种子文件不全，不进索引；已有 hash 身份仍要更新，避免重新校验被误判成消失。
                 delta.skipped_incomplete += 1;
                 continue;
             }
             current.insert(t.hash.clone());
-            let hashes = t.all_hashes();
-            let mut target_key = hashes.iter().find_map(|h| h2k.get(h).cloned());
             let mut created = false;
+            let mut files = None;
             // 本轮内 files_of 已对该种子失败过就别再问（qB API 抖动时请求会翻倍）
             let mut files_failed = false;
 
             if target_key.is_none() {
-                // hash 查不到不急着建新条目：先算 manifest，可能是别的站的重新打包
-                if let Some(files) = files_of(t) {
-                    let fp = TorrentFingerprint::from_local_files(&files);
-                    let digest = manifest_digest(&comparable_key(&fp));
-                    target_key = d2k.get(&digest).cloned();
-                    if target_key.is_none() {
-                        let key = format!("m:{digest}");
+                // hash 查不到就建新条目。文件清单只用于描述内容，不能证明 pieces 一致。
+                match files_of(t) {
+                    Some(fetched) => {
+                        files = Some(fetched);
+                        let fp = TorrentFingerprint::from_local_files(files.as_ref().unwrap());
+                        let digest = manifest_digest(&comparable_key(&fp));
+                        let digest_key = format!("m:{digest}");
+                        // 不同 hash 可能算出同一清单摘要；摘要是描述，不是身份，碰撞时保留分离。
+                        // 只有完全空白的旧条目可复用，避免把新内容接到旧覆盖结论上。
+                        let can_reuse_empty = self.contents.get(&digest_key).is_some_and(|entry| {
+                            entry.torrents.is_empty()
+                                && entry.coverage.is_empty()
+                                && entry.source.is_none()
+                        });
+                        let key = if self.contents.contains_key(&digest_key) && !can_reuse_empty {
+                            format!("h:{}", t.hash)
+                        } else {
+                            digest_key
+                        };
+                        if !can_reuse_empty {
+                            self.contents
+                                .insert(key.clone(), Self::new_entry(t, &fp, &digest, now));
+                            delta.new_contents += 1;
+                            created = true;
+                        }
+                        target_key = Some(key);
+                    }
+                    None => {
+                        // 拿不到文件清单（下载器 API 出问题）：退回 hash-only 条目，摘要下次扫描补
+                        files_failed = true;
+                        let key = format!("h:{}", t.hash);
+                        let placeholder = TorrentFingerprint::new(String::new(), Vec::new());
                         self.contents
-                            .insert(key.clone(), Self::new_entry(t, &fp, &digest, now));
-                        d2k.insert(digest, key.clone());
+                            .insert(key.clone(), Self::new_entry(t, &placeholder, "", now));
                         delta.new_contents += 1;
                         created = true;
                         target_key = Some(key);
                     }
-                } else {
-                    // 拿不到文件清单（下载器 API 出问题）：退回 hash-only 条目，摘要下次扫描补
-                    files_failed = true;
-                    let key = format!("h:{}", t.hash);
-                    let placeholder = TorrentFingerprint::new(String::new(), Vec::new());
-                    self.contents
-                        .insert(key.clone(), Self::new_entry(t, &placeholder, "", now));
-                    delta.new_contents += 1;
-                    created = true;
-                    target_key = Some(key);
                 }
             }
             let Some(key) = target_key else { continue };
+            if files.is_none()
+                && !files_failed
+                && self
+                    .contents
+                    .get(&key)
+                    .is_some_and(|entry| entry.manifest_digest.is_empty())
+            {
+                files = files_of(t);
+                files_failed = files.is_none();
+            }
             let already_member;
             {
                 let Some(entry) = self.contents.get_mut(&key) else {
@@ -432,10 +501,10 @@ impl ContentIndex {
                 if entry.name.is_empty() {
                     entry.name = t.name.clone();
                 }
-                // 老条目还没有摘要（hash-only 建的）而这次拿到了文件清单 → 补上
+                // 老条目还没有摘要（hash-only 建的）而这次拿到了文件清单 → 补上。
                 if entry.manifest_digest.is_empty() && !files_failed {
-                    if let Some(files) = files_of(t) {
-                        let fp = TorrentFingerprint::from_local_files(&files);
+                    if let Some(files) = &files {
+                        let fp = TorrentFingerprint::from_local_files(files);
                         entry.manifest_digest = manifest_digest(&comparable_key(&fp));
                         entry.total_size = fp.total_size;
                         entry.file_count = fp.file_count();
@@ -525,6 +594,87 @@ impl ContentIndex {
     }
 }
 
+/// 合并已经由调用方证明同一内容（例如 pieces 一致）的两个条目。成员和站点结论都保留；
+/// 普通冲突按证据等级和结论时间取舍，直接反证按业务时间参与胜负。
+#[cfg(test)]
+fn merge_content_entry(target: &mut ContentEntry, source: ContentEntry) {
+    target.torrents.extend(source.torrents);
+    for (site, incoming) in source.coverage {
+        match target.coverage.get_mut(&site) {
+            Some(current) if merge_prefers_incoming(current, &incoming) => *current = incoming,
+            Some(_) => {}
+            None => {
+                target.coverage.insert(site, incoming);
+            }
+        }
+    }
+    if target.source.is_none()
+        || (source
+            .source
+            .as_ref()
+            .is_some_and(SourceRecord::is_resolved)
+            && target
+                .source
+                .as_ref()
+                .is_none_or(|current| !current.is_resolved()))
+    {
+        target.source = source.source;
+    }
+    target.forbid_reseed |= source.forbid_reseed;
+    target.first_seen = target.first_seen.min(source.first_seen);
+    if target.name.is_empty() {
+        target.name = source.name;
+    }
+    target.gone_since = None;
+}
+
+#[cfg(test)]
+fn merge_prefers_incoming(current: &SiteCoverage, incoming: &SiteCoverage) -> bool {
+    let positive = |status| {
+        matches!(
+            status,
+            CoverageStatus::Seeding
+                | CoverageStatus::Assisted
+                | CoverageStatus::Reseeded
+                | CoverageStatus::Verifying
+        )
+    };
+    let negative_cache =
+        |status| matches!(status, CoverageStatus::Miss | CoverageStatus::WaitSource);
+    let direct_counterevidence = |status| {
+        matches!(
+            status,
+            CoverageStatus::GoneFromSite | CoverageStatus::ReviewRejected
+        )
+    };
+    let evidence_rank = |status| match status {
+        CoverageStatus::Assisted | CoverageStatus::Reseeded => 2,
+        CoverageStatus::Seeding | CoverageStatus::Verifying => 1,
+        _ => 0,
+    };
+
+    if positive(current.status) && negative_cache(incoming.status) {
+        return false;
+    }
+    if negative_cache(current.status) && positive(incoming.status) {
+        return true;
+    }
+    if direct_counterevidence(current.status) && negative_cache(incoming.status) {
+        return false;
+    }
+    if negative_cache(current.status) && direct_counterevidence(incoming.status) {
+        return true;
+    }
+    if direct_counterevidence(current.status) || direct_counterevidence(incoming.status) {
+        return incoming.at > current.at;
+    }
+    match evidence_rank(incoming.status).cmp(&evidence_rank(current.status)) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => incoming.at > current.at,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,13 +722,13 @@ mod tests {
     }
 
     #[test]
-    fn same_content_merges_across_repacks() {
+    fn same_files_different_pieces_stay_apart_without_pieces_evidence() {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
             load_error: None,
         };
-        // 两条种子：hash 不同（站点重新打包），manifest 全等 → 同一段内容
+        // 清单相同只说明路径和大小相同；pieces 不同仍可能是不同压制，索引层没拿到 pieces 就不能合并。
         let files = vec![
             ("Pack/a.mkv".to_string(), 100),
             ("Pack/s/ch.srt".to_string(), 5),
@@ -592,15 +742,23 @@ mod tests {
             1000,
             30,
         );
-        assert_eq!(d.new_contents, 1);
-        assert_eq!(d.merged, 1);
-        assert_eq!(idx.contents.len(), 1);
-        let (key, entry) = idx.contents.iter().next().unwrap();
-        assert!(key.starts_with("m:"), "key = {key}");
-        assert_eq!(entry.torrents.len(), 2, "两条种子并进同一段内容");
-        assert!(entry.tracker_hosts.contains(&"hdsky.me".to_string()));
-        assert!(entry.tracker_hosts.contains(&"pterclub.net".to_string()));
-        assert!(!entry.manifest_digest.is_empty());
+        assert_eq!(d.new_contents, 2);
+        assert_eq!(d.merged, 0);
+        assert_eq!(idx.contents.len(), 2);
+        assert!(idx.contents.values().all(|entry| entry.torrents.len() == 1));
+        assert!(idx
+            .contents
+            .values()
+            .all(|entry| !entry.manifest_digest.is_empty()));
+        let hosts: HashSet<String> = idx
+            .contents
+            .values()
+            .flat_map(|entry| entry.tracker_hosts.iter().cloned())
+            .collect();
+        assert_eq!(
+            hosts,
+            HashSet::from(["hdsky.me".into(), "pterclub.net".into()])
+        );
     }
 
     #[test]
@@ -713,15 +871,323 @@ mod tests {
         let e = idx.contents.values().next().unwrap();
         assert!(!e.manifest_digest.is_empty());
         assert_eq!(e.file_count, 1);
-        // 第三轮另一站重新打包的种子进来：manifest 现在能对上，并入同一内容
+        // 第三轮另一站种子进来：即使清单相同，没有 pieces 证据也必须另建内容。
         let d = idx.merge_scan(
-            &[torrent("bbbb", None, 100, &[])],
+            &[
+                torrent("aaaa", None, 100, &[]),
+                torrent("bbbb", None, 100, &[]),
+            ],
             files_of(vec![("OtherPack/a.mkv".to_string(), 100)]),
             3000,
             30,
         );
-        assert_eq!(d.new_contents, 0);
-        assert_eq!(d.merged, 1);
+        assert_eq!(d.new_contents, 1);
+        assert_eq!(d.merged, 0);
+        assert_eq!(idx.contents.len(), 2);
+        assert_ne!(idx.hash_to_key()["aaaa"], idx.hash_to_key()["bbbb"]);
+        assert!(idx.contents.values().all(|entry| entry.torrents.len() == 1));
+    }
+
+    #[test]
+    fn same_scan_placeholder_digest_does_not_merge_unproven_pieces() {
+        let mut idx = ContentIndex::in_memory();
+        idx.merge_scan(
+            &[torrent("aaaa", None, 100, &["hdsky.me"])],
+            |_| None,
+            1000,
+            30,
+        );
+        idx.contents.get_mut("h:aaaa").unwrap().coverage.insert(
+            "hdsky".to_string(),
+            SiteCoverage {
+                status: CoverageStatus::Assisted,
+                at: 1000,
+                url: Some("https://hdsky.me/details.php?id=1".into()),
+                note: Some("占位条目已有的辅种结论".into()),
+                verify_hash: Some("aaaa".into()),
+                last_seed_check: Some(1000),
+                last_review_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
+            },
+        );
+
+        // 同一轮先给占位条目补摘要，再遇到根目录不同、清单相同的异 hash。
+        let delta = idx.merge_scan(
+            &[
+                torrent("aaaa", None, 100, &["hdsky.me"]),
+                torrent("bbbb", None, 100, &["pterclub.net"]),
+            ],
+            |t| {
+                Some(vec![(
+                    if t.hash == "aaaa" {
+                        "Pack/a.mkv".to_string()
+                    } else {
+                        "OtherPack/a.mkv".to_string()
+                    },
+                    100,
+                )])
+            },
+            2000,
+            30,
+        );
+
+        assert_eq!(idx.contents.len(), 2, "没有 pieces 证据不能按清单合并");
+        assert_eq!(delta.new_contents, 1, "只有异 hash 的 bbbb 算新内容");
+        assert_eq!(delta.merged, 0);
+        assert_eq!(idx.contents["h:aaaa"].torrents.len(), 1);
+        assert_eq!(
+            idx.contents["h:aaaa"].coverage["hdsky"].status,
+            CoverageStatus::Assisted
+        );
+        assert_eq!(
+            idx.contents["h:aaaa"].coverage["hdsky"]
+                .verify_hash
+                .as_deref(),
+            Some("aaaa")
+        );
+        assert!(idx.contents["h:aaaa"]
+            .tracker_hosts
+            .contains(&"hdsky.me".to_string()));
+        let other = idx
+            .contents
+            .values()
+            .find(|entry| entry.torrents.contains_key("bbbb"))
+            .unwrap();
+        assert_eq!(other.torrents.len(), 1);
+        assert!(other.tracker_hosts.contains(&"pterclub.net".to_string()));
+        assert!(!other.manifest_digest.is_empty());
+    }
+
+    #[test]
+    fn placeholder_with_existing_digest_keeps_unproven_pieces_separate() {
+        let mut idx = ContentIndex::in_memory();
+        let files = vec![("Pack/a.mkv".to_string(), 100)];
+        idx.merge_scan(
+            &[torrent("cccc", None, 100, &["pterclub.net"])],
+            files_of(files.clone()),
+            1000,
+            30,
+        );
+        idx.merge_scan(
+            &[torrent("aaaa", None, 100, &["hdsky.me"])],
+            |_| None,
+            1000,
+            30,
+        );
+        idx.contents.get_mut("h:aaaa").unwrap().coverage.insert(
+            "hdsky".to_string(),
+            SiteCoverage {
+                status: CoverageStatus::Assisted,
+                at: 1000,
+                url: Some("https://hdsky.me/details.php?id=1".into()),
+                note: Some("占位条目的结论".into()),
+                verify_hash: Some("aaaa".into()),
+                last_seed_check: None,
+                last_review_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
+            },
+        );
+
+        let delta = idx.merge_scan(
+            &[
+                torrent("aaaa", None, 100, &["hdsky.me"]),
+                torrent("bbbb", None, 100, &[]),
+                torrent("cccc", None, 100, &["pterclub.net"]),
+            ],
+            files_of(files),
+            2000,
+            30,
+        );
+
+        assert_eq!(
+            idx.contents.len(),
+            3,
+            "三个异 hash 即使清单相同也各自保留：{:?}",
+            idx.contents.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(delta.new_contents, 1, "只有 bbbb 是新内容");
+        assert_eq!(
+            delta.merged, 1,
+            "重新出现的 cccc 复用空白条目并计为成员恢复"
+        );
+        assert!(idx.contents.values().all(|entry| entry.torrents.len() == 1));
+        assert_eq!(
+            idx.contents["h:aaaa"].coverage["hdsky"].status,
+            CoverageStatus::Assisted
+        );
+        assert_eq!(
+            idx.contents["h:aaaa"].coverage["hdsky"]
+                .verify_hash
+                .as_deref(),
+            Some("aaaa")
+        );
+        assert_ne!(idx.hash_to_key()["aaaa"], idx.hash_to_key()["cccc"]);
+        assert_ne!(idx.hash_to_key()["bbbb"], idx.hash_to_key()["cccc"]);
+    }
+
+    fn coverage(status: CoverageStatus, at: i64) -> SiteCoverage {
+        SiteCoverage {
+            status,
+            at,
+            url: Some(format!("https://example.test/details.php?id={at}")),
+            note: Some(format!("{status:?}@{at}")),
+            verify_hash: Some(format!("hash-{at}")),
+            last_seed_check: Some(at),
+            last_review_check: None,
+            review_fixed_at: None,
+            review_fixed_reason: None,
+        }
+    }
+
+    fn merge_statuses(
+        current_status: CoverageStatus,
+        current_at: i64,
+        incoming_status: CoverageStatus,
+        incoming_at: i64,
+    ) -> SiteCoverage {
+        let torrent = torrent("aaaa", None, 100, &[]);
+        let fingerprint = TorrentFingerprint::new("Pack".into(), vec![("a.mkv".into(), 100)]);
+        let mut target = ContentIndex::new_entry(&torrent, &fingerprint, "digest", 0);
+        let mut source = ContentIndex::new_entry(&torrent, &fingerprint, "digest", 0);
+        target
+            .coverage
+            .insert("site".into(), coverage(current_status, current_at));
+        source
+            .coverage
+            .insert("site".into(), coverage(incoming_status, incoming_at));
+        merge_content_entry(&mut target, source);
+        target.coverage.remove("site").unwrap()
+    }
+
+    #[test]
+    fn merge_source_resolved_beats_miss_regardless_of_direction() {
+        let torrent = torrent("aaaa", None, 100, &[]);
+        let fingerprint = TorrentFingerprint::new("Pack".into(), vec![("a.mkv".into(), 100)]);
+        let resolved = SourceRecord {
+            site_id: "source".into(),
+            detail_url: "https://source.example/details.php?id=1".into(),
+            resolved_at: 100,
+            miss_at: None,
+        };
+        let miss = SourceRecord::miss(200);
+
+        for (target_source, incoming_source) in [
+            (Some(miss.clone()), Some(resolved.clone())),
+            (Some(resolved.clone()), Some(miss.clone())),
+        ] {
+            let mut target = ContentIndex::new_entry(&torrent, &fingerprint, "digest", 0);
+            let mut source = ContentIndex::new_entry(&torrent, &fingerprint, "digest", 0);
+            target.source = target_source;
+            source.source = incoming_source;
+            merge_content_entry(&mut target, source);
+            let merged = target.source.as_ref().unwrap();
+            assert!(merged.is_resolved(), "resolved 必须优先于 miss：{merged:?}");
+            assert_eq!(merged.detail_url, resolved.detail_url);
+        }
+    }
+
+    #[test]
+    fn merge_positive_evidence_is_not_overwritten_by_later_negative_cache() {
+        for positive in [
+            CoverageStatus::Seeding,
+            CoverageStatus::Assisted,
+            CoverageStatus::Reseeded,
+            CoverageStatus::Verifying,
+        ] {
+            for negative in [CoverageStatus::Miss, CoverageStatus::WaitSource] {
+                let merged = merge_statuses(positive, 100, negative, 200);
+                assert_eq!(merged.status, positive, "{positive:?} vs {negative:?}");
+                assert_eq!(merged.at, 100, "保留原证据时间");
+                assert_eq!(merged.verify_hash.as_deref(), Some("hash-100"));
+                assert_eq!(
+                    merged.url.as_deref(),
+                    Some("https://example.test/details.php?id=100")
+                );
+
+                let reversed = merge_statuses(negative, 200, positive, 100);
+                assert_eq!(reversed.status, positive, "合并方向不能改变证据优先级");
+            }
+        }
+    }
+
+    #[test]
+    fn merge_confirmed_evidence_beats_newer_provisional_evidence() {
+        for confirmed in [CoverageStatus::Assisted, CoverageStatus::Reseeded] {
+            for provisional in [CoverageStatus::Verifying, CoverageStatus::Seeding] {
+                let merged = merge_statuses(confirmed, 100, provisional, 200);
+                assert_eq!(merged.status, confirmed, "{confirmed:?} vs {provisional:?}");
+                assert_eq!(merged.at, 100, "强证据不能被较新暂态覆盖");
+                assert_eq!(merged.verify_hash.as_deref(), Some("hash-100"));
+
+                let reversed = merge_statuses(provisional, 200, confirmed, 100);
+                assert_eq!(reversed.status, confirmed, "合并方向不能改变证据等级");
+            }
+        }
+        assert_eq!(
+            merge_statuses(CoverageStatus::Assisted, 100, CoverageStatus::Reseeded, 200).status,
+            CoverageStatus::Reseeded,
+            "同一强证据等级再按时间取新"
+        );
+        assert_eq!(
+            merge_statuses(CoverageStatus::Verifying, 100, CoverageStatus::Seeding, 200).status,
+            CoverageStatus::Seeding,
+            "同一暂态等级再按时间取新"
+        );
+    }
+
+    #[test]
+    fn merge_direct_site_counterevidence_follows_business_time_rules() {
+        assert_eq!(
+            merge_statuses(
+                CoverageStatus::Assisted,
+                100,
+                CoverageStatus::GoneFromSite,
+                200
+            )
+            .status,
+            CoverageStatus::GoneFromSite,
+            "较晚的站上已找不到是直接反证"
+        );
+        assert_eq!(
+            merge_statuses(
+                CoverageStatus::Reseeded,
+                100,
+                CoverageStatus::ReviewRejected,
+                200
+            )
+            .status,
+            CoverageStatus::ReviewRejected,
+            "较晚的审核不通过是直接反证"
+        );
+        assert_eq!(
+            merge_statuses(
+                CoverageStatus::GoneFromSite,
+                200,
+                CoverageStatus::Assisted,
+                300
+            )
+            .status,
+            CoverageStatus::Assisted,
+            "删除后重新发布成功，较新的正面证据可恢复"
+        );
+        assert_eq!(
+            merge_statuses(CoverageStatus::GoneFromSite, 200, CoverageStatus::Miss, 300).status,
+            CoverageStatus::GoneFromSite,
+            "弱负缓存不能覆盖直接反证"
+        );
+        assert_eq!(
+            merge_statuses(
+                CoverageStatus::ReviewRejected,
+                200,
+                CoverageStatus::WaitSource,
+                300
+            )
+            .status,
+            CoverageStatus::ReviewRejected,
+            "待找源不能覆盖审核反证"
+        );
     }
 
     #[test]
@@ -736,6 +1202,28 @@ mod tests {
         let d = idx.merge_scan(&[t], files_of(vec![]), 1000, 30);
         assert_eq!(d.skipped_incomplete, 1);
         assert!(idx.contents.is_empty());
+    }
+
+    #[test]
+    fn incomplete_existing_member_is_current_and_not_archived() {
+        let mut idx = ContentIndex::in_memory();
+        let files = vec![("Pack/a.mkv".to_string(), 100)];
+        idx.merge_scan(
+            &[torrent("aaaa", None, 100, &[])],
+            files_of(files),
+            1000,
+            30,
+        );
+        let mut checking = torrent("aaaa", None, 100, &[]);
+        checking.progress = 0.5;
+        let delta = idx.merge_scan(&[checking], |_| None, 2000, 30);
+
+        assert_eq!(delta.skipped_incomplete, 0, "已有成员不算新的未完成种子");
+        assert_eq!(delta.removed_torrents, 0, "重新校验不能把成员摘掉");
+        let entry = idx.contents.values().next().unwrap();
+        assert!(entry.torrents.contains_key("aaaa"));
+        assert_eq!(entry.gone_since, None);
+        assert_eq!(entry.torrents["aaaa"].last_seen, 2000);
     }
 
     #[test]
@@ -809,45 +1297,77 @@ mod tests {
             &text[..text.len().min(200)]
         );
         assert!(text.contains("\"manifestDigest\""));
-        // 坏文件容错（不炸，给空索引；原文件挪成 .corrupt 留证，不被新 save 覆盖）
+        // 坏文件容错（不炸，给空索引；复制成 .corrupt 留证，主文件仍留在原处等人工恢复）
         std::fs::write(&path, b"not json").unwrap();
-        assert!(ContentIndex::load(&path).contents.is_empty());
+        let corrupt = ContentIndex::load(&path);
+        assert!(corrupt.contents.is_empty());
+        assert!(corrupt.load_error().is_some());
         let backup = dir.join("coverage.json.corrupt");
         assert_eq!(
             std::fs::read_to_string(&backup).unwrap(),
             "not json",
             "坏文件要留备份"
         );
-        // 原文件已挪走：再 load 还是空（不会把备份当索引读）
-        assert!(ContentIndex::load(&path).contents.is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&backup);
     }
 
     #[test]
-    fn corrupt_index_without_backup_is_not_overwritten() {
+    fn corrupt_index_with_backup_is_not_overwritten() {
         let dir = std::env::temp_dir().join(format!("bsend-idx-corrupt-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("coverage.json");
         std::fs::write(&path, b"not json").unwrap();
-        // 让 .corrupt 备份目标本身是目录：改名和复制都会失败，坏文件没法留证。
-        std::fs::create_dir_all(dir.join("coverage.json.corrupt")).unwrap();
 
         let idx = ContentIndex::load(&path);
         assert!(idx.contents.is_empty());
         assert!(
             idx.load_error()
-                .is_some_and(|e| e.contains("备份到") && e.contains("也失败")),
-            "备份失败要留下错误：{:?}",
+                .is_some_and(|e| e.contains("解析失败") && e.contains("已备份")),
+            "备份成功也要留下错误：{:?}",
             idx.load_error()
         );
         let err = idx.save().unwrap_err().to_string();
         assert!(
             err.contains("拒绝用空索引覆盖"),
-            "坏文件没备份成功时不能覆盖：{err}"
+            "坏文件即使备份成功也不能覆盖：{err}"
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("coverage.json.corrupt")).unwrap(),
+            "not json"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_index_backup_conflict_keeps_existing_and_creates_unique_copy() {
+        let dir =
+            std::env::temp_dir().join(format!("bsend-idx-corrupt-conflict-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("coverage.json");
+        let first_backup = dir.join("coverage.json.corrupt");
+        std::fs::write(&path, b"new corrupt evidence").unwrap();
+        std::fs::write(&first_backup, b"older corrupt evidence").unwrap();
+
+        let idx = ContentIndex::load(&path);
+        assert_eq!(
+            std::fs::read_to_string(&first_backup).unwrap(),
+            "older corrupt evidence",
+            "已有唯一备份不能被覆盖"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("coverage.json.corrupt.1")).unwrap(),
+            "new corrupt evidence"
+        );
+        assert!(idx
+            .load_error()
+            .is_some_and(|e| e.contains("json.corrupt.1")));
+        assert!(idx.save().is_err(), "唯一备份成功后仍必须拒绝覆盖主账本");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -23,7 +23,7 @@ pub struct AutopostOptions {
     pub limit: Option<usize>,
     /// 只处理这些目标站的草稿（大小写不敏感；None = 全部）
     pub sites: Option<Vec<String>>,
-    /// 真实发布前是否做草稿对账：下载器已挂目标站完成种子的草稿格子改写 Seeding。
+    /// 真实发布前是否做草稿对账：下载器已挂目标站完成种子的草稿格子改写 Verifying。
     /// `--no-reconcile` 关闭；只关对账，不影响其他流程。
     pub reconcile: bool,
     /// 是否串行循环跑多轮（`--loop`）；单轮模式为 false。
@@ -69,8 +69,9 @@ pub enum AutopostEvent {
     },
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct AutopostSummary {
+    /// 本次真实上传数：含已定位、校验中和未确认结果，不含旧种判重。
     pub posted: usize,
 }
 
@@ -86,6 +87,40 @@ pub type ReseedRunner<'a> = dyn FnMut(
         Option<reseed::ReviewReport>,
     ) -> Result<reseed::ReseedOutcome>
     + 'a;
+
+/// 发布阶段痕迹。`Duplicate` 既可能是刚上传的新种，也可能是旧种，
+/// 不能只看状态猜；只有看到上传回包、且没有进入 existed 分支，才认定本次上传消耗额度。
+#[derive(Default)]
+struct UploadTrace {
+    saw_upload_result: bool,
+    saw_existing_branch: bool,
+}
+
+impl UploadTrace {
+    fn observe(&mut self, line: &str) {
+        if line.starts_with("上传结果：") {
+            self.saw_upload_result = true;
+        }
+        if line.starts_with("existed 条目已定位")
+            || line.contains("上传回包 existed")
+            || (line.starts_with("上传结果：") && line.contains("已存在"))
+        {
+            self.saw_existing_branch = true;
+        }
+    }
+
+    fn consumed_quota(&self, outcome: &reseed::ReseedOutcome) -> bool {
+        if outcome.audit_result() == "posted_unresolved" {
+            return true;
+        }
+        match outcome {
+            reseed::ReseedOutcome::Posted(_) | reseed::ReseedOutcome::PostedVerifying(_) => true,
+            reseed::ReseedOutcome::Duplicate(_) => {
+                self.saw_upload_result && !self.saw_existing_branch
+            }
+        }
+    }
+}
 
 /// 单草稿审阅执行器。生产路径是 `reseed::review_reseed`；测试注入假实现即可
 /// 在不碰真实站点的前提下验证门禁放行/拦截与 posted/blocked 记账。
@@ -112,7 +147,9 @@ pub fn run_autopost(
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_default();
-    let _lock = crate::lock::RunLock::acquire(&data_dir, "state")?;
+    let lock = crate::lock::RunLock::acquire(&data_dir, "state")?;
+    lock.ensure_owned()?;
+    ContentIndex::load(&cfg.coverage_state_path()).ensure_loaded()?;
     if opts.dry_run {
         // 演练只跑审阅+门禁，不碰下载器：下载器停机/换机时也要能做门禁演练。
         // 演练不连下载器，对账跳过（拿不到种子列表）。
@@ -125,6 +162,7 @@ pub fn run_autopost(
             &mut |_, _, _, _, _, _| anyhow::bail!("dry-run 不应调用发布器（内部错误）"),
         );
     }
+    lock.ensure_owned()?;
     let qb = QBittorrent::new(
         &cfg.downloader.url,
         &cfg.downloader.username,
@@ -140,7 +178,9 @@ pub fn run_autopost(
         .with_context(|| "拉取下载器种子列表失败（对账/辅种都需要全量列表）")?;
     // 每轮开头先回访站点审核：之前发出去、站点还没放行的，审完了就趁这一轮把站点种子挂回 qB。
     // 回访自己出错只记日志，不挡后面的发种。
-    recheck_reviews_once(cfg, &qb, emit);
+    lock.ensure_owned()?;
+    recheck_reviews_once(cfg, &qb, &lock, emit)?;
+    lock.ensure_owned()?;
     run_autopost_with(
         cfg,
         opts,
@@ -156,8 +196,15 @@ pub fn run_autopost(
 
 /// 自动发种每轮开头的一次审核回访和做种核验（`bsend followup` 不带参数时一样）。
 /// 没有要回访的条目就不出声；出错只记日志，不影响后面的发种。
-fn recheck_reviews_once(cfg: &Config, qb: &QBittorrent, emit: &mut impl FnMut(AutopostEvent)) {
+fn recheck_reviews_once(
+    cfg: &Config,
+    qb: &QBittorrent,
+    lock: &crate::lock::RunLock,
+    emit: &mut impl FnMut(AutopostEvent),
+) -> Result<()> {
+    lock.ensure_owned()?;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    index.ensure_loaded()?;
     let opts = ReviewCheckOptions::default();
     let ran = {
         let mut log = |line: &str| emit(AutopostEvent::Log(format!("审核回访｜{line}")));
@@ -193,6 +240,8 @@ fn recheck_reviews_once(cfg: &Config, qb: &QBittorrent, emit: &mut impl FnMut(Au
             "做种核验没跑完（不影响发种）：{e:#}"
         ))),
     }
+    lock.ensure_owned()?;
+    Ok(())
 }
 
 /// `run_autopost` 的编排主体（不含下载器连接与总闸）：调用方负责把 reviewer/runner
@@ -208,10 +257,12 @@ pub fn run_autopost_with(
 ) -> Result<AutopostSummary> {
     let mut summary = AutopostSummary::default();
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    index.ensure_loaded()?;
+    crate::lock::ensure_config_lock_owned(cfg)?;
     let mut report = CoverageReport::build(&index, &cfg.sites, 20, now_unix(), "");
     let allow: HashSet<String> = cfg.coverage.auto_reseed_sites.iter().cloned().collect();
-    // 草稿对账：下载器里已挂目标站完成种子的草稿，格子从 ReseedDraft 改写 Seeding。
-    // 纯判定在 `report::reconcile_marks`；这里只做落格 + save + 汇总日志，判定纯函数可单测。
+    // 草稿对账：下载器里已挂目标站完成种子的草稿，格子从 ReseedDraft 改写 Verifying。
+    // 这里只排除重复上传并保留核验凭据，不把 tracker+进度直接当成已做种终态。
     match torrents {
         Some(torrents) if opts.reconcile => {
             let h2k = index.hash_to_key();
@@ -221,11 +272,13 @@ pub fn run_autopost_with(
                 for m in &marks {
                     if let Some(entry) = index.contents.get_mut(&m.key) {
                         if let Some(cell) = entry.coverage.get_mut(&m.site) {
-                            cell.status = CoverageStatus::Seeding;
+                            let note = crate::coverage::note_preserving_seed_origin(cell, &m.note);
+                            cell.status = CoverageStatus::Verifying;
                             cell.at = now;
-                            cell.note = Some(m.note.clone());
-                            // 草稿格子存的是源种链接；翻成目标站做种后，
-                            // 不能把源站链接留在目标站格子里。
+                            cell.note = Some(note);
+                            cell.verify_hash = Some(m.verify_hash.clone());
+                            // 草稿格子存的是源种链接；不能把源站链接留在目标站格子里。
+                            // 目标详情页缺失时后续仍需人工补链接，才能核对站点同伴表。
                             cell.url = None;
                         }
                     }
@@ -237,7 +290,7 @@ pub fn run_autopost_with(
                 }
                 let parts: Vec<String> = per_site.iter().map(|(s, n)| format!("{s} {n}")).collect();
                 emit(AutopostEvent::Log(format!(
-                    "对账：{} 条草稿已挂种 → 改写 Seeding（{}）",
+                    "对账：{} 条草稿已挂种 → 保留 Verifying 待核验（{}）",
                     marks.len(),
                     parts.join("、")
                 )));
@@ -261,7 +314,12 @@ pub fn run_autopost_with(
         .iter()
         .map(|site| {
             let rules = cfg.coverage.rules_for(&site.id);
-            (site.id.clone(), rules.daily_limit() as usize)
+            let limit = if opts.dry_run {
+                rules.daily_limit() as usize
+            } else {
+                usize::MAX
+            };
+            (site.id.clone(), limit)
         })
         .collect();
     // 演练时白名单为空 = 全站预演（只审阅、不发布）；真实发布时白名单为空 =
@@ -412,12 +470,6 @@ pub fn run_autopost_with(
             }
             drilled += 1;
         }
-        let site_name = cfg
-            .sites
-            .iter()
-            .find(|s| &s.id == site)
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| site.clone());
         let req = reseed::request_from_draft(
             &d.content_key,
             &d.name,
@@ -436,6 +488,7 @@ pub fn run_autopost_with(
                 emit(AutopostEvent::Log(format!("   {line}")));
             }
         };
+        crate::lock::ensure_config_lock_owned(cfg)?;
         let rep = match reviewer(cfg, &req, &mut log, Some(&throttle)) {
             Ok(r) => r,
             Err(e) => {
@@ -484,33 +537,7 @@ pub fn run_autopost_with(
                 continue;
             }
         };
-        let drill = reseed::analyze_prepared(site, &site_name, &rep.prepared, &rep.info);
-        let core = drill.core_gaps();
-        let type_label = drill
-            .select_picks
-            .iter()
-            .find(|(n, _)| n == "type")
-            .map(|(_, l)| l.clone());
-        let descr_final = reseed::submitted_descr(&rep.prepared, &rep.info.descr);
-        let (poster_count, screenshot_count) = reseed::image_split_counts(&rep.prepared);
-        let results = {
-            let input = gates::GateInput {
-                rules: &rules,
-                name: &rep.info.name,
-                subtitle: &rep.info.subtitle,
-                descr: descr_final,
-                mediainfo: &rep.info.mediainfo,
-                mediainfo_field: drill.mediainfo_field.as_deref(),
-                has_links: rep.info.has_media_links(),
-                type_label: type_label.as_deref(),
-                core_gaps: &core,
-                required_gaps: &rep.prepared.required_gaps,
-                poster_count,
-                screenshot_count,
-                audit_passed: rep.audit.as_ref().map(|a| a.passed),
-            };
-            gates::evaluate(&input)
-        };
+        let results = reseed::review_gate_results(cfg, site, &rep);
         let gate_json: Vec<serde_json::Value> = results
             .iter()
             .map(|r| {
@@ -548,24 +575,37 @@ pub fn run_autopost_with(
         if !opts.dry_run {
             attempted += 1;
         }
+        crate::lock::ensure_config_lock_owned(cfg)?;
+        let mut upload_trace = UploadTrace::default();
         match runner(
             cfg,
             &req,
             &mut index,
-            &mut |l| {
-                emit(AutopostEvent::Log(format!("   {l}")));
+            &mut |line| {
+                upload_trace.observe(line);
+                emit(AutopostEvent::Log(format!("   {line}")));
             },
             Some(&throttle),
             Some(rep),
         ) {
             Ok(reseed::ReseedOutcome::Duplicate(dup)) => {
-                index.save()?;
-                let result = reseed::ReseedOutcome::Duplicate(dup.clone()).audit_result();
+                let outcome = reseed::ReseedOutcome::Duplicate(dup.clone());
+                let result = outcome.audit_result();
+                let uploaded = upload_trace.consumed_quota(&outcome);
                 append_audit(
                     &audit_path,
                     serde_json::json!({"site": site, "key": d.content_key,
-                        "result": result, "url": dup.url, "note": dup.note, "gates": gate_json}),
+                        "result": result, "uploaded": uploaded, "url": dup.url,
+                        "note": dup.note, "gates": gate_json}),
                 )?;
+                if uploaded {
+                    summary.posted += 1;
+                    *posted_today.entry(site.clone()).or_insert(0) += 1;
+                }
+                // 审计必须先落盘：站点已经收下后，索引保存失败也不能丢真实上传额度。
+                index.save().with_context(|| {
+                    format!("结果审计已落盘，但索引保存失败；停止后续发布以免超日限额（{site}）")
+                })?;
                 // 等站点审核 / 审核没过：把站点原话带给界面（`bsend status` 的待跟进里也会列）
                 let says_why = matches!(result, "failed" | "pending_review" | "review_rejected");
                 emit(AutopostEvent::Outcome {
@@ -577,7 +617,6 @@ pub fn run_autopost_with(
                 });
             }
             Ok(reseed::ReseedOutcome::PostedVerifying(url)) => {
-                index.save()?;
                 // 上传已成功、种子已加入下载器，只是校验没跑完：日限额必须占，
                 // 但界面和审计都要写明“还没做种”，不能再叫 posted。
                 append_audit(
@@ -590,6 +629,9 @@ pub fn run_autopost_with(
                 })?;
                 summary.posted += 1;
                 *posted_today.entry(site.clone()).or_insert(0) += 1;
+                index.save().with_context(|| {
+                    format!("结果审计已落盘，但索引保存失败；停止后续发布以免超日限额（{site}）")
+                })?;
                 emit(AutopostEvent::Outcome {
                     key: d.content_key.clone(),
                     site: site.clone(),
@@ -599,7 +641,6 @@ pub fn run_autopost_with(
                 });
             }
             Ok(reseed::ReseedOutcome::Posted(url)) => {
-                index.save()?;
                 // 先落审计再记账：审计写失败就中止后续发布，避免日限额失守
                 append_audit(
                     &audit_path,
@@ -611,6 +652,9 @@ pub fn run_autopost_with(
                 })?;
                 summary.posted += 1;
                 *posted_today.entry(site.clone()).or_insert(0) += 1;
+                index.save().with_context(|| {
+                    format!("结果审计已落盘，但索引保存失败；停止后续发布以免超日限额（{site}）")
+                })?;
                 emit(AutopostEvent::Outcome {
                     key: d.content_key.clone(),
                     site: site.clone(),
@@ -621,6 +665,24 @@ pub fn run_autopost_with(
             }
             Err(e) => {
                 let msg = format!("{e:#}");
+                // 发布器内部在站点收下后也会保存索引；若那次保存失败，错误会先返回这里。
+                // 只要看到上传回包且不是 existed 分支，就必须先保住真实上传额度，不能记 failed。
+                if upload_trace.saw_upload_result && !upload_trace.saw_existing_branch {
+                    append_audit(
+                        &audit_path,
+                        serde_json::json!({"at": now, "site": site, "key": d.content_key,
+                            "result": "posted_unresolved", "uploaded": true, "error": msg,
+                            "gates": gate_json}),
+                    )
+                    .with_context(|| {
+                        format!("站点可能已收下 {site}，但审计落盘也失败；停止后续发布并人工补记")
+                    })?;
+                    return Err(e).with_context(|| {
+                        format!(
+                            "站点可能已收下，已落 posted_unresolved 审计；停止后续发布（{site}）"
+                        )
+                    });
+                }
                 if let Some(kind) = reseed::site_block_kind(&msg) {
                     // 与审阅路径同一套站侧阻塞口径：独立分类、不进冷却、不落 failed、不自动重发。
                     append_audit(
@@ -712,7 +774,7 @@ pub type PostedToday = HashMap<String, u32>;
 /// (内容, 站点) → (最近一次拦截/失败时间, 是否门禁拦截)，失败冷却判定用
 pub type LastBad = HashMap<(String, String), (i64, bool)>;
 
-/// 读审计 JSONL：今日各站 posted 计数 + 每 (内容, 站点) 最近一次拦截/失败（失败冷却用）。
+/// 读审计 JSONL：今日各站真实上传计数 + 每 (内容, 站点) 最近一次拦截/失败（失败冷却用）。
 /// 日界按北京时间（UTC+8）：PT 站按北京 00:00 重置，UTC 日界会错位到北京 08:00。
 pub fn parse_audit(text: &str, now: i64) -> (PostedToday, LastBad) {
     const UTC8: i64 = 8 * 3600;
@@ -723,8 +785,16 @@ pub fn parse_audit(text: &str, now: i64) -> (PostedToday, LastBad) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
             let result = v.get("result").and_then(|r| r.as_str()).unwrap_or("");
             let at = v.get("at").and_then(|a| a.as_i64()).unwrap_or(0);
-            // posted_verifying 也是一次真实上传，日限额要算上；只是做种还没确认。
-            if (result == "posted" || result == "posted_verifying") && at >= today_start {
+            // posted_unresolved 必然是真实上传；其他 Duplicate 只有带 uploaded=true
+            // 的本次新上传才计数，旧种判重仍不占额度。内存计数与审计重载共用这套口径。
+            let uploaded_this_run = v
+                .get("uploaded")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let consumes_quota =
+                matches!(result, "posted" | "posted_verifying" | "posted_unresolved")
+                    || uploaded_this_run;
+            if consumes_quota && at >= today_start {
                 if let Some(s) = v.get("site").and_then(|s| s.as_str()) {
                     *posted_today.entry(s.to_string()).or_insert(0) += 1;
                 }
@@ -860,14 +930,22 @@ mod tests {
     }
 
     #[test]
-    fn parse_audit_counts_posted_verifying_but_not_pending_review() {
+    fn parse_audit_counts_real_uploads_but_not_old_pending_review() {
         let now = 1_800_000_000i64;
         let text = format!(
             concat!(
                 "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:a\",\"result\":\"posted_verifying\"}}\n",
-                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:b\",\"result\":\"pending_review\"}}\n",
-                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:c\",\"result\":\"posted\"}}\n"
+                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:b\",\"result\":\"posted_unresolved\"}}\n",
+                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:c\",\"result\":\"pending_review\",\"uploaded\":true}}\n",
+                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:d\",\"result\":\"pending_review\"}}\n",
+                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:e\",\"result\":\"skipped_duplicate\"}}\n",
+                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:f\",\"result\":\"posted\"}}\n",
+                "{{\"at\":{},\"site\":\"sbpt\",\"key\":\"m:g\",\"result\":\"same_hash_skipped\",\"uploaded\":true}}\n"
             ),
+            now - 10,
+            now - 10,
+            now - 10,
+            now - 10,
             now - 10,
             now - 10,
             now - 10,
@@ -875,10 +953,77 @@ mod tests {
         let (posted, bad) = parse_audit(&text, now);
         assert_eq!(
             posted.get("sbpt").copied().unwrap_or(0),
-            2,
-            "posted_verifying 是真实上传，必须占日限额；pending_review 不占"
+            5,
+            "真实上传和任何带 uploaded=true 的 Duplicate 都占额度；旧种判重不占"
         );
         assert!(bad.is_empty(), "等审核不能被当成失败冷却");
+    }
+
+    #[test]
+    fn upload_trace_separates_new_pending_review_from_existed_branch() {
+        let pending = reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+            mounted: false,
+            status: CoverageStatus::PendingReview,
+            url: None,
+            note: "等审核".into(),
+        });
+        let unresolved = reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+            mounted: false,
+            status: CoverageStatus::ReviewPending,
+            url: None,
+            note: "posted_unresolved：待人工".into(),
+        });
+        let mut trace = UploadTrace::default();
+        assert!(!trace.consumed_quota(&pending), "旧种判重没有上传阶段");
+        assert!(trace.consumed_quota(&unresolved));
+        trace.observe("上传结果：成功");
+        assert!(trace.consumed_quota(&pending), "本次新上传后的待审核要计数");
+        trace.observe("existed 条目已定位：旧种");
+        assert!(!trace.consumed_quota(&pending), "existed 分支不是本次发布");
+    }
+
+    #[test]
+    fn upload_trace_counts_every_duplicate_after_upload_except_existed_branch() {
+        for status in [
+            CoverageStatus::Seeding,
+            CoverageStatus::Assisted,
+            CoverageStatus::Reseeded,
+            CoverageStatus::Verifying,
+            CoverageStatus::ReviewPending,
+            CoverageStatus::OtherVersion,
+            CoverageStatus::SameHashSkip,
+            CoverageStatus::Rejected,
+            CoverageStatus::Miss,
+            CoverageStatus::WaitSource,
+            CoverageStatus::Failed,
+            CoverageStatus::ReseedDraft,
+            CoverageStatus::Skipped,
+            CoverageStatus::PendingOffers,
+            CoverageStatus::PendingReview,
+            CoverageStatus::ReviewRejected,
+            CoverageStatus::GoneFromSite,
+        ] {
+            let outcome = reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+                mounted: false,
+                status,
+                url: None,
+                note: "上传后的终态".into(),
+            });
+            let mut trace = UploadTrace::default();
+            trace.observe("上传结果：发布成功");
+            assert!(trace.consumed_quota(&outcome), "{status:?} 必须消耗额度");
+        }
+
+        let outcome = reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+            mounted: false,
+            status: CoverageStatus::SameHashSkip,
+            url: None,
+            note: "旧种".into(),
+        });
+        let mut trace = UploadTrace::default();
+        trace.observe("上传结果：发布成功");
+        trace.observe("existed 条目已定位：旧种");
+        assert!(!trace.consumed_quota(&outcome), "existed 分支不是本次发布");
     }
 
     #[test]
@@ -979,7 +1124,7 @@ mod tests {
                     file_count: 1,
                     manifest_digest: "0".repeat(16),
                     torrents: std::collections::BTreeMap::from([(
-                        "a".repeat(40),
+                        format!("{:040x}", i + 1),
                         crate::index::TorrentMeta {
                             save_path: "/data".into(),
                             category: None,
@@ -1255,6 +1400,172 @@ mod tests {
         );
     }
 
+    fn assert_upload_audit_survives_index_save_failure(
+        name: &str,
+        outcome: reseed::ReseedOutcome,
+        expected_result: &str,
+    ) {
+        let dir = temp_dir(name);
+        let cfg = cfg_with_drafts(&dir, 2, 2);
+        let mut runner_calls = 0usize;
+        let mut runner = |cfg: &Config,
+                          _: &reseed::ReseedRequest,
+                          _: &mut ContentIndex,
+                          log: &mut dyn FnMut(&str),
+                          _: Option<&crate::throttle::SiteThrottle>,
+                          _: Option<reseed::ReviewReport>| {
+            runner_calls += 1;
+            if expected_result == "pending_review" {
+                log("上传结果：站点已收下，等待审核");
+            }
+            // 模拟发布器已返回、随后索引原子写失败：主文件变成目录，审计目录仍可写。
+            let path = cfg.coverage_state_path();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            Ok(outcome.clone())
+        };
+        let err = run_autopost_with(
+            &cfg,
+            &AutopostOptions::default(),
+            None,
+            &mut |_| {},
+            &mut |_: &Config,
+                  req: &reseed::ReseedRequest,
+                  _: &mut dyn FnMut(&str),
+                  _: Option<&crate::throttle::SiteThrottle>| {
+                Ok(passing_review(&req.name))
+            },
+            &mut runner,
+        )
+        .unwrap_err();
+        assert!(runner_calls >= 1, "保存失败前至少已经发布一条");
+        assert_eq!(runner_calls, 1, "索引保存失败必须停止后续发布：{err:#}");
+        let audit = std::fs::read_to_string(audit_path_of(&cfg)).unwrap();
+        let row: serde_json::Value = serde_json::from_str(audit.trim()).unwrap();
+        assert_eq!(
+            row["result"], expected_result,
+            "真实上传必须先落审计：{audit}"
+        );
+        if expected_result == "pending_review" {
+            assert_eq!(row["uploaded"], true, "本次新上传必须消耗额度");
+        }
+        let (posted, _) = parse_audit(&audit, now_unix());
+        assert_eq!(
+            posted.get("sbpt").copied(),
+            Some(1),
+            "审计重载必须保住日限额"
+        );
+    }
+
+    #[test]
+    fn posted_audit_survives_index_save_failure_and_stops_next_publish() {
+        assert_upload_audit_survives_index_save_failure(
+            "audit-before-save-posted",
+            reseed::ReseedOutcome::Posted("https://sbpt.link/details.php?id=1".into()),
+            "posted",
+        );
+    }
+
+    #[test]
+    fn posted_verifying_audit_survives_index_save_failure_and_stops_next_publish() {
+        assert_upload_audit_survives_index_save_failure(
+            "audit-before-save-verifying",
+            reseed::ReseedOutcome::PostedVerifying("https://sbpt.link/details.php?id=1".into()),
+            "posted_verifying",
+        );
+    }
+
+    #[test]
+    fn new_upload_duplicate_audit_survives_index_save_failure_and_stops_next_publish() {
+        assert_upload_audit_survives_index_save_failure(
+            "audit-before-save-duplicate",
+            reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+                mounted: false,
+                status: CoverageStatus::PendingReview,
+                url: Some("https://sbpt.link/details.php?id=1".into()),
+                note: "站上已发布，等待审核".into(),
+            }),
+            "pending_review",
+        );
+    }
+
+    #[test]
+    fn upload_then_internal_save_error_records_unresolved_audit_and_stops() {
+        let dir = temp_dir("audit-internal-save-error");
+        let cfg = cfg_with_drafts(&dir, 2, 2);
+        let mut runner_calls = 0usize;
+        let mut runner = |cfg: &Config,
+                          _: &reseed::ReseedRequest,
+                          _: &mut ContentIndex,
+                          log: &mut dyn FnMut(&str),
+                          _: Option<&crate::throttle::SiteThrottle>,
+                          _: Option<reseed::ReviewReport>| {
+            runner_calls += 1;
+            log("上传结果：发布成功");
+            let path = cfg.coverage_state_path();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            anyhow::bail!("落盘 coverage.json 失败")
+        };
+        let err = run_autopost_with(
+            &cfg,
+            &AutopostOptions::default(),
+            None,
+            &mut |_| {},
+            &mut |_: &Config,
+                  req: &reseed::ReseedRequest,
+                  _: &mut dyn FnMut(&str),
+                  _: Option<&crate::throttle::SiteThrottle>| {
+                Ok(passing_review(&req.name))
+            },
+            &mut runner,
+        )
+        .unwrap_err();
+        assert_eq!(runner_calls, 1, "上传后保存失败必须停止后续发布：{err:#}");
+        let audit = std::fs::read_to_string(audit_path_of(&cfg)).unwrap();
+        let row: serde_json::Value = serde_json::from_str(audit.trim()).unwrap();
+        assert_eq!(row["result"], "posted_unresolved", "{audit}");
+        assert_eq!(row["uploaded"], true);
+        let (posted, _) = parse_audit(&audit, now_unix());
+        assert_eq!(posted.get("sbpt").copied(), Some(1));
+    }
+
+    #[test]
+    fn lost_lock_stops_autopost_before_review_or_publish() {
+        let dir = temp_dir("lost-lock-autopost");
+        let cfg = cfg_with_drafts(&dir, 2, 1);
+        let lock = crate::lock::RunLock::acquire(&dir, "state").unwrap();
+        std::fs::write(lock.path(), "pid=999\ntoken=new-owner\n").unwrap();
+        let mut reviewed = 0usize;
+        let mut published = 0usize;
+        let err = run_autopost_with(
+            &cfg,
+            &AutopostOptions::default(),
+            None,
+            &mut |_| {},
+            &mut |_: &Config,
+                  _: &reseed::ReseedRequest,
+                  _: &mut dyn FnMut(&str),
+                  _: Option<&crate::throttle::SiteThrottle>| {
+                reviewed += 1;
+                Ok(passing_review("Draft 0"))
+            },
+            &mut |_: &Config,
+                  _: &reseed::ReseedRequest,
+                  _: &mut ContentIndex,
+                  _: &mut dyn FnMut(&str),
+                  _: Option<&crate::throttle::SiteThrottle>,
+                  _: Option<reseed::ReviewReport>| {
+                published += 1;
+                Ok(reseed::ReseedOutcome::Posted("u".into()))
+            },
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("失去运行锁"), "{err:#}");
+        assert_eq!(reviewed, 0, "失锁后不得请求站点审阅");
+        assert_eq!(published, 0, "失锁后不得上传");
+    }
+
     #[test]
     fn manual_publish_audit_counts_as_posted_for_daily_limit() {
         let dir = temp_dir("manual-audit");
@@ -1488,11 +1799,10 @@ mod tests {
     }
 
     #[test]
-    fn autopost_limit_counts_posted_unresolved_attempts() {
-        // 已上传但定位不到详情（posted_unresolved）不记 posted 限额，但仍是
-        // 一次真实上传，`--limit` 必须计数；hdbao 实测 --limit 1 连发两条。
+    fn autopost_daily_limit_counts_posted_unresolved_attempts() {
+        // 已上传但定位不到详情仍是真实上传：日限 1 必须阻止第二条，审计重载也要一致。
         let dir = temp_dir("limit-unresolved");
-        let cfg = cfg_with_drafts(&dir, 2, 2);
+        let cfg = cfg_with_drafts(&dir, 1, 2);
         let mut runner_calls = 0usize;
         let mut runner = |_: &Config,
                           _: &reseed::ReseedRequest,
@@ -1513,7 +1823,7 @@ mod tests {
             &cfg,
             &AutopostOptions {
                 dry_run: false,
-                limit: Some(1),
+                limit: None,
                 sites: None,
                 ..Default::default()
             },
@@ -1528,8 +1838,143 @@ mod tests {
             &mut runner,
         )
         .unwrap();
-        assert_eq!(runner_calls, 1, "--limit 1 只能上传一次");
-        assert_eq!(summary.posted, 0, "posted_unresolved 仍不应占日限额");
+        assert_eq!(runner_calls, 1, "日限 1 只能上传一次");
+        assert_eq!(summary.posted, 1, "posted_unresolved 是真实上传");
+        let audit = std::fs::read_to_string(audit_path_of(&cfg)).unwrap();
+        let (posted, _) = parse_audit(&audit, now_unix());
+        assert_eq!(posted.get("sbpt").copied(), Some(1));
+    }
+
+    #[test]
+    fn autopost_daily_limit_counts_new_upload_pending_review() {
+        let dir = temp_dir("daily-new-pending-review");
+        let cfg = cfg_with_drafts(&dir, 1, 2);
+        let mut runner_calls = 0usize;
+        let mut runner = |_: &Config,
+                          _: &reseed::ReseedRequest,
+                          _: &mut ContentIndex,
+                          log: &mut dyn FnMut(&str),
+                          _: Option<&crate::throttle::SiteThrottle>,
+                          _: Option<reseed::ReviewReport>| {
+            runner_calls += 1;
+            log("上传结果：站点已收下，等待审核");
+            Ok(reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+                mounted: false,
+                status: CoverageStatus::PendingReview,
+                url: Some("https://sbpt.link/details.php?id=1".into()),
+                note: "站上已发布，等站点审核".into(),
+            }))
+        };
+        let summary = run_autopost_with(
+            &cfg,
+            &AutopostOptions::default(),
+            None,
+            &mut |_| {},
+            &mut |_: &Config,
+                  req: &reseed::ReseedRequest,
+                  _: &mut dyn FnMut(&str),
+                  _: Option<&crate::throttle::SiteThrottle>| {
+                Ok(passing_review(&req.name))
+            },
+            &mut runner,
+        )
+        .unwrap();
+        assert_eq!(
+            runner_calls, 1,
+            "新上传后的 pending_review 也必须消耗日限额"
+        );
+        assert_eq!(summary.posted, 1);
+        let audit = std::fs::read_to_string(audit_path_of(&cfg)).unwrap();
+        let row: serde_json::Value = serde_json::from_str(audit.trim()).unwrap();
+        assert_eq!(row["result"], "pending_review");
+        assert_eq!(row["uploaded"], true);
+        let (posted, _) = parse_audit(&audit, now_unix());
+        assert_eq!(posted.get("sbpt").copied(), Some(1));
+    }
+
+    #[test]
+    fn autopost_daily_limit_counts_same_hash_skip_after_new_upload() {
+        // 站点已收下新种，挂回时 qB 回 409：终态不是 posted，但确实消耗了一次上传额度。
+        let dir = temp_dir("daily-new-same-hash-skip");
+        let cfg = cfg_with_drafts(&dir, 1, 2);
+        let mut runner_calls = 0usize;
+        let mut runner = |_: &Config,
+                          _: &reseed::ReseedRequest,
+                          _: &mut ContentIndex,
+                          log: &mut dyn FnMut(&str),
+                          _: Option<&crate::throttle::SiteThrottle>,
+                          _: Option<reseed::ReviewReport>| {
+            runner_calls += 1;
+            log("上传结果：发布成功");
+            Ok(reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+                mounted: false,
+                status: CoverageStatus::SameHashSkip,
+                url: Some("https://sbpt.link/details.php?id=409".into()),
+                note: "站上已发布，但挂回时 qB 返回 409；当前没做种，待人工处理".into(),
+            }))
+        };
+        let summary = run_autopost_with(
+            &cfg,
+            &AutopostOptions::default(),
+            None,
+            &mut |_| {},
+            &mut |_: &Config,
+                  req: &reseed::ReseedRequest,
+                  _: &mut dyn FnMut(&str),
+                  _: Option<&crate::throttle::SiteThrottle>| {
+                Ok(passing_review(&req.name))
+            },
+            &mut runner,
+        )
+        .unwrap();
+        assert_eq!(runner_calls, 1, "日限 1 只能上传一次");
+        assert_eq!(summary.posted, 1, "SameHashSkip 仍是本次真实上传");
+        let audit = std::fs::read_to_string(audit_path_of(&cfg)).unwrap();
+        let row: serde_json::Value = serde_json::from_str(audit.trim()).unwrap();
+        assert_eq!(row["result"], "same_hash_skipped");
+        assert_eq!(row["uploaded"], true);
+        let (posted, _) = parse_audit(&audit, now_unix());
+        assert_eq!(posted.get("sbpt").copied(), Some(1));
+    }
+
+    #[test]
+    fn autopost_old_duplicate_pending_review_does_not_consume_daily_limit() {
+        let dir = temp_dir("daily-old-pending-review");
+        let cfg = cfg_with_drafts(&dir, 1, 2);
+        let mut runner_calls = 0usize;
+        let mut runner = |_: &Config,
+                          _: &reseed::ReseedRequest,
+                          _: &mut ContentIndex,
+                          _: &mut dyn FnMut(&str),
+                          _: Option<&crate::throttle::SiteThrottle>,
+                          _: Option<reseed::ReviewReport>| {
+            runner_calls += 1;
+            Ok(reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+                mounted: false,
+                status: CoverageStatus::PendingReview,
+                url: Some("https://sbpt.link/details.php?id=old".into()),
+                note: "站上已有条目，等站点审核".into(),
+            }))
+        };
+        let summary = run_autopost_with(
+            &cfg,
+            &AutopostOptions::default(),
+            None,
+            &mut |_| {},
+            &mut |_: &Config,
+                  req: &reseed::ReseedRequest,
+                  _: &mut dyn FnMut(&str),
+                  _: Option<&crate::throttle::SiteThrottle>| {
+                Ok(passing_review(&req.name))
+            },
+            &mut runner,
+        )
+        .unwrap();
+        assert_eq!(runner_calls, 2, "旧种判重不消耗额度，两条草稿都可核对");
+        assert_eq!(summary.posted, 0);
+        let audit = std::fs::read_to_string(audit_path_of(&cfg)).unwrap();
+        let (posted, _) = parse_audit(&audit, now_unix());
+        assert_eq!(posted.get("sbpt").copied(), None);
     }
 
     #[test]
@@ -1650,8 +2095,8 @@ mod tests {
     }
 
     #[test]
-    fn reconcile_rewrites_draft_cell_to_seeding() {
-        // 下载器已有目标站 100% 种子：对账把草稿格改写 Seeding，本轮不再入队
+    fn reconcile_rewrites_draft_cell_to_verifying() {
+        // 下载器已有目标站 100% 种子：对账只排除本轮重复上传，保留 Verifying 和核验 hash
         let dir = temp_dir("reconcile");
         let cfg = cfg_with_drafts(&dir, 2, 1);
         let torrents = vec![LocalTorrent::new(
@@ -1686,8 +2131,9 @@ mod tests {
             .coverage
             .get("sbpt")
             .unwrap();
-        assert_eq!(cell.status, CoverageStatus::Seeding);
-        assert_eq!(cell.note.as_deref(), Some("下载器已挂该站 tracker"));
+        assert_eq!(cell.status, CoverageStatus::Verifying);
+        assert_eq!(cell.verify_hash.as_deref(), Some(torrents[0].hash.as_str()));
+        assert!(cell.note.as_deref().unwrap().contains("仍需核对"));
     }
 
     #[test]

@@ -1,6 +1,9 @@
 //! `reseed` 的单元测试；从 `reseed.rs` 拆出，便于主流程文件收敛。
 
 use super::*;
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[test]
 fn imdb_search_ignores_sidebar_title_without_name_match() {
@@ -456,6 +459,202 @@ fn bracket_name_handles_multibyte_brackets() {
     assert_eq!(first_bracket_name("no brackets"), None);
 }
 
+struct MockServer {
+    base: String,
+    requests: Arc<Mutex<Vec<String>>>,
+    stop: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl MockServer {
+    fn start<F>(handler: F) -> Self
+    where
+        F: Fn(&str, &str) -> Vec<u8> + Send + Sync + 'static,
+    {
+        use std::io::Write as _;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&requests);
+        let stop = Arc::new(AtomicBool::new(false));
+        let running = Arc::clone(&stop);
+        let worker = std::thread::spawn(move || {
+            while !running.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(5)))
+                            .unwrap();
+                        let Some((method, path)) = read_mock_request(&mut stream) else {
+                            continue;
+                        };
+                        seen.lock().unwrap().push(format!("{method} {path}"));
+                        let response = handler(&method, &path);
+                        let _ = stream.write_all(&response);
+                        let _ = stream.flush();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            base,
+            requests,
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    fn post_count(&self) -> usize {
+        self.requests()
+            .iter()
+            .filter(|request| request.starts_with("POST "))
+            .count()
+    }
+}
+
+impl Drop for MockServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn read_mock_request(stream: &mut TcpStream) -> Option<(String, String)> {
+    use std::io::{BufRead, BufReader, Read};
+
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut request_line = String::new();
+    reader.read_line(&mut request_line).ok()?;
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let path = parts.next()?.to_string();
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).ok()?;
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                content_length = value.trim().parse().ok()?;
+            }
+        }
+    }
+    if content_length > 0 {
+        let mut body = vec![0u8; content_length];
+        reader.read_exact(&mut body).ok()?;
+    }
+    Some((method, path))
+}
+
+fn raw_http_response(status: u16, body: &[u8]) -> Vec<u8> {
+    let reason = match status {
+        200 => "OK",
+        302 => "Found",
+        303 => "See Other",
+        307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
+        403 => "Forbidden",
+        404 => "Not Found",
+        500 => "Internal Server Error",
+        _ => "Error",
+    };
+    format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes()
+    .into_iter()
+    .chain(body.iter().copied())
+    .collect()
+}
+
+fn truncated_http_response(body: &str, declared_len: usize) -> Vec<u8> {
+    truncated_http_response_with_status(200, body, declared_len)
+}
+
+fn truncated_http_response_with_status(status: u16, body: &str, declared_len: usize) -> Vec<u8> {
+    let reason = match status {
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    format!("HTTP/1.1 {status} {reason}\r\nContent-Length: {declared_len}\r\nConnection: close\r\n\r\n{body}")
+        .into_bytes()
+}
+
+fn redirect_http_response(status: u16, location: &str) -> Vec<u8> {
+    let reason = match status {
+        302 => "Found",
+        303 => "See Other",
+        307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
+        _ => "Error",
+    };
+    format!(
+        "HTTP/1.1 {status} {reason}\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+fn mock_prepared_upload(base: &str) -> PreparedUpload {
+    PreparedUpload {
+        action: format!("{base}/takeupload.php"),
+        form_url: format!("{base}/upload.php"),
+        fields: Vec::new(),
+        picked_tags: Vec::new(),
+        tag_warn: None,
+        select_notes: Vec::new(),
+        required_gaps: Vec::new(),
+        form_html: String::new(),
+        poster_field: None,
+        screenshot_field: None,
+    }
+}
+
+#[test]
+fn publish_gates_block_low_image_floor_on_final_fields() {
+    let info = drill_release();
+    let rules = crate::config::CoverageSettings::default().rules_for("qilin");
+    let mut prep = mock_prepared_upload("https://target.example");
+    prep.fields = vec![
+        ("name".into(), info.name.clone()),
+        (
+            "descr".into(),
+            "[img]https://img.example/only.jpg[/img]".into(),
+        ),
+        ("technical_info".into(), info.mediainfo.clone()),
+    ];
+
+    let blocked = evaluate_publish_gates("qilin", "麒麟", &rules, &prep, &info, None);
+    let image_gate = blocked
+        .iter()
+        .find(|gate| gate.gate == "G3 简介图片")
+        .expect("麒麟必须执行最低图数门禁");
+    assert_eq!(image_gate.verdict, crate::gates::Verdict::Block);
+
+    prep.fields[1].1 = format!("{}[img]https://img.example/only.jpg[/img]", info.descr);
+    let allowed = evaluate_publish_gates("qilin", "麒麟", &rules, &prep, &info, None);
+    let image_gate = allowed
+        .iter()
+        .find(|gate| gate.gate == "G3 简介图片")
+        .expect("最低图数门禁必须存在");
+    assert_eq!(image_gate.verdict, crate::gates::Verdict::Pass);
+}
+
 #[test]
 fn chinese_subs_detection() {
     let mut info = ReleaseInfo {
@@ -543,6 +742,244 @@ fn upload_network_error_is_uncertain_and_posted_only_once() {
 }
 
 #[test]
+fn truncated_upload_response_is_uncertain_and_never_reposted() {
+    let server = MockServer::start(|_, _| truncated_http_response("<html><body>发布成功", 4096));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+    let result = submit_upload(&target, &prep, b"torrent", "x.torrent", None).unwrap();
+
+    assert!(result.uncertain, "正文读取中断必须交回未确认");
+    assert!(!result.duplicate, "读取中断不能当成站点已有");
+    assert!(result.detail_url.is_none());
+    assert!(
+        result.message.contains("读取上传回包失败"),
+        "{}",
+        result.message
+    );
+    assert!(!result.message.contains("空回包"), "{}", result.message);
+    assert_eq!(server.post_count(), 1, "截断回包也绝不能重投");
+}
+
+#[test]
+fn truncated_search_page_is_error_not_miss() {
+    let server = MockServer::start(|_, _| truncated_http_response("<html><body>结果", 4096));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+
+    let error = target
+        .search("Test.2026", "", false, "", &mut || true)
+        .unwrap_err();
+
+    assert!(
+        format!("{error:#}").contains("读取检索页正文失败"),
+        "{error:#}"
+    );
+    assert!(!format!("{error:#}").contains("Miss"), "{error:#}");
+}
+
+#[test]
+fn response_relative_links_use_final_url_directory() {
+    let body = r#"<a href="details.php?id=9002">新种</a>"#;
+    assert_eq!(
+        sole_detail_url(
+            body,
+            "https://target.example/subdir/result.php",
+            "https://target.example/takeupload.php"
+        )
+        .as_deref(),
+        Some("https://target.example/subdir/details.php?id=9002")
+    );
+}
+
+#[test]
+fn non_2xx_success_text_is_not_accepted_as_posted() {
+    let server = MockServer::start(|_, _| {
+        raw_http_response(
+            500,
+            "<html><body>发布成功<a href=\"details.php?id=9002\">详情</a></body></html>".as_bytes(),
+        )
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+
+    let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .err()
+        .expect("500 回包必须明确失败");
+
+    assert!(format!("{error:#}").contains("HTTP 500"), "{error:#}");
+    assert_eq!(server.post_count(), 1);
+}
+
+#[test]
+fn upload_302_and_303_redirect_to_get_without_reposting_multipart() {
+    for status in [302, 303] {
+        let server = MockServer::start(move |method, path| {
+            if method == "POST" && path == "/takeupload.php" {
+                return redirect_http_response(status, "/details.php?id=9002");
+            }
+            raw_http_response(200, b"<html><body>new torrent</body></html>")
+        });
+        let target = crate::sites::nexusphp::NexusPhp::new(
+            "mock",
+            "Mock",
+            &format!("{}/", server.base),
+            None,
+            None,
+        )
+        .unwrap();
+        let prep = mock_prepared_upload(&server.base);
+        let result = submit_upload(&target, &prep, b"torrent", "x.torrent", None).unwrap();
+
+        assert_eq!(
+            result.detail_url.as_deref(),
+            Some(format!("{}/details.php?id=9002", server.base).as_str()),
+            "HTTP {status} 应转为 GET 并识别详情页"
+        );
+        assert_eq!(server.post_count(), 1, "HTTP {status} 不得重发 multipart");
+        assert_eq!(
+            server
+                .requests()
+                .iter()
+                .filter(|request| request.as_str() == "GET /details.php?id=9002")
+                .count(),
+            1,
+            "HTTP {status} 只能安全跟进一个 GET：{:?}",
+            server.requests()
+        );
+    }
+}
+
+#[test]
+fn upload_307_and_308_are_not_followed_or_reposted() {
+    for status in [307, 308] {
+        let server =
+            MockServer::start(move |_, _| redirect_http_response(status, "/details.php?id=9002"));
+        let target = crate::sites::nexusphp::NexusPhp::new(
+            "mock",
+            "Mock",
+            &format!("{}/", server.base),
+            None,
+            None,
+        )
+        .unwrap();
+        let prep = mock_prepared_upload(&server.base);
+        let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+            .err()
+            .expect("上传必须明确失败");
+
+        assert!(
+            format!("{error:#}").contains(&format!("HTTP {status}")),
+            "{error:#}"
+        );
+        assert_eq!(server.post_count(), 1, "HTTP {status} 不得重发 multipart");
+        assert!(
+            server
+                .requests()
+                .iter()
+                .all(|request| request.starts_with("POST ")),
+            "HTTP {status} 不得跟进重定向：{:?}",
+            server.requests()
+        );
+    }
+}
+
+#[test]
+fn truncated_403_and_404_upload_responses_are_explicit_failures() {
+    for status in [403, 404] {
+        let server = MockServer::start(move |_, _| {
+            truncated_http_response_with_status(status, "<html><body>拒绝", 4096)
+        });
+        let target = crate::sites::nexusphp::NexusPhp::new(
+            "mock",
+            "Mock",
+            &format!("{}/", server.base),
+            None,
+            None,
+        )
+        .unwrap();
+        let prep = mock_prepared_upload(&server.base);
+        let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+            .err()
+            .expect("上传必须明确失败");
+        let message = format!("{error:#}");
+
+        assert!(message.contains(&format!("HTTP {status}")), "{message}");
+        assert!(
+            message.contains(&format!("{}/takeupload.php", server.base)),
+            "{message}"
+        );
+        assert!(message.contains("读取上传回包失败"), "{message}");
+        assert!(
+            !message.contains("不重投"),
+            "明确失败不能伪装成未确认：{message}"
+        );
+        assert_eq!(server.post_count(), 1);
+    }
+}
+
+#[test]
+fn zero_byte_upload_response_remains_an_explicit_empty_response_error() {
+    let server = MockServer::start(|_, _| raw_http_response(200, b""));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+    let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .err()
+        .expect("上传必须明确失败");
+
+    assert!(format!("{error:#}").contains("空回包"), "{error:#}");
+    assert_eq!(server.post_count(), 1);
+}
+
+#[test]
+fn missing_required_field_response_posts_only_once() {
+    let body = r#"<html><body><div id="errorbox">请填写必填项目</div></body></html>"#;
+    let server = MockServer::start(move |_, _| raw_http_response(200, body.as_bytes()));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+    let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .err()
+        .expect("上传必须明确失败");
+
+    assert!(format!("{error:#}").contains("请填写必填项目"), "{error:#}");
+    assert!(!format!("{error:#}").contains("已存在"), "{error:#}");
+    assert_eq!(server.post_count(), 1, "缺必填项必须明确失败且只 POST 一次");
+}
+
+#[test]
 fn http_200_unrecognized_response_is_unconfirmed_not_a_failure() {
     // city13/hdvideo 这类站会回 HTTP 200，但页面既不是详情页也不是错误框。
     // 这种回包不能直接判失败，先交给站内检索核对；403/空回包仍有明确含义。
@@ -563,7 +1000,6 @@ fn http_200_unrecognized_response_is_unconfirmed_not_a_failure() {
 fn error_extraction() {
     let body = r#"<div id="errorbox">请填写必填项目</div>"#;
     assert_eq!(extract_upload_error(body, 200), "请填写必填项目");
-    assert!(looks_like_lost_post("请填写必填项目"));
 }
 
 #[test]
@@ -1858,6 +2294,30 @@ fn release_tech_tokens_are_reordered_in_place() {
 }
 
 #[test]
+fn reorder_release_title_preserves_trailing_bracket_tag() {
+    assert_eq!(
+        reorder_release_title("The.Show.BluRay.1080p.x264.[中字]", false),
+        "The.Show.1080p.BluRay.x264.[中字]"
+    );
+}
+
+#[test]
+fn reorder_release_title_preserves_prefix_bracket_tag() {
+    assert_eq!(
+        reorder_release_title("[标签.A].The.Show.BluRay.1080p.x264", false),
+        "[标签.A].The.Show.1080p.BluRay.x264"
+    );
+}
+
+#[test]
+fn reorder_release_title_reorders_inverted_parameters_and_removes_complete() {
+    assert_eq!(
+        reorder_release_title("[中字].The.Show.Complete.x264.BluRay.1080p", true),
+        "[中字].The.Show.1080p.BluRay.x264"
+    );
+}
+
+#[test]
 fn longpt_moves_region_before_source() {
     // 实站标题：Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE。
     // 通用重排会先排片源再排地区；LongPT 这一站要把地区挪回片源前。
@@ -1882,6 +2342,18 @@ fn longpt_moves_region_before_source() {
             "other"
         ),
         "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE"
+    );
+}
+
+#[test]
+fn longpt_region_reorder_preserves_spaces_inside_bracket_token() {
+    assert_eq!(
+        normalize_title_for_site("Movie [TAG  A] 1080p Blu-ray USA AVC", "longpt"),
+        "Movie [TAG  A] 1080p USA Blu-ray AVC"
+    );
+    assert_eq!(
+        normalize_title_for_site("[TAG  A].Movie.1080p.BluRay.USA.x264", "longpt"),
+        "[TAG  A].Movie.1080p.USA.BluRay.x264"
     );
 }
 
@@ -2399,7 +2871,9 @@ fn form_action_does_not_fall_back_to_donation_form() {
 <input type="hidden" name="action" value="donate"><input type="number" name="amount"></form>"#;
     assert!(upload_form_block(page).is_none());
     assert_eq!(
-        form_action(page, &Url::parse("https://example.org/upload.php").unwrap()),
+        form_action(page, &Url::parse("https://example.org/upload.php").unwrap())
+            .unwrap()
+            .as_deref(),
         None
     );
 }
@@ -2928,19 +3402,98 @@ fn form_action_prefers_upload_form_over_nav_search() {
     let page = r#"<form action="search.php"><input name="search"><select name="search_area"><option value="1">全站</option></select></form>
 <form action="takeupload.php" method="post" enctype="multipart/form-data"><input type="file" name="torrent"></form>"#;
     assert_eq!(
-        form_action(page, &base).as_deref(),
+        form_action(page, &base).unwrap().as_deref(),
         Some("https://x.example/takeupload.php")
     );
 }
 
 #[test]
-fn form_action_keeps_offsite_absolute_endpoint() {
-    // 城市类站点把种子 POST 到独立域名：站外绝对地址照收，不按本站根解析
+fn form_action_rejects_offsite_absolute_endpoint() {
     let base = Url::parse("https://city.example/upload.php").unwrap();
-    let page = r#"<form action="https://up.other-domain.cc/takeupload.php" enctype="multipart/form-data"><input type="file" name="torrent"></form>"#;
+    for action in [
+        "https://up.other-domain.cc/takeupload.php",
+        "//up.other-domain.cc/takeupload.php",
+    ] {
+        let page = format!(
+            r#"<form action="{action}" enctype="multipart/form-data"><input type="file" name="torrent"></form>"#
+        );
+        let error = form_action(&page, &base).unwrap_err();
+        assert!(format!("{error:#}").contains("站外"), "{error:#}");
+    }
+}
+
+#[test]
+fn form_action_resolves_relative_to_current_upload_page() {
+    let page = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="torrent"></form>"#;
+    let root = Url::parse("https://x.example/upload.php").unwrap();
     assert_eq!(
-        form_action(page, &base).as_deref(),
-        Some("https://up.other-domain.cc/takeupload.php")
+        form_action(page, &root).unwrap().as_deref(),
+        Some("https://x.example/takeupload.php")
+    );
+
+    let subdir = Url::parse("https://x.example/pt/upload.php").unwrap();
+    assert_eq!(
+        form_action(page, &subdir).unwrap().as_deref(),
+        Some("https://x.example/pt/takeupload.php")
+    );
+
+    let parent = r#"<form action="../takeupload.php" enctype="multipart/form-data"><input type="file" name="torrent"></form>"#;
+    assert_eq!(
+        form_action(parent, &subdir).unwrap().as_deref(),
+        Some("https://x.example/takeupload.php")
+    );
+}
+
+#[test]
+fn prepare_upload_uses_final_redirected_upload_url_as_form_base() {
+    let page = r#"<html><body><form action="takeupload.php" method="post" enctype="multipart/form-data">
+<input type="hidden" name="passkey" value="secret">
+<input type="text" name="name"><input type="file" name="file"><textarea name="descr"></textarea>
+</form></body></html>"#;
+    let server = MockServer::start(move |method, path| match (method, path) {
+        ("GET", "/upload.php") => redirect_http_response(302, "/pt/upload.php"),
+        ("GET", "/pt/upload.php") => raw_http_response(200, page.as_bytes()),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = prepare_upload(&target, &ReleaseInfo::default()).unwrap();
+
+    assert_eq!(prep.form_url, format!("{}/pt/upload.php", server.base));
+    assert_eq!(prep.action, format!("{}/pt/takeupload.php", server.base));
+    assert!(prep.fields.contains(&("passkey".into(), "secret".into())));
+    assert_eq!(
+        server.requests(),
+        vec![
+            "GET /upload.php".to_string(),
+            "GET /pt/upload.php".to_string()
+        ]
+    );
+}
+
+#[test]
+fn form_action_empty_query_and_fragment_keep_current_upload_page() {
+    let base = Url::parse("https://x.example/pt/upload.php?mode=edit").unwrap();
+    for action in ["", "?", "#"] {
+        let page = format!(
+            r#"<form action="{action}" enctype="multipart/form-data"><input type="file" name="torrent"></form>"#
+        );
+        assert_eq!(
+            form_action(&page, &base).unwrap().as_deref(),
+            Some(base.as_str()),
+            "action={action:?} 必须保留当前上传页"
+        );
+    }
+    let missing = r#"<form method="post" enctype="multipart/form-data"><input type="file" name="torrent"></form>"#;
+    assert_eq!(
+        form_action(missing, &base).unwrap().as_deref(),
+        Some(base.as_str())
     );
 }
 
@@ -2962,7 +3515,7 @@ fn non_upload_endpoint_blocks_navigation_pages() {
             "{bad} 必须被拦截"
         );
     }
-    // 上传端点与站外绝对地址放行
+    // 上传端点不拦；站外地址由 form_action 单独拒绝
     assert!(non_upload_endpoint("https://x.example/takeupload.php", &base).is_none());
     assert!(non_upload_endpoint("https://up.other.cc/takeupload.php", &base).is_none());
 }
@@ -4052,6 +4605,23 @@ fn review_hold_and_seeding_outcomes_persist_distinct_cells() {
 }
 
 #[test]
+fn detail_from_download_preserves_subdirectory() {
+    let base = Url::parse("https://x.example/").unwrap();
+    assert_eq!(
+        detail_from_download("https://x.example/pt/download.php?id=9002", &base).as_deref(),
+        Some("https://x.example/pt/details.php?id=9002")
+    );
+    assert_eq!(
+        detail_from_download("/pt/download.php?id=9002&passkey=x", &base).as_deref(),
+        Some("https://x.example/pt/details.php?id=9002")
+    );
+    assert_eq!(
+        detail_from_download("https://x.example/download.php?id=9002", &base).as_deref(),
+        Some("https://x.example/details.php?id=9002")
+    );
+}
+
+#[test]
 fn extract_posted_links_prefers_final_redirect() {
     let base = Url::parse("https://x.example/").unwrap();
     let body = r#"<a href="details.php?id=111">旧种</a><a href="download.php?id=333">下载</a>"#;
@@ -4067,8 +4637,376 @@ fn extract_posted_links_prefers_final_redirect() {
 }
 
 #[test]
+fn searched_posted_id_replaces_stale_links_in_outcome_audit_and_self_check() {
+    let title = "Test.2026.1080p.BluRay.x264-GRP";
+    let source_data = b"d8:announce30:http://source.example/announce4:infod6:lengthi1e4:name31:Test.2026.1080p.BluRay.x264-GRP12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee".to_vec();
+    let source_hash = bencode::info_hash_v1(&source_data).unwrap();
+
+    let uploaded = Arc::new(AtomicBool::new(false));
+    let uploaded_for_site = Arc::clone(&uploaded);
+    let title_for_site = title.to_string();
+    let data_for_site = Arc::new(Mutex::new(None::<Vec<u8>>));
+    let bytes_for_site = Arc::clone(&data_for_site);
+    let target_server = MockServer::start(move |method, path| {
+        if method == "POST" && path == "/takeupload.php" {
+            uploaded_for_site.store(true, Ordering::SeqCst);
+            return raw_http_response(
+                200,
+                "<html><body><p>发布成功</p><a href=\"details.php?id=9001\">旧详情</a><a href=\"download.php?id=9001\">下载旧种</a></body></html>".as_bytes(),
+            );
+        }
+        if path.starts_with("/torrents.php") {
+            if uploaded_for_site.load(Ordering::SeqCst) {
+                let body = format!(
+                    "<a href=\"details.php?id=9002\" title=\"{title_for_site}\">{title_for_site}</a>"
+                );
+                return raw_http_response(200, body.as_bytes());
+            }
+            return raw_http_response(200, b"<html><body>No torrents found</body></html>");
+        }
+        if path == "/details.php?id=9001" {
+            let body = format!(
+                "<html><body><h1 id=\"top\">{title_for_site}</h1><a href=\"download.php?id=9001\">下载种子</a><div>大小：1 B</div></body></html>"
+            );
+            return raw_http_response(200, body.as_bytes());
+        }
+        if path == "/download.php?id=9001" {
+            return raw_http_response(500, b"old download failed");
+        }
+        if path == "/details.php?id=9002" {
+            let body = format!(
+                "<html><body><h1 id=\"top\">{title_for_site}</h1><a href=\"download.php?id=9002\">下载种子</a><div>大小：1 B</div></body></html>"
+            );
+            return raw_http_response(200, body.as_bytes());
+        }
+        if path.starts_with("/download.php?id=9002") {
+            let bytes = bytes_for_site.lock().unwrap().clone().unwrap();
+            return raw_http_response(200, &bytes);
+        }
+        raw_http_response(404, b"not found")
+    });
+    let target_announce = format!("{}/announce?passkey=x", target_server.base);
+    let target_data = torrent_rewrite::rewrite_for_target(&source_data, &target_announce, "mock")
+        .unwrap()
+        .data;
+    *data_for_site.lock().unwrap() = Some(target_data.clone());
+    let target_hash = bencode::info_hash_v1(&target_data).unwrap();
+    let added = Arc::new(AtomicBool::new(false));
+    let added_for_qb = Arc::clone(&added);
+    let source_hash_for_qb = source_hash.clone();
+    let target_hash_for_qb = target_hash.clone();
+    let source_data_for_qb = source_data.clone();
+    let title_for_qb = title.to_string();
+    let announce_for_qb = target_announce.clone();
+    let qb_server = MockServer::start(move |method, path| {
+        if method == "POST" && path == "/api/v2/auth/login" {
+            return raw_http_response(200, b"Ok.");
+        }
+        if method == "GET" && path.starts_with("/api/v2/torrents/info?limit=") {
+            let body = serde_json::json!([{
+                "hash": source_hash_for_qb,
+                "name": title_for_qb,
+                "save_path": "C:/Downloads",
+                "category": "tv",
+                "size": 1,
+                "progress": 1.0,
+                "state": "uploading",
+                "tracker": "http://source.example/announce"
+            }])
+            .to_string();
+            return raw_http_response(200, body.as_bytes());
+        }
+        if method == "GET" && path.starts_with("/api/v2/torrents/info?hashes=") {
+            let is_target = path.contains(&target_hash_for_qb);
+            if is_target && !added_for_qb.load(Ordering::SeqCst) {
+                return raw_http_response(200, b"[]");
+            }
+            let hash = if is_target {
+                &target_hash_for_qb
+            } else {
+                &source_hash_for_qb
+            };
+            let tracker = if is_target {
+                announce_for_qb.as_str()
+            } else {
+                "http://source.example/announce"
+            };
+            let body = serde_json::json!([{
+                "hash": hash,
+                "name": title_for_qb,
+                "save_path": "C:/Downloads",
+                "category": "tv",
+                "size": 1,
+                "progress": 1.0,
+                "state": "uploading",
+                "tracker": tracker
+            }])
+            .to_string();
+            return raw_http_response(200, body.as_bytes());
+        }
+        if method == "GET" && path.starts_with("/api/v2/torrents/export?hash=") {
+            return raw_http_response(200, &source_data_for_qb);
+        }
+        if method == "POST" && path == "/api/v2/torrents/add" {
+            added_for_qb.store(true, Ordering::SeqCst);
+            return raw_http_response(200, b"Ok.");
+        }
+        if method == "POST"
+            && (path == "/api/v2/torrents/start" || path == "/api/v2/torrents/setDownloadLimit")
+        {
+            return raw_http_response(200, b"");
+        }
+        if method == "GET" && path.starts_with("/api/v2/torrents/trackers?hash=") {
+            let body = serde_json::json!([{
+                "url": announce_for_qb,
+                "status": 2,
+                "msg": "",
+                "num_seeds": 1,
+                "num_leeches": 0,
+                "num_downloaded": 0
+            }])
+            .to_string();
+            return raw_http_response(200, body.as_bytes());
+        }
+        raw_http_response(404, b"not found")
+    });
+
+    let dir = std::env::temp_dir().join(format!(
+        "bsend-u4-new-id-{}-{}",
+        std::process::id(),
+        now_unix()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target_adapter = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", target_server.base),
+        None,
+        None,
+    )
+    .unwrap()
+    .with_announce_url(Some(target_announce.clone()));
+    let source_adapter = crate::sites::nexusphp::NexusPhp::new(
+        "source",
+        "Source",
+        "http://source.example/",
+        None,
+        None,
+    )
+    .unwrap();
+    let info = ReleaseInfo {
+        name: title.to_string(),
+        descr: "简介 https://www.imdb.com/title/tt1234567/".to_string(),
+        mediainfo: "General\nDuration : 1s\nVideo\nWidth : 1 pixels\nHeight : 1 pixels".to_string(),
+        imdb: Some("tt1234567".into()),
+        ..Default::default()
+    };
+    let mut prepared = mock_prepared_upload(&target_server.base);
+    prepared.fields = vec![
+        ("name".into(), info.name.clone()),
+        ("descr".into(), info.descr.clone()),
+        ("media_info".into(), info.mediainfo.clone()),
+        ("imdb_url".into(), info.descr.clone()),
+    ];
+    let review = ReviewReport {
+        info: info.clone(),
+        preflight: Preflight::default(),
+        prepared,
+        audit: None,
+        audit_note: None,
+        carry: Some(ReviewCarry {
+            src: source_adapter,
+            tgt: target_adapter,
+            page: TorrentPage {
+                name: title.to_string(),
+                download_url: "http://source.example/download.php?id=9000".to_string(),
+                size_bytes: Some(1),
+                size_slack_bytes: None,
+                uploader_uid: None,
+                uploader_name: None,
+                current_uid: None,
+                current_name: None,
+            },
+        }),
+    };
+    let cfg = Config {
+        config_path: dir.join("boxsend.json"),
+        data_dir: Some(dir.clone()),
+        downloader: crate::config::DownloaderSettings {
+            url: qb_server.base.clone(),
+            username: "admin".to_string(),
+            password: "pass".to_string(),
+            save_path: None,
+            category: None,
+            default_up_limit: 0,
+            site_up_limits: std::collections::HashMap::new(),
+        },
+        sites: vec![SiteConf {
+            id: "mock".to_string(),
+            name: "Mock".to_string(),
+            url: format!("{}/", target_server.base),
+            framework: crate::sites::Framework::NexusPHP,
+            search_url: None,
+            api_key: None,
+            announce_hosts: vec!["127.0.0.1".to_string()],
+            announce_url: Some(target_announce.clone()),
+            poster_field: None,
+            screenshot_field: None,
+            proxy: None,
+        }],
+        coverage: crate::config::CoverageSettings {
+            per_site_interval_sec: 0.0,
+            jitter_sec: 0.0,
+            search_budget: 50,
+            upload_budget: 1,
+            relaxed_retry_search: false,
+            reseed_publish_enabled: true,
+            verify_wait_sec: 1,
+            verify_poll_sec: 1,
+            ..Default::default()
+        },
+        user_agent: "test".to_string(),
+        cookies: std::collections::HashMap::new(),
+        cookie_cloud: None,
+        skipped_sites: Vec::new(),
+    };
+    let gate_results = review_gate_results(&cfg, "mock", &review);
+    assert!(
+        crate::gates::all_passed(&gate_results),
+        "U4 测试必须先通过完整发布门禁：{gate_results:?}"
+    );
+    let qb = QBittorrent::new(&qb_server.base, "admin", "pass").unwrap();
+    let throttle = SiteThrottle::new(Duration::ZERO, Duration::ZERO, 50, 50, 1);
+    let mut index = ContentIndex::load(&dir.join("coverage.json"));
+    let mut entry = fake_entry(1, 1);
+    entry.name = title.to_string();
+    entry.torrents.insert(
+        source_hash,
+        crate::index::TorrentMeta {
+            save_path: "C:/Downloads".to_string(),
+            category: Some("tv".to_string()),
+            last_seen: 0,
+            tracker_hosts: vec!["source.example".to_string()],
+            hash_v2: None,
+            added_on: 0,
+        },
+    );
+    index.contents.insert("m:u4".to_string(), entry);
+    let request = request_from_draft(
+        "m:u4",
+        title,
+        "source",
+        "http://source.example/details.php?id=9000",
+        "mock",
+    );
+    let outcome = run_reseed_reviewed(
+        &cfg,
+        &qb,
+        &request,
+        &mut index,
+        &mut |_| {},
+        Some(&throttle),
+        review,
+    )
+    .unwrap();
+    let new_detail = format!("{}/details.php?id=9002", target_server.base);
+    assert!(
+        matches!(outcome, ReseedOutcome::Posted(ref url) if url == &new_detail),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        index.contents["m:u4"].coverage["mock"].url.as_deref(),
+        Some(new_detail.as_str())
+    );
+    let audit = std::fs::read_to_string(dir.join("reseed-log.jsonl")).unwrap();
+    let audit = audit.lines().last().unwrap();
+    let audit: serde_json::Value = serde_json::from_str(audit).unwrap();
+    assert_eq!(audit["url"].as_str(), Some(new_detail.as_str()));
+    assert_eq!(audit["result"].as_str(), Some("posted"));
+
+    let requests = target_server.requests();
+    let new_detail_reads = requests
+        .iter()
+        .filter(|request| request.as_str() == "GET /details.php?id=9002")
+        .count();
+    let old_detail_reads = requests
+        .iter()
+        .filter(|request| request.as_str() == "GET /details.php?id=9001")
+        .count();
+    assert!(
+        new_detail_reads >= 2,
+        "检索与发后自检都必须读新详情页：{requests:?}"
+    );
+    assert!(
+        old_detail_reads <= 1,
+        "旧详情页不能覆盖新种自检：{requests:?}"
+    );
+    assert_eq!(
+        requests.last().map(String::as_str),
+        Some("GET /details.php?id=9002")
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.as_str() == "GET /download.php?id=9001")
+            .count(),
+        1
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.as_str() == "GET /download.php?id=9002")
+            .count(),
+        1
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn image_urls_read_html_and_bbcode_in_order() {
     let descr = r#"海报<img src="https://img.example/poster.jpg">截图[img]https://img.example/1.jpg[/img]<img src="https://img.example/poster.jpg">[IMG]https://img.example/2.jpg[/IMG]"#;
+    assert_eq!(
+        image_urls_from_descr(descr),
+        vec![
+            "https://img.example/poster.jpg",
+            "https://img.example/1.jpg",
+            "https://img.example/2.jpg"
+        ]
+    );
+}
+
+#[test]
+fn image_urls_accept_sized_bbcode() {
+    let descr = "[img=1920x1080]https://img.example/poster.jpg[/img][IMG=1280x720]https://img.example/shot.jpg[/IMG]";
+    assert_eq!(
+        image_urls_from_descr(descr),
+        vec![
+            "https://img.example/poster.jpg",
+            "https://img.example/shot.jpg"
+        ]
+    );
+}
+
+#[test]
+fn image_urls_skip_unclosed_openers_and_keep_later_valid_images() {
+    assert_eq!(
+        image_urls_from_descr(r#"[img<img src="https://img.example/html.jpg">"#),
+        vec!["https://img.example/html.jpg"]
+    );
+    let descr = r#"[img=1920x1080]未闭合
+[img]https://img.example/bbcode.jpg[/img]<img src='https://img.example/last.jpg'>"#;
+    assert_eq!(
+        image_urls_from_descr(descr),
+        vec![
+            "https://img.example/bbcode.jpg",
+            "https://img.example/last.jpg"
+        ]
+    );
+}
+
+#[test]
+fn image_urls_preserve_mixed_syntax_order_and_deduplicate() {
+    let descr = "[img=1920x1080]https://img.example/poster.jpg[/img]<img src=\"https://img.example/1.jpg\">[img]https://img.example/poster.jpg[/img][IMG=1280x720]https://img.example/2.jpg[/IMG]<img src='https://img.example/1.jpg'>";
     assert_eq!(
         image_urls_from_descr(descr),
         vec![

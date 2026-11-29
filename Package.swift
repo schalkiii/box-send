@@ -4,7 +4,7 @@ import PackageDescription
 // C ABI 导出符号清单：与 Sources/BoxSendBridge/Exports.swift 里的 @_cdecl 一一对应
 let cdeclExports = [
     "boxsend_create", "boxsend_invoke", "boxsend_free", "boxsend_set_ocr",
-    "boxsend_version", "boxsend_destroy", "boxsend_last_error",
+    "boxsend_set_ssh_exec", "boxsend_version", "boxsend_destroy", "boxsend_last_error",
 ]
 
 // Windows 的 DLL 靠 COFF 导出表对外露名字，而 COFF 只认 .drectve / .def 这两种自动写法，

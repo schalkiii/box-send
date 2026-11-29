@@ -584,7 +584,7 @@ impl Config {
         }
 
         // ---- cookies.json：配置同目录优先，其次 dataDir ----
-        let cookies = Self::load_cookies(path, data_dir.as_deref());
+        let cookies = Self::load_cookies(path, data_dir.as_deref())?;
 
         // ---- CookieCloud 段（GUI 的「CookieCloud」设置；没填就是 None）----
         let cc = root.get("cookieCloud").cloned().unwrap_or(Value::Null);
@@ -613,7 +613,7 @@ impl Config {
     fn load_cookies(
         config_path: &Path,
         data_dir: Option<&Path>,
-    ) -> HashMap<String, Vec<CookieEntry>> {
+    ) -> Result<HashMap<String, Vec<CookieEntry>>> {
         let candidates = [
             Some(
                 config_path
@@ -623,26 +623,40 @@ impl Config {
             ),
             data_dir.map(|d| d.join("cookies.json")),
         ];
-        for c in candidates.into_iter().flatten() {
-            if let Ok(text) = std::fs::read_to_string(&c) {
-                if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                    // 兼容 PT-depiler 备份的外层包裹 { "cookies": { host: [...] } }
-                    let body = v.get("cookies").unwrap_or(&v);
-                    if let Some(map) = body.as_object() {
-                        let parsed: HashMap<String, Vec<CookieEntry>> = map
-                            .iter()
-                            .filter_map(|(host, arr)| {
-                                let list =
-                                    serde_json::from_value::<Vec<CookieEntry>>(arr.clone()).ok()?;
-                                Some((host.clone(), list))
-                            })
-                            .collect();
-                        return parsed;
-                    }
+        for path in candidates.into_iter().flatten() {
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                // 只有“文件不存在”才能继续找 dataDir；存在但读不到必须中止。
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("读取 cookie 文件 {} 失败", path.display()));
                 }
+            };
+            let value: Value = serde_json::from_str(&text)
+                .with_context(|| format!("解析 cookie 文件 {} 失败", path.display()))?;
+            // 兼容 PT-depiler 备份的外层包裹 { "cookies": { host: [...] } }
+            let body = value.get("cookies").unwrap_or(&value);
+            let map = body.as_object().ok_or_else(|| {
+                anyhow!(
+                    "cookie 文件 {} 顶层必须是 host → cookie 列表的对象",
+                    path.display()
+                )
+            })?;
+            let mut parsed = HashMap::new();
+            for (host, entries) in map {
+                let list = serde_json::from_value::<Vec<CookieEntry>>(entries.clone())
+                    .with_context(|| {
+                        format!(
+                            "cookie 文件 {} 的 {host} 不是合法 cookie 列表",
+                            path.display()
+                        )
+                    })?;
+                parsed.insert(host.clone(), list);
             }
+            return Ok(parsed);
         }
-        HashMap::new()
+        Ok(HashMap::new())
     }
 
     /// 站点 host 的 Cookie 头（Swift CookieStore.cookieHeader 语义：host 等于 jar 键，
@@ -705,10 +719,12 @@ impl Config {
     pub fn save_cookies(&self) -> Result<PathBuf> {
         let path = self.cookies_path();
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).ok();
+            std::fs::create_dir_all(dir).context("创建 cookie 目录失败")?;
         }
         if path.exists() {
-            let _ = std::fs::copy(&path, path.with_extension("json.bak"));
+            let backup = path.with_extension("json.bak");
+            std::fs::copy(&path, &backup)
+                .with_context(|| format!("备份 cookie 文件到 {} 失败", backup.display()))?;
         }
         let body = serde_json::to_string_pretty(&self.cookies).context("cookie 序列化失败")?;
         crate::atomic_write(&path, body.as_bytes())?;
@@ -908,6 +924,132 @@ mod tests {
             .join()
             .unwrap();
         assert_ne!(here, other, "不同测试线程不能共用配置临时目录");
+    }
+
+    fn isolated_config(tag: &str) -> PathBuf {
+        let dir = test_dir().join(tag);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("boxsend.json");
+        let raw = serde_json::json!({
+            "dataDir": dir.join("data").to_string_lossy(),
+            "sourceSites": [],
+            "downloader": {"url": "http://127.0.0.1:8080"}
+        });
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn missing_cookies_file_is_an_empty_jar() {
+        let path = isolated_config("cookies-missing");
+        let cfg = Config::load(&path).unwrap();
+        assert!(cfg.cookies.is_empty());
+    }
+
+    #[test]
+    fn invalid_cookies_json_is_an_error_and_preserves_original_bytes() {
+        let path = isolated_config("cookies-invalid");
+        let cookies_path = write_temp_isolated("cookies-invalid", "cookies.json", "{not json");
+        let original = std::fs::read(&cookies_path).unwrap();
+
+        let error = Config::load(&path)
+            .err()
+            .expect("损坏的 cookies.json 必须让配置加载失败");
+        assert!(format!("{error:#}").contains("cookies.json"));
+        assert_eq!(std::fs::read(&cookies_path).unwrap(), original);
+    }
+
+    #[test]
+    fn unreadable_cookies_path_is_an_error() {
+        let path = isolated_config("cookies-unreadable");
+        let cookies_path = path.parent().unwrap().join("cookies.json");
+        std::fs::create_dir_all(&cookies_path).unwrap();
+
+        let error = Config::load(&path)
+            .err()
+            .expect("目录冒充 cookies.json 时必须报读取错误");
+        assert!(format!("{error:#}").contains("cookies.json"));
+        assert!(cookies_path.is_dir());
+    }
+
+    #[test]
+    fn cookie_cloud_merge_preserves_hosts_not_in_pull() {
+        let path = isolated_config("cookies-merge");
+        write_temp_isolated(
+            "cookies-merge",
+            "cookies.json",
+            r#"{
+              "a.example": [{"name": "old", "value": "1"}],
+              "b.example": [{"name": "keep", "value": "2"}]
+            }"#,
+        );
+        let mut cfg = Config::load(&path).unwrap();
+        let incoming = HashMap::from([
+            (
+                "a.example".to_string(),
+                vec![CookieEntry {
+                    name: "new".into(),
+                    value: "3".into(),
+                    domain: String::new(),
+                    expiration_date: None,
+                }],
+            ),
+            (
+                "c.example".to_string(),
+                vec![CookieEntry {
+                    name: "added".into(),
+                    value: "4".into(),
+                    domain: String::new(),
+                    expiration_date: None,
+                }],
+            ),
+        ]);
+
+        assert_eq!(cfg.merge_cookies(incoming), 2);
+        assert_eq!(cfg.cookie_header_for("a.example").as_deref(), Some("new=3"));
+        assert_eq!(
+            cfg.cookie_header_for("b.example").as_deref(),
+            Some("keep=2")
+        );
+        assert_eq!(
+            cfg.cookie_header_for("c.example").as_deref(),
+            Some("added=4")
+        );
+
+        cfg.save_cookies().unwrap();
+        let reloaded = Config::load(&path).unwrap();
+        assert_eq!(
+            reloaded.cookie_header_for("b.example").as_deref(),
+            Some("keep=2")
+        );
+    }
+
+    #[test]
+    fn cookies_backup_failure_does_not_overwrite_main_file() {
+        let path = isolated_config("cookies-backup-failure");
+        let cookies_path = write_temp_isolated(
+            "cookies-backup-failure",
+            "cookies.json",
+            r#"{"a.example": [{"name": "old", "value": "1"}]}"#,
+        );
+        let original = std::fs::read(&cookies_path).unwrap();
+        let mut cfg = Config::load(&path).unwrap();
+        cfg.cookies.insert(
+            "a.example".into(),
+            vec![CookieEntry {
+                name: "new".into(),
+                value: "2".into(),
+                domain: String::new(),
+                expiration_date: None,
+            }],
+        );
+        std::fs::create_dir_all(cookies_path.with_extension("json.bak")).unwrap();
+
+        let error = cfg
+            .save_cookies()
+            .expect_err("备份目标不可写时必须中止保存");
+        assert!(format!("{error:#}").contains("备份"));
+        assert_eq!(std::fs::read(&cookies_path).unwrap(), original);
     }
 
     #[test]

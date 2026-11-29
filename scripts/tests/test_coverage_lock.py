@@ -3,18 +3,65 @@
 
 from __future__ import annotations
 
+import importlib
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
-import coverage_lock  # noqa: E402
+coverage_lock = importlib.import_module("coverage_lock")
+
+
+TAKEOVER_CHILD_CODE = """
+import json
+import sys
+import time
+from pathlib import Path
+
+coverage = Path(sys.argv[1])
+ready = Path(sys.argv[2])
+start = Path(sys.argv[3])
+finish = Path(sys.argv[4])
+sys.path.insert(0, sys.argv[5])
+from coverage_lock import acquire_coverage_lock
+
+ready.write_text("ready", encoding="ascii")
+deadline = time.time() + 5
+while not start.exists() and time.time() < deadline:
+    time.sleep(0.01)
+
+lock = None
+try:
+    lock = acquire_coverage_lock(coverage, wait_secs=1)
+    print(json.dumps({"acquired": True, "token": lock.token}), flush=True)
+    deadline = time.time() + 5
+    while not finish.exists() and time.time() < deadline:
+        time.sleep(0.01)
+except SystemExit as exc:
+    print(json.dumps({"acquired": False, "error": str(exc)}), flush=True)
+finally:
+    if lock is not None:
+        lock.release()
+"""
+
+
+def wait_for(predicate, timeout: float = 5.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
 
 
 class CoverageLockTest(unittest.TestCase):
@@ -38,11 +85,47 @@ class CoverageLockTest(unittest.TestCase):
         # 重复释放不能报错，atexit 会再调一次
         lock.release()
 
-    def test_release_does_not_remove_a_lock_replaced_by_another_owner(self) -> None:
+    def test_release_keeps_lock_replaced_by_another_owner(self) -> None:
         lock = coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
-        self.lock_path.write_text("pid=999\ntoken=other-owner\n", encoding="utf-8")
+        self.lock_path.write_text(
+            "pid=999\ntoken=other-owner\n", encoding="utf-8"
+        )
         lock.release()
         self.assertTrue(self.lock_path.exists(), "旧持有者不能删掉接管者的新锁")
+
+    def test_release_and_takeover_are_serialized(self) -> None:
+        lock = coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
+        entered = threading.Event()
+        resume = threading.Event()
+        real_has_token = lock._has_token
+
+        def paused_has_token() -> bool:
+            entered.set()
+            if not resume.wait(timeout=5):
+                raise TimeoutError("测试没有恢复释放线程")
+            return real_has_token()
+
+        with (
+            patch.object(lock, "_has_token", side_effect=paused_has_token),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            worker = pool.submit(lock.release)
+            try:
+                self.assertTrue(
+                    entered.wait(timeout=5), "释放线程没有进入 token 复核"
+                )
+                with self.assertRaises(SystemExit):
+                    lock._take_over_stale()
+                self.assertTrue(
+                    real_has_token(), "接管不得在释放持锁期间改主锁"
+                )
+            finally:
+                resume.set()
+            worker.result(timeout=5)
+        self.assertFalse(self.lock_path.exists())
+        self.assertFalse(
+            self.lock_path.with_name("bsend-state.lock.takeover").exists()
+        )
 
     def test_second_process_reports_running_task(self) -> None:
         holder_code = (
@@ -55,7 +138,7 @@ class CoverageLockTest(unittest.TestCase):
             "time.sleep(30)\n"
         )
         proc = subprocess.Popen(
-            [sys.executable, "-c", holder_code],
+            [sys.executable, "-B", "-u", "-c", holder_code],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,
@@ -78,6 +161,8 @@ class CoverageLockTest(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=5)
+            if proc.stderr is not None:
+                proc.stderr.close()
 
     def test_stale_lock_is_taken_over(self) -> None:
         self.lock_path.write_text("pid=99999\n", encoding="utf-8")
@@ -87,10 +172,159 @@ class CoverageLockTest(unittest.TestCase):
         try:
             self.assertTrue(self.lock_path.exists())
             self.assertIn("pid=", self.lock_path.read_text(encoding="utf-8"))
-            leftovers = list(self.lock_path.parent.glob("bsend-state.lock.stale-*"))
+            leftovers = list(
+                self.lock_path.parent.glob("bsend-state.lock.stale-*")
+            )
             self.assertEqual(leftovers, [], "接管后不能留下陈旧锁临时文件")
+            self.assertFalse(
+                self.lock_path.with_name("bsend-state.lock.takeover").exists()
+            )
         finally:
             lock.release()
+        self.assertFalse(self.lock_path.exists())
+
+    def test_takeover_rechecks_and_keeps_fresh_lock(self) -> None:
+        self.lock_path.write_text("pid=99999\n", encoding="utf-8")
+        old = time.time() - coverage_lock.STALE_SECS - 60
+        os.utime(self.lock_path, (old, old))
+        takeover_path = self.lock_path.with_name("bsend-state.lock.takeover")
+        fresh_body = "pid=222\ntoken=fresh-owner\n"
+        real_open = os.open
+
+        def open_guard_after_new_lock(path, flags, *args, **kwargs):
+            if Path(path) == takeover_path:
+                self.lock_path.write_text(fresh_body, encoding="ascii")
+            return real_open(path, flags, *args, **kwargs)
+
+        with patch(
+            "coverage_lock.os.open", side_effect=open_guard_after_new_lock
+        ):
+            lock = coverage_lock.CoverageLock(self.coverage, wait_secs=0)
+            with self.assertRaises(SystemExit):
+                lock.acquire()
+
+        self.assertEqual(
+            self.lock_path.read_text(encoding="ascii"), fresh_body
+        )
+        self.assertFalse(takeover_path.exists())
+        self.assertEqual(
+            list(self.lock_path.parent.glob("bsend-state.lock.stale-*")), []
+        )
+
+    def test_recent_takeover_guard_belongs_to_another_process(self) -> None:
+        stale_body = "pid=99999\ntoken=stale-owner\n"
+        self.lock_path.write_text(stale_body, encoding="ascii")
+        old = time.time() - coverage_lock.STALE_SECS - 60
+        os.utime(self.lock_path, (old, old))
+        takeover_path = self.lock_path.with_name("bsend-state.lock.takeover")
+        takeover_path.write_text("pid=88888\n", encoding="ascii")
+
+        lock = coverage_lock.CoverageLock(self.coverage, wait_secs=0)
+        with self.assertRaises(SystemExit):
+            lock.acquire()
+
+        self.assertEqual(
+            self.lock_path.read_text(encoding="ascii"), stale_body
+        )
+        self.assertEqual(
+            takeover_path.read_text(encoding="ascii"), "pid=88888\n"
+        )
+        self.assertEqual(
+            list(self.lock_path.parent.glob("bsend-state.lock.stale-*")), []
+        )
+
+    def test_stale_takeover_guard_fails_closed_without_deletion(self) -> None:
+        self.lock_path.write_text("pid=99999\n", encoding="utf-8")
+        old = time.time() - coverage_lock.STALE_SECS - 60
+        os.utime(self.lock_path, (old, old))
+        takeover_path = self.lock_path.with_name("bsend-state.lock.takeover")
+        takeover_path.write_text("pid=88888\n", encoding="ascii")
+        guard_old = time.time() - 61
+        os.utime(takeover_path, (guard_old, guard_old))
+
+        with self.assertRaises(SystemExit) as ctx:
+            coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
+
+        self.assertIn("接管边车已存在", str(ctx.exception))
+        self.assertEqual(
+            takeover_path.read_text(encoding="ascii"), "pid=88888\n"
+        )
+        self.assertEqual(
+            self.lock_path.read_text(encoding="utf-8"), "pid=99999\n"
+        )
+        self.assertEqual(
+            list(self.lock_path.parent.glob("bsend-state.lock.stale-*")), []
+        )
+
+    def test_concurrent_takeovers_leave_one_owner_no_sidecars(self) -> None:
+        self.lock_path.write_text("pid=99999\n", encoding="utf-8")
+        old = time.time() - coverage_lock.STALE_SECS - 60
+        os.utime(self.lock_path, (old, old))
+        start = self.lock_path.with_name("start-takeover")
+        finish = self.lock_path.with_name("finish-takeover")
+        processes = []
+        outputs = {}
+        ready_paths = []
+        for index in range(2):
+            ready = self.lock_path.with_name(f"ready-takeover-{index}")
+            ready_paths.append(ready)
+            processes.append(subprocess.Popen(
+                [
+                    sys.executable, "-B", "-u", "-c", TAKEOVER_CHILD_CODE,
+                    str(self.coverage), str(ready), str(start), str(finish),
+                    str(SCRIPTS),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            ))
+
+        try:
+            self.assertTrue(
+                wait_for(lambda: all(path.exists() for path in ready_paths))
+            )
+            start.touch()
+            self.assertTrue(
+                wait_for(
+                    lambda: any(proc.poll() is not None for proc in processes),
+                    timeout=3,
+                ),
+                "拿到锁的进程应保持持有，另一个进程应及时退出",
+            )
+            finish.touch()
+
+            payloads = []
+            for index, proc in enumerate(processes):
+                stdout, stderr = proc.communicate(timeout=5)
+                outputs[index] = (stdout, stderr)
+                self.assertEqual(proc.returncode, 0, stderr)
+                payloads.append(json.loads(stdout))
+            self.assertEqual(
+                sorted(item["acquired"] for item in payloads), [False, True]
+            )
+        finally:
+            finish.touch(exist_ok=True)
+            for proc in processes:
+                if proc.poll() is None:
+                    proc.terminate()
+            for index, proc in enumerate(processes):
+                if index in outputs:
+                    continue
+                try:
+                    proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate(timeout=5)
+            self.assertFalse(self.lock_path.exists())
+            self.assertFalse(
+                self.lock_path.with_name("bsend-state.lock.takeover").exists()
+            )
+            self.assertEqual(
+                list(
+                    self.lock_path.parent.glob("bsend-state.lock.stale-*")
+                ),
+                []
+            )
 
 
 if __name__ == "__main__":

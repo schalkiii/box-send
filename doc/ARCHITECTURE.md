@@ -211,13 +211,13 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 挂回前只看两件事：目标种 pieces 指纹必须与 qB 里某个完整本地副本一致（不一定是上传时的源种，分片长度可能不同），文件清单也必须一致（比较时忽略首段根目录名）。站点常改写 `info.source` 或标题，目标种 hash、`info.name` 与上传构造不同都不影响；`allows_target_hash_rewrite` 白名单只用于日志标注“该站已实测改写”，不参与放行。pieces 或文件清单对不上就拒绝挂回，宁可人工处理，不往 qB 塞错种。
 
-同 `info hash` 的种子在 qB 里只能有一条。若目标种同 hash 的那条只挂目标站 tracker、`progress=1` 且 qB 显示的 tracker 状态是 2（已回包），才记 `Seeding`（站点已看见做种）；tracker 状态 1（未联系）只能算“已挂回、待确认”。否则按策略不改原种、不加第二条，记 `SameHashSkip`。**`SameHashSkip` 不是发布成功**：站上已发布但 qB 没有做种，审计词是 `same_hash_skipped`，note 写“当前没做种，待人工处理”，不能包成 `posted`。qB 把 `** [DHT] **` / `** [PeX] **` / `** [LSD] **` 也列在 trackers 里，这些说明条不是别站 announce，判断“只挂目标站”时要跳过。格子此前已经确认过 `reseeded / assisted / seeding` 的，同 hash 复检失败只保留原结论并记下原因，不降成 `same_hash_skip`。
+同 `info hash` 的种子在 qB 里只能有一条。只有目标种同 hash 的那条只挂目标站 tracker、`progress=1`、qB 状态为 `uploading / stalledUP / forcedUP`、目标 tracker `status=2`，且站点同伴表看到当前账号，才记“已确认做种”；tracker 状态 1（未联系）、暂停态或同伴表未见自己都只能算“已挂回、待确认”。否则按策略不改原种、不加第二条，记 `SameHashSkip`。**`SameHashSkip` 不是发布成功**：站上已发布但 qB 没有做种，审计词是 `same_hash_skipped`，note 写“当前没做种，待人工处理”，不能包成 `posted`。qB 把 `** [DHT] **` / `** [PeX] **` / `** [LSD] **` 也列在 trackers 里，这些说明条不是别站 announce，判断“只挂目标站”时要跳过。格子此前已经确认过 `reseeded / assisted / seeding` 的，同 hash 复检失败只保留原结论并记下原因，不降成 `same_hash_skip`。
 
 上传成功、种子已加入 qB，但还没确认做种时（校验窗口结束没到 100%，或到了 100% 但 tracker 还没回包），格子落 `Verifying`，结果走 `PostedVerifying`，审计词是 `posted_verifying`，界面写“已发布，种子已加入下载器，还没确认做种”，下一轮接着收尾。它算一次发布额度（上传确实发生了），但不算已做种。旧版把它和 `Reseeded` 一起包成 `Posted`，界面会直接写“转种完成”；更旧的版本还会把 progress=1 直接写 `Reseeded`。
 
-站点上其实已经发布（新发成功或 existed），但下载目标种、校验或挂回 qB 失败时，不记发种失败：格子落 `ReviewPending`，note 前缀 `posted_unresolved` 或 `existed_unresolved`，不进失败冷却、不占发布额度，下一轮或人工按详情页补挂。
+站点上其实已经发布（新发成功或 existed），但下载目标种、校验或挂回 qB 失败时，不记发种失败：格子落 `ReviewPending`，note 前缀 `posted_unresolved` 或 `existed_unresolved`，不进失败冷却。新发后的 `posted_unresolved` 已经真实上传，必须占发布额度；`existed_unresolved` 是旧条目补挂失败，不占额度。下一轮或人工按详情页补挂。
 
-历史欠账可以手工补：把站点详情页上的种子下回来、按 pieces 找到本地内容后挂进 qB，不重新上传；命令是 `bsend pull --site <站点id> --url <详情页>`（旧名 `reattach` 仍可用）。它只拉详情页、下载站点生成的 `.torrent`。**不再接受本地构造的 `.torrent`**：站点审核没通过时挂本地构造种只会得到一条永远没有 tracker 响应的废种。
+历史欠账可以手工补：把站点详情页上的种子下回来、按 pieces 找到本地内容后挂进 qB，不重新上传；命令是 `bsend pull --site <站点id> --url <详情页>`（旧名 `reattach` 仍可用）。它只拉详情页、下载站点生成的 `.torrent`。**不接受本地构造种**，但 `--file` 允许提供已经从站点下载、自动下载被 Cloudflare 卡住时手工落盘的站点 `.torrent`；仍按 pieces 和文件清单核对。站点审核没通过时挂本地构造种只会得到一条永远没有 tracker 响应的废种。
 
 站点审核是另一条线：站点收下了种子但还没放行时，拿不到站点种子，上面的挂回流走不通。这时格子落三个专门状态之一——`PendingReview`（等站点审核）、`ReviewRejected`（站点明写审核不通过）、`GoneFromSite`（回访时详情页说没有这条）——都不算失败、不重发。页面标记由 `sites/nexusphp.rs` 的 `review_mark` 识别，只认明写的字样，且只在详情页“标题到下载链接”之间那一段找（免得把导航栏的“审核中心”算进来）：等审核（`title="未审"`、“尚未通过审核”等）→ 不通过（“审核不通过，原因：…”、`title="不通过"`）→ 通过（只认 `title="通过"`），明写的压过“请稍后再试”这类含糊说法。详情页说“没有该ID的种子”或 HTTP 404 时抛 `NoSuchTorrent`，和登录失效、限流区分开。收尾在 `review.rs`：`decide`（纯函数）看“页面现在怎么说 × 格子现在是什么”决定不改 / 改结论 / 收尾；`recheck_reviews` 负责打站点、写格子，审完的就走 `pull_with_data` 把站点种子挂进 qB（下载器里本来就在做种的只改格子）。自动发种每轮开头调一次，`bsend followup` 可手动跑；`--limit` 分批时按 `lastReviewCheck` 轮转，结论没变（仍在审、打不开、站点配置错误）也写回访时间，下一轮不会反复只看同一批；做种核验另用 `lastSeedCheck`，两个时间分开，审核回访不会冒充做种核验。`--dry-run` 不写任何时间。`--all` 才带上我们自己发出去的条目（已转种 / 校验中，或带详情页链接的“已在做种”；扫描按下载器 tracker 写的“已在做种”没有链接，那是站上别人的种子，不看）。覆盖扫描的“已在做种”标记不覆盖这三个状态——qB 里挂着该站 tracker，不代表站上还在审、没删这条（实测熊猫 141276：qB 还挂着，站上详情页已报没有这条）。人工改完种子重交时，`scripts/set-cell-status.py` 会把 `reviewFixedAt` 和 `reviewFixedReason`（旧退审文案第一句）写进格子；青蛙这类站的历史退审横幅不会立刻消失，回访看到同一句旧文案只留在 `pending_review`，站点换了新退审原因才按拒绝处理。老记录没有 `reviewFixedReason` 时按 24 小时宽限兜底。
 
@@ -336,12 +336,12 @@ Windows 计划任务只给命令示例，不自动创建。需要常驻时用任
 
 | 文件 | 负责什么 |
 | --- | --- |
-| `reseed.rs` | 单条内容的共享类型、标题/简介解析和主流程编排；3,585 行 |
+| `reseed.rs` | 单条内容的共享类型、标题/简介解析和主流程编排 |
 | `reseed/form.rs` | 上传表单解析、字段构造、分类/图片/区域/站点规则 |
 | `reseed/audit.rs` | 发布前检查、官方预审、审阅结论 |
 | `reseed/upload.rs` | 构造并提交上传、上传失败回包解析 |
 | `reseed/post.rs` | 发后定位、详情页核对、挂回结论 |
-| `reseed/tests.rs` | 原 `reseed` 单测（168 条） |
+| `reseed/tests.rs` | 上传、表单、标题、图片与发布门禁回归测试 |
 | `reseed/title.rs` | 标题角标裁剪与标题归一化 |
 | `qbittorrent.rs` | qB 登录、种子列表、导出、添加、校验 |
 | `coverage.rs` | 内容索引、tracker 归一化、覆盖记录、一轮扫描编排 |
@@ -366,12 +366,12 @@ Windows 计划任务只给命令示例，不自动创建。需要常驻时用任
 | `imagebed.rs` | 杏坛官方图床封面自动转存（CSRF、策略 id、回包解析） |
 | `poststats.rs` | 按站点统计发种数量与最后发种时间（只读两份 JSONL） |
 | `inbox.rs` | 只读收件箱巡检：解析 `messages.php` 列表行、未读标记和粗分类 |
-| `bsend-cli/src/main.rs` | 入口、连接 qB、构建适配器（129 行） |
+| `bsend-cli/src/main.rs` | 入口、连接 qB、构建适配器 |
 | `bsend-cli/src/cli.rs` | clap 命令与参数定义 |
 | `bsend-cli/src/commands.rs` | `status`、`report`、`stats`、`inbox`、`autopost`、`audit` 等命令处理与格式化辅助 |
 | `bsend-gui/src/*` | 桌面界面、后台任务、配置与诊断视图 |
 
-`reseed.rs` 2026-11-27 已从 11,889 行拆到 3,585 行：表单、预审、上传、发后写回、测试分别拆到 `reseed/{form,audit,upload,post,tests}.rs`，`reseed.rs` 只保留共享类型、标题/简介解析和主流程。CLI 的 `main.rs` 同步从 2,380 行降到 129 行，参数在 `cli.rs`、命令处理在 `commands.rs`。拆分只移动代码，不改行为；拆分时全量 565 条测试、fmt、clippy 都通过，当前基线以 `doc/TESTING.md` 为准。剩下的主流程编排继续硬拆收益低于回归成本，暂不再拆。
+2026-11-27 的拆分把表单、预审、上传、发后写回和测试移到 `reseed/{form,audit,upload,post,tests}.rs`，CLI 的参数与命令处理移到 `cli.rs`、`commands.rs`。常驻文档不再维护易失效的手写行数；当前测试基线以 `doc/TESTING.md` 为准。剩下的主流程编排继续硬拆收益低于回归成本，暂不再拆。
 
 ## 12. 已经踩过的坑
 

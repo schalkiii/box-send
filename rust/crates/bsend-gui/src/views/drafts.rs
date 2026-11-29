@@ -8,6 +8,7 @@
 use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Context};
 
 use crate::theme;
+use crate::types::DraftIdentity;
 use crate::widgets;
 use crate::BsendGui;
 
@@ -15,6 +16,7 @@ impl BsendGui {
     pub(crate) fn render_drafts(&self, cx: &mut Context<Self>) -> AnyElement {
         // ---- 筛选：0 全部 / 1 只看待处理（草稿列表本身即待处理队列，状态字段在账本侧）----
         let visible: Vec<_> = self.drafts.iter().collect();
+        let config_fingerprint = self.config_fingerprint();
 
         let error_hint = self
             .log
@@ -61,7 +63,7 @@ impl BsendGui {
                     }),
             )
             .child(widgets::hint(
-                "「审阅」= 只审不发：跑源页解析、预检、字段构造，把将提交的字段清单打进日志。核对没问题再点「确认转种」= 人工确认：预检 → 上传 → 发后自检 → 推种 → 校验。",
+                "「审阅」= 只审不发：跑源页解析、预检、字段构造，把将提交的字段清单打进日志。核对没问题再点「确认转种」= 人工确认：复用这份已审阅字段上传 → 发后自检 → 推种 → 校验。凭据只允许确认一次；草稿或配置变化后必须重新审阅。",
             ));
 
         if let Some(err) = error_hint {
@@ -92,6 +94,11 @@ impl BsendGui {
                 let d_url = d.source_url.clone();
                 let d_review = d.clone();
                 let d_reseed = d.clone();
+                let identity = DraftIdentity::from(&d);
+                let can_reseed = self
+                    .reviews
+                    .get(&identity)
+                    .is_some_and(|review| review.state.can_confirm(&identity, &config_fingerprint));
                 let card = div()
                     .flex()
                     .flex_none()
@@ -152,13 +159,22 @@ impl BsendGui {
                                     this.start_review(&d_review, cx)
                                 }),
                             ))
-                            .child(widgets::button_accent(
-                                &format!("reseed-draft-{i}"),
-                                "确认转种",
-                                cx.listener(move |this: &mut Self, _, _, cx| {
-                                    this.start_reseed(&d_reseed, cx)
-                                }),
-                            )),
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .when(!can_reseed, |button| button.opacity(0.45))
+                                    .child(widgets::button_accent(
+                                        &format!("reseed-draft-{i}"),
+                                        if can_reseed {
+                                            "确认转种"
+                                        } else {
+                                            "请先审阅"
+                                        },
+                                        cx.listener(move |this: &mut Self, _, _, cx| {
+                                            this.start_reseed(&d_reseed, cx)
+                                        }),
+                                    )),
+                            ),
                     );
                 body = body.child(card);
             }

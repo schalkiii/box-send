@@ -65,7 +65,7 @@ cargo test -p bsend --lib reseed::tests::exist_marker
 cargo check -p bsend -p bsend-cli
 ```
 
-发布前至少跑一次完整 `cargo test -p bsend`。Windows 上跑全 workspace 需要 MSVC C++ 链接器；没有时用 `cargo test --workspace --exclude bsend-gui`，GUI 由远端 Windows CI 覆盖。单测和端到端测试的数量会随功能变化，以命令输出为准。
+发布前至少跑一次完整 `cargo test --workspace`。Windows GNU 与 MSVC 都可运行含 GUI 的全 workspace；只有明确设置 `BSEND_SKIP_GUI=1` 时，本地 `scripts/ci-check.sh` 才排除 GUI。Linux 仍因 GPUI 传递依赖 `xattr` 的已知不兼容排除 GUI。单测和端到端测试的数量会随功能变化，以命令输出为准。
 
 ## 不能违反的规则
 
