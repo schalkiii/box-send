@@ -1001,6 +1001,8 @@ mod tests {
                             note: None,
                             verify_hash: None,
                             last_seed_check: None,
+                            review_fixed_at: None,
+                            review_fixed_reason: None,
                         },
                     )]),
                     source: Some(crate::index::SourceRecord {

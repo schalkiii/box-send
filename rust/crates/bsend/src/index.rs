@@ -161,6 +161,16 @@ pub struct SiteCoverage {
     /// 让持续核验按最久没看过的顺序轮转，不会老是只查最新几条。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seed_check: Option<i64>,
+    /// 退审后人工改种子并重交的时间（unix 秒）。
+    /// 青蛙这类站会把历史退审横幅一直留在详情页，重交后不会立刻换成“待审”；
+    /// 回访看到同一段旧文案时，不把 `pending_review` 打回 `review_rejected`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_fixed_at: Option<i64>,
+    /// 重交时页面上那条旧退审文案的第一句（和 `Seen::Rejected` 同口径）。
+    /// 存了它就能区分“旧横幅还没消失”和“站点又给了一条新退审原因”；
+    /// 老记录没有这个字段时退回按时间宽限判断。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_fixed_reason: Option<String>,
 }
 
 /// 源种定位结果（方案第五节）
@@ -718,6 +728,8 @@ mod tests {
                     note: Some("info hash 一致".to_string()),
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             );
             idx.save().unwrap();

@@ -2,7 +2,7 @@
 r"""改覆盖记录里某一格的状态、URL 和说明（先备份，失败不写回）。
 
 用法：
-  py -3 scripts\set-cell-status.py <内容键> <站点> <状态> "<说明>" ["<详情页 URL>"] ["<目标种 hash>"]
+  py -3 scripts\set-cell-status.py <内容键> <站点> <状态> "<说明>" ["<详情页 URL>"] ["<目标种 hash>"] [--review-reason "<旧退审文案第一句>"]
 
 状态必须是 index.rs 里的值，例如 other_version / assisted / skipped /
 review_pending / pending_review。只动指定站点格，不改其他内容。
@@ -10,6 +10,7 @@ review_pending / pending_review。只动指定站点格，不改其他内容。
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -40,12 +41,21 @@ VALID = {
 
 
 def main() -> int:
-    if len(sys.argv) not in (5, 6, 7):
-        print(__doc__)
-        return 2
-    key, site, status, note = sys.argv[1:5]
-    url = sys.argv[5] if len(sys.argv) >= 6 else ""
-    verify_hash = sys.argv[6] if len(sys.argv) == 7 else ""
+    ap = argparse.ArgumentParser()
+    ap.add_argument("key")
+    ap.add_argument("site")
+    ap.add_argument("status")
+    ap.add_argument("note")
+    ap.add_argument("url", nargs="?", default="")
+    ap.add_argument("verify_hash", nargs="?", default="")
+    ap.add_argument(
+        "--review-reason",
+        default="",
+        help="重交时页面上那条旧退审文案的第一句；回访看到同一句就只当旧横幅",
+    )
+    args = ap.parse_args()
+    key, site, status, note = args.key, args.site, args.status, args.note
+    url, verify_hash = args.url, args.verify_hash
     if status not in VALID:
         print(f"未知状态 {status}")
         return 2
@@ -66,6 +76,18 @@ def main() -> int:
     cell["status"] = status
     cell["at"] = int(time.time())
     cell["note"] = note
+    # 人工把退审种子改完重交、记成等审核时，留一个时间戳：
+    # 青蛙这类站的历史退审横幅不会立刻消失，回访在宽限期内不要把它打回“审核没过”。
+    # 同时记下旧文案第一句：之后看到同一句只当旧横幅，换了新原因才打回。
+    if status == "pending_review":
+        cell["reviewFixedAt"] = int(time.time())
+        if args.review_reason:
+            cell["reviewFixedReason"] = args.review_reason
+        else:
+            cell.pop("reviewFixedReason", None)
+    else:
+        cell.pop("reviewFixedAt", None)
+        cell.pop("reviewFixedReason", None)
     if url:
         cell["url"] = url
     if verify_hash:

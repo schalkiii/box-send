@@ -249,6 +249,7 @@ pub fn build_upload_fields_for_site(
     // 审核要求改成 `BluRay`，而且改写后仍要用同一份标题匹配下拉/标签。
     let mut site_info = info.clone();
     site_info.name = title_for_site(info, site_id);
+    site_info.mediainfo = super::bdinfo_for_site(&site_info.mediainfo, site_id);
     let (mut fields, picked, mut notes) = build_upload_fields(&site_info, page, tags_wanted);
     if site_id == "qingwa" && is_bdinfo_block(&site_info.mediainfo) {
         // 青蛙站规：蓝光原盘/DIY 交 BDInfo 时，音频下拉要选 Other；具体音轨信息让审核看 BDInfo。

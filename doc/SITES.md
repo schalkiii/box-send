@@ -81,7 +81,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | nanyang | 已补挂 | qB 校验 100%，状态 `seeding` | https://nanyangpt.com/details.php?id=226159 ｜ 构造 `187d1487…`，站上 `8a9b9ab2…` | 源 soulvoice 54682《知否知否应是绿肥红瘦》4K WEB-DL；表单没有“中字”类标签复选框，需人工补 |
 | ubits | 已补挂；审核已通过 | qB 校验 100%，做种中；2026-11-28 详情页显示 `(通过)` | https://ubits.club/details.php?id=379266 ｜ 构造 `d9970bce…`，站上 `2a57b787…` | 源 hdsky 27637《伪装者》1080p HDTV；前两次报“上传失败！”，补 `source_sel[4]`（地区）和 `team_sel[4]`（`Other`）后通过。11-24 站内信判“海报与截图均无法访问（图床域名已失效）”：简介 9 张图全是已失效的 `i13.tietuku.com`；已换 imgbox 新图（1 海报 + 8 截图）并提交。11-28 复核 1604294 明确审核通过，同伴表有上传 98.80 GB；旧“页面仍显示不通过”作废 |
 | hdfans | 已确认并补挂 | 287791 就是同一条《伪装者》，qB `b1e600a6…` 校验 100% | http://hdfans.org/details.php?id=287791 | 覆盖记录已是 `reseeded`（11-23 23:49 转种成功），qB 里 11-23 23:49 就在上传，无需重发 |
-| tjupt | 已实发 25GB 单条；274GB 合集仍卡后端超时 | 652794 已挂回 qB、校验 100%，等站点审核 | https://www.tjupt.org/details.php?id=652794 | announce 地址按站点下载的种子定案为 `tracker-public.tjupt.org`（https、带 passkey，已写进 `overrides.announceURL`）。2026-11-25 真发《我们的父辈》25GB 成功，站上改写 hash/标题，按 pieces + 文件清单核对后挂回 qB，校验 100%；页面还标“待审核”。同内容的 274GB《波洛全季》合集上传 5 分钟仍回 HTTP 200、正文 0 字节，站点没有留下条目，重试仍会空回包；要发得先拆小或换内容。站上已有 `416154`（FLAC/DDP5.1）与 `236519`（同名 FRDS 合集、pieces 与本地不同），属实不同内容 |
+| tjupt | 已实发 25GB 单条；274GB 合集仍卡后端超时 | 652794 已确认做种（2026-11-29） | https://www.tjupt.org/details.php?id=652794 | announce 地址按站点下载的种子定案为 `tracker-public.tjupt.org`（https、带 passkey，已写进 `overrides.announceURL`）。2026-11-25 真发《我们的父辈》25GB 成功，站上改写 hash/标题，按 pieces + 文件清单核对后挂回 qB，校验 100%；2026-11-29 详情页已无审核标记，同伴表看到当前账号在做种（3 个做种者），覆盖记 `reseeded`。同内容的 274GB《波洛全季》合集上传 5 分钟仍回 HTTP 200、正文 0 字节，站点没有留下条目，重试仍会空回包；要发得先拆小或换内容。站上已有 `416154`（FLAC/DDP5.1）与 `236519`（同名 FRDS 合集、pieces 与本地不同），属实不同内容 |
 | qingwa | 分区：Poirot 不走普通上传；《伪装者》已发并挂回 | Poirot = 站点判定过大，记为待走候选入口；《伪装者》`208575` 校验 100% | https://qingwapt.com/details.php?id=208575 ｜ 构造 `c78e9cb2…`，站上 `d1eeec5c…` | Poirot 回包其实是 `torrent_too_large` 表单（自动 submit 到 `offers.php?add_offer=1`）：站点要求改走候选入口，不是未知回包；程序记 `pending_offers`（待走候选入口），不算失败、不自动重试，`bsend status` 单列“待跟进”等人工去候选页提交（2026-11-24 11:33 真跑复现一次，覆盖记录落 `pending_offers`、审计 result=`pending_offers`、`status` 显示“待走候选入口 1”）。同站《伪装者》发布后自动挂回被 hash 校验拒绝，改用 `bsend pull` 把站点种子下回来挂进 qB，成功 |
 | audiences | 判重已接 Kimi WebBridge，当前卡在验证框不渲染 | — | 程序按“没确认重复就不上传”中止，没有盲发；无头 HTTP 复用不了浏览器会话。2026-11-24 晚可行性实验通过：Kimi WebBridge 驱动本机真实浏览器，audiences 已登录 `Schalkiii`；页面内 `fetch('/torrents.php?search=…')` 返回 200、未跳登录、命中 2 个 `details.php?id=`、无人机验证。2026-11-25 已接入程序，但 Kimi 选中的标签页是后台（`visibilityState=hidden`），Turnstile 不生成 iframe、token 为空；需要把标签页切到前台再试，程序明确报“标签页在后台”，不盲发 |
 
@@ -129,7 +129,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | ubits | 上传被图床黑名单拦下 | https://ubits.club/details.php?id=379266 | 简介含 imgbox，站点要求换 pixhost 等图床 |
 | qilin | 已审核通过后被系统删除 | https://www.hdkyl.in/details.php?id=479362 | 354775 管理员审核通过、354776 编辑、354778 因断种过久被系统删除（2026-11-28 复核）；qB tracker 回 `Torrent not exists`，覆盖记录 `gone_from_site` |
 | tey | 已补 3 张截图，质量档没有 Bluray 选项 | https://carpt.net/details.php?id=532 | 不是 tey 图床坏；tey 623《伪装者》9 张图正常。carpt 532 简介 0 个 [img]、编辑页无 takeedit 表单，已用 `scripts/seed-images.py` 补 3 张 pixhost 截图，tey 预检“3 张 ≥ 3”通过；卡在 `medium_sel` 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Bluray，不能硬填 HDTV，未上传 |
-| tjupt | 274GB 合集仍超时；25GB 单条已发并挂回 | https://www.tjupt.org/details.php?id=652794 | 652794 校验 100%；2026-11-26 补 1 海报 + 1 截图和 `[mediainfo]` 段后重新进待审（见 2.6）；剧集分类字段历史上已实现，本轮改成规则驱动 + 提交前硬拦，11-26 只读演练载荷带齐三个字段、无必填缺失；274GB 合集本站没留下条目，不自动重试 |
+| tjupt | 274GB 合集仍超时；25GB 单条已发并确认做种 | https://www.tjupt.org/details.php?id=652794 | 652794 校验 100%，2026-11-29 页面无审核标记、同伴表看到当前账号在做种（3 个做种者），覆盖记 `reseeded`；2026-11-26 补 1 海报 + 1 截图和 `[mediainfo]` 段后重新进待审（见 2.6）；剧集分类字段历史上已实现，本轮改成规则驱动 + 提交前硬拦，11-26 只读演练载荷带齐三个字段、无必填缺失；274GB 合集本站没留下条目，不自动重试 |
 | itzmx | 大种 403 / 超 266,240 字节；11-26 再出 403 | https://pt.itzmx.com/details.php?id=13134 | 2026-11-26 Coraline 403、War 通用上传失败；403 是新现象，根因待查，选种先看种子文件大小 |
 | audiences | 判重已接 Kimi WebBridge；当前卡在验证框不渲染 + 上传表单结构 | — | 2026-11-25 重试：Kimi 能选中已打开的 audiences 标签页，但浏览器把页面判为 `visibilityState=hidden`（窗口最小化或不在前台），Turnstile 一直不生成 iframe、token 为空；显式 `turnstile.render` 也没有 token。同源 `fetch` 搜索仍返回“搜索人机验证未通过”。需要把该标签页切到前台、让页面可见后再试；程序明确报“标签页在后台”，不把验证页当站内没有，也不盲发。2026-11-26 另记一条缺口：上传表单是自定义 JS 表单，`type` 是隐藏值 0，静态解析不到可提交结构，这条之前没记 |
 
@@ -191,7 +191,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | ptlgs | 海报 + ≥3 张截图（总图 ≥4）；链接 + MediaInfo；无 DDP/E-AC3 | 海报和截图是独立字段 `cover` / `screenshots`，不是只放进简介；总图不足 4 张不发；2026-11-25 真发 https://ptlgs.org/details.php?id=115350 已确认详情页两个区块都有图 |
 | ptsbao | 默认 | `source_sel` 是二级分类，按 type 父类 + 标题填；按 pieces + 文件清单核对（白名单仅日志）；无“完结”复选框 |
 | ptzone | 默认 | 常规 NexusPHP，五项发布检查全过；2026-11-27 已加检索/详情页超时重试，单测过，真站复测未做 |
-| qingwa | Remux 标题片源写 `BluRay`，不要带横杠；媒介为 Remux 时勾「Remux」标签；完结标题不带 `Complete`，技术顺序固定；海报必须在简介文字之前（`posterFirst` 已加到程序） | Poirot 合集被 `torrent_too_large` 要求走 `offers.php`，记 `pending_offers`；标题顺序/片源拼写/Remux 标签不对会被拒；2026-11-27 已补“已存在！”精确提示识别，真实回包未复测；2026-11-28 复核 208692、208575 编辑后约 30 小时仍 `(禁止)`，按站点“修改后自动进复审”继续等，不重复提交 |
+| qingwa | Remux 标题片源写 `BluRay`，不要带横杠；媒介为 Remux 时勾「Remux」标签；完结标题不带 `Complete`，技术顺序固定；海报必须在简介文字之前（`posterFirst` 已加到程序） | Poirot 合集被 `torrent_too_large` 要求走 `offers.php`，记 `pending_offers`；标题顺序/片源拼写/Remux 标签不对会被拒；2026-11-27 已补“已存在！”精确提示识别，真实回包未复测；2026-11-28 复核 208692、208575 编辑后约 30 小时仍 `(禁止)`，按站点“修改后自动进复审”继续等，不重复提交；2026-11-29 再次提交后页面仍留旧横幅，程序用 `reviewFixedAt` + `reviewFixedReason` 把同一句旧文案当旧横幅；站点换新退审原因才打回，不再来回翻状态 |
 | sbpt | 链接 + MediaInfo；每日 20；无官方预审 | `existed=1` 不能推断作者；本次七条详情页作者都是本站账号，见 2.5.1；缺“中字”复选框时只能发布后人工补 |
 | shuioudao | 默认（无规则） | 简介图片可能需补图；改已发布种子只动简介，不换种子文件 |
 | tangpt | 默认 | 第一次抓到的可能是搜索表单；TLS 校验按站点实际情况处理，不能把搜索页当上传页 |
@@ -237,7 +237,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 
 | 站点 | 种子 | 结论 | 说明 |
 | --- | --- | --- | --- |
-| tjupt（北洋园） | [652794](https://www.tjupt.org/details.php?id=652794) | 等站点审核（`pending_review`） | 站内信是“收到新评论”，不是审核结果。管理要求补海报、补 MediaInfo：已补 1 张 pixhost 海报 + 1 张 pixhost 截图，简介加了 `[mediainfo]` 段（站点渲染成“Release Info 发布信息”独立块），简介从 2691 字符变成 3475 字符，标题和分类 402 未变，页面回到“待审核”。2026-11-27 复核：海报已置顶、`[mediainfo]` 已置尾，页面仍标“待审核”；管理评论 `#315005` 仍在。中文名这次仍保持原样未改，等复审结论；`coverage.json` 的备注已同步为 11-27 现状。 |
+| tjupt（北洋园） | [652794](https://www.tjupt.org/details.php?id=652794) | 已确认做种（`reseeded`，2026-11-29） | 站内信是“收到新评论”，不是审核结果。管理要求补海报、补 MediaInfo：已补 1 张 pixhost 海报 + 1 张 pixhost 截图，简介加了 `[mediainfo]` 段（站点渲染成“Release Info 发布信息”独立块），简介从 2691 字符变成 3475 字符，标题和分类 402 未变。2026-11-29 复核：页面已无审核标记，同伴表看到当前账号在做种（3 个做种者），覆盖从 `verifying` 收为 `reseeded`；此前的 `欢迎,` 页眉识别问题已修（`page_current_user` 支持 TJUPT 写法）。 |
 | cangbao（藏宝阁） | [44189](https://cangbao.ge/details.php?id=44189) | 已解决（`reseeded`，已做种） | 审核通过，页面已无审核标记，回访判定干净，覆盖记录 `reseeded`。 |
 | ubits（优堡） | [379934](https://ubits.club/details.php?id=379934) | 已解决（`reseeded`） | 候选被允许并审核通过，页面无审核标记，回访判定干净，覆盖记录 `reseeded`。 |
 | qingwa（青蛙） | [208804](https://qingwapt.com/details.php?id=208804) | 已解决（`reseeded`） | 站内信里“标题片源拼写错误、要勾 Remux 标签”的拒绝是修复前的旧状态；当前标题已是 `BluRay`、Remux 标签已勾、页面无审核标记，回访判定干净，覆盖记录 `reseeded`，没有重复提交。同站 [208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 仍是“审核没过、等站点重审”，属于历史待跟进。 |

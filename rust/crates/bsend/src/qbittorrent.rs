@@ -128,6 +128,24 @@ pub fn tracker_confirms_seeding(infos: &[TrackerInfo]) -> bool {
     infos.iter().any(|t| t.status == 2)
 }
 
+/// tracker 明确拒绝当前客户端（qB 5.3 在 hdvideo / ptzone / sbpt / pthome 遇到过）。
+/// 这类格子不能靠站点同伴表“看到自己”来确认，因为 tracker 根本没接收这次 announce。
+pub fn tracker_is_banned(infos: &[TrackerInfo]) -> bool {
+    let text = infos
+        .iter()
+        .map(|t| t.message.to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ");
+    [
+        "banned client",
+        "anti-cheater",
+        "客户端被禁用",
+        "客户端被禁止",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
 pub struct QBittorrent {
     client: Client,
     base_url: String,
@@ -1360,6 +1378,17 @@ mod tests {
             tracker_status_note(&broken),
             "tracker 报错：stream truncated"
         );
+
+        let banned = vec![TrackerInfo {
+            url: "https://tracker.example/announce".into(),
+            status: 4,
+            message: "Banned Client".into(),
+            num_seeds: -1,
+            num_leeches: -1,
+            num_downloaded: -1,
+        }];
+        assert!(tracker_is_banned(&banned));
+        assert!(!tracker_is_banned(&broken));
     }
 
     #[test]

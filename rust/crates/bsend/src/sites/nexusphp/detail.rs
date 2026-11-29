@@ -646,7 +646,15 @@ pub fn page_uploader(html: &str) -> (Option<String>, Option<String>) {
 /// NexusPHP 页眉通常是“欢迎回来, <a href="userdetails.php?id=…">名字</a>”。
 /// 不能拿 `page_uploader` 的结果代替：那是种子发布者，别人发的种子和当前账号不是同一个人。
 pub fn page_current_user(html: &str) -> (Option<String>, Option<String>) {
-    for marker in ["欢迎回来", "Welcome back", "Welcome Back"] {
+    for marker in [
+        "欢迎回来",
+        "歡迎回來",
+        "Welcome back",
+        "Welcome Back",
+        // TJUPT 页眉是“欢迎, <a …>Schalkiii</a>”，没有“回来”两个字。
+        "欢迎,",
+        "歡迎,",
+    ] {
         let Some(pos) = html.find(marker) else {
             continue;
         };
@@ -722,17 +730,19 @@ pub fn parse_peerlist(
     self_name: Option<&str>,
 ) -> PeerListSummary {
     let doc = Html::parse_document(html);
-    let count = |suffix: &str| -> Option<usize> {
+    let count = |suffixes: &[&str]| -> Option<usize> {
         let sel = Selector::parse("b").expect("固定选择器 b 必须能解析");
         doc.select(&sel).find_map(|el| {
             let text: String = el.text().collect::<String>();
             let text = text.trim();
-            let head = text.strip_suffix(suffix)?.trim();
-            head.parse::<usize>().ok()
+            suffixes.iter().find_map(|suffix| {
+                let head = text.strip_suffix(suffix)?.trim();
+                head.parse::<usize>().ok()
+            })
         })
     };
-    let seeders = count("做种者");
-    let leechers = count("下载者");
+    let seeders = count(&["做种者", "做種者"]);
+    let leechers = count(&["下载者", "下載者"]);
     // 认不出做种者数字时不能猜：第一张表可能是下载者表，猜错会把“正在下载”当成“正在做种”。
     if seeders.unwrap_or(0) == 0 {
         return PeerListSummary {
@@ -754,6 +764,7 @@ pub fn parse_peerlist(
                 .map(|c| c.text().collect::<String>())
                 .collect();
             headers.contains("用户") && headers.contains("客户端")
+                || headers.contains("用戶") && headers.contains("用戶端")
         })
         .or_else(|| tables.first());
     let Some(table) = table else {
@@ -884,6 +895,39 @@ mod tests {
             page_current_user(html),
             (Some("10265".to_string()), Some("Schalkiii".to_string()))
         );
+    }
+
+    #[test]
+    fn current_user_accepts_tjupt_welcome_without_back() {
+        let html = r#"
+            <td class="bottom">欢迎, <span class="nowrap"><a href="userdetails.php?id=78172" target="_blank" class='PowerUser_Name'><b>Schalkiii</b></a></span> [<a href='logout.php'>退出</a>]</td>
+            <div>由 <a href="userdetails.php?id=999">someone-else</a> 发布</div>
+        "#;
+        assert_eq!(
+            page_current_user(html),
+            (Some("78172".to_string()), Some("Schalkiii".to_string()))
+        );
+    }
+
+    #[test]
+    fn current_user_and_peerlist_support_traditional_theme() {
+        let html = r#"
+            <div>歡迎回來, <span class="nowrap"><a href="userdetails.php?id=22292" class='User_Name'><b>Schalkiiii</b></a></span> [<a href="logout.php">退出</a>]</div>
+            <b>1 做種者</b>
+            <table>
+              <tr><td class="colhead">用戶</td><td class="colhead">可連接</td><td class="colhead">用戶端</td></tr>
+              <tr><td><a href="userdetails.php?id=22292" class="User_Name"><b>Schalkiiii</b></a></td><td>是</td><td>qBittorrent/5.3.0</td></tr>
+            </table>
+            <b>0 下載者</b>
+        "#;
+        assert_eq!(
+            page_current_user(html),
+            (Some("22292".to_string()), Some("Schalkiiii".to_string()))
+        );
+        let summary = parse_peerlist(html, Some("22292"), Some("Schalkiiii"));
+        assert_eq!(summary.seeders, Some(1));
+        assert_eq!(summary.leechers, Some(0));
+        assert!(summary.self_seeding);
     }
 
     #[test]

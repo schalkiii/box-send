@@ -458,6 +458,8 @@ fn insert_draft(index: &mut ContentIndex, key: &str, local_hash: &str, src_url: 
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
                 },
             )]),
             source: Some(SourceRecord {

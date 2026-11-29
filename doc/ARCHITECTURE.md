@@ -45,7 +45,7 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 | `seeding` | 这个站在 qB 里已经有种子在做种 |
 | `assisted` | 旧辅种流程挂上的种子；新流程不再产生带多个站点 tracker 的记录 |
 | `reseeded` | 已经发布，并从目标站下载种子挂回 qB；发布当时校验 100% 且目标 tracker 已回包就记这里，后续做种核验在站点同伴表看到当前账号会补上第三份证据 |
-| `verifying` | 已挂回 qB，但校验还没到 100%、目标 tracker 还没回包，或 tracker 回了包但同伴表没看到当前账号；都不能算站点已确认做种 |
+| `verifying` | 已挂回 qB，但校验还没到 100%、目标 tracker 还没回包，或首次做种核验时 tracker 回了包但同伴表没看到当前账号；都不能算站点已确认做种。已经确认过的 `reseeded / assisted` 不因单次同伴表未刷新降到这里 |
 | `failed` | 这次失败，过一段时间才能重试 |
 | `review_pending` | 站内检索命中，但清单或 hash 对不上，等人核对；其中 note 以 `posted_unresolved` 或 `existed_unresolved` 开头的，是“站上已发、qB 没挂回”，应去补挂而不是重发 |
 | `wait_source` | 本地没有可用的源种子，导不出文件 |
@@ -207,7 +207,7 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 挂回前只看两件事：目标种 pieces 指纹必须与 qB 里某个完整本地副本一致（不一定是上传时的源种，分片长度可能不同），文件清单也必须一致（比较时忽略首段根目录名）。站点常改写 `info.source` 或标题，目标种 hash、`info.name` 与上传构造不同都不影响；`allows_target_hash_rewrite` 白名单只用于日志标注“该站已实测改写”，不参与放行。pieces 或文件清单对不上就拒绝挂回，宁可人工处理，不往 qB 塞错种。
 
-同 `info hash` 的种子在 qB 里只能有一条。若目标种同 hash 的那条只挂目标站 tracker、`progress=1` 且 qB 显示的 tracker 状态是 2（已回包），才记 `Seeding`（站点已看见做种）；tracker 状态 1（未联系）只能算“已挂回、待确认”。否则按策略不改原种、不加第二条，记 `SameHashSkip`。**`SameHashSkip` 不是发布成功**：站上已发布但 qB 没有做种，审计词是 `same_hash_skipped`，note 写“当前没做种，待人工处理”，不能包成 `posted`。
+同 `info hash` 的种子在 qB 里只能有一条。若目标种同 hash 的那条只挂目标站 tracker、`progress=1` 且 qB 显示的 tracker 状态是 2（已回包），才记 `Seeding`（站点已看见做种）；tracker 状态 1（未联系）只能算“已挂回、待确认”。否则按策略不改原种、不加第二条，记 `SameHashSkip`。**`SameHashSkip` 不是发布成功**：站上已发布但 qB 没有做种，审计词是 `same_hash_skipped`，note 写“当前没做种，待人工处理”，不能包成 `posted`。qB 把 `** [DHT] **` / `** [PeX] **` / `** [LSD] **` 也列在 trackers 里，这些说明条不是别站 announce，判断“只挂目标站”时要跳过。格子此前已经确认过 `reseeded / assisted / seeding` 的，同 hash 复检失败只保留原结论并记下原因，不降成 `same_hash_skip`。
 
 上传成功、种子已加入 qB，但还没确认做种时（校验窗口结束没到 100%，或到了 100% 但 tracker 还没回包），格子落 `Verifying`，结果走 `PostedVerifying`，审计词是 `posted_verifying`，界面写“已发布，种子已加入下载器，还没确认做种”，下一轮接着收尾。它算一次发布额度（上传确实发生了），但不算已做种。旧版把它和 `Reseeded` 一起包成 `Posted`，界面会直接写“转种完成”；更旧的版本还会把 progress=1 直接写 `Reseeded`。
 
@@ -215,7 +215,7 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 历史欠账可以手工补：把站点详情页上的种子下回来、按 pieces 找到本地内容后挂进 qB，不重新上传；命令是 `bsend pull --site <站点id> --url <详情页>`（旧名 `reattach` 仍可用）。它只拉详情页、下载站点生成的 `.torrent`。**不再接受本地构造的 `.torrent`**：站点审核没通过时挂本地构造种只会得到一条永远没有 tracker 响应的废种。
 
-站点审核是另一条线：站点收下了种子但还没放行时，拿不到站点种子，上面的挂回流走不通。这时格子落三个专门状态之一——`PendingReview`（等站点审核）、`ReviewRejected`（站点明写审核不通过）、`GoneFromSite`（回访时详情页说没有这条）——都不算失败、不重发。页面标记由 `sites/nexusphp.rs` 的 `review_mark` 识别，只认明写的字样，且只在详情页“标题到下载链接”之间那一段找（免得把导航栏的“审核中心”算进来）：等审核（`title="未审"`、“尚未通过审核”等）→ 不通过（“审核不通过，原因：…”、`title="不通过"`）→ 通过（只认 `title="通过"`），明写的压过“请稍后再试”这类含糊说法。详情页说“没有该ID的种子”或 HTTP 404 时抛 `NoSuchTorrent`，和登录失效、限流区分开。收尾在 `review.rs`：`decide`（纯函数）看“页面现在怎么说 × 格子现在是什么”决定不改 / 改结论 / 收尾；`recheck_reviews` 负责打站点、写格子，审完的就走 `pull_with_data` 把站点种子挂进 qB（下载器里本来就在做种的只改格子）。自动发种每轮开头调一次，`bsend followup` 可手动跑；`--all` 才带上我们自己发出去的条目（已转种 / 校验中，或带详情页链接的“已在做种”；扫描按下载器 tracker 写的“已在做种”没有链接，那是站上别人的种子，不看）。覆盖扫描的“已在做种”标记不覆盖这三个状态——qB 里挂着该站 tracker，不代表站上还在审、没删这条（实测熊猫 141276：qB 还挂着，站上详情页已报没有这条）。
+站点审核是另一条线：站点收下了种子但还没放行时，拿不到站点种子，上面的挂回流走不通。这时格子落三个专门状态之一——`PendingReview`（等站点审核）、`ReviewRejected`（站点明写审核不通过）、`GoneFromSite`（回访时详情页说没有这条）——都不算失败、不重发。页面标记由 `sites/nexusphp.rs` 的 `review_mark` 识别，只认明写的字样，且只在详情页“标题到下载链接”之间那一段找（免得把导航栏的“审核中心”算进来）：等审核（`title="未审"`、“尚未通过审核”等）→ 不通过（“审核不通过，原因：…”、`title="不通过"`）→ 通过（只认 `title="通过"`），明写的压过“请稍后再试”这类含糊说法。详情页说“没有该ID的种子”或 HTTP 404 时抛 `NoSuchTorrent`，和登录失效、限流区分开。收尾在 `review.rs`：`decide`（纯函数）看“页面现在怎么说 × 格子现在是什么”决定不改 / 改结论 / 收尾；`recheck_reviews` 负责打站点、写格子，审完的就走 `pull_with_data` 把站点种子挂进 qB（下载器里本来就在做种的只改格子）。自动发种每轮开头调一次，`bsend followup` 可手动跑；`--all` 才带上我们自己发出去的条目（已转种 / 校验中，或带详情页链接的“已在做种”；扫描按下载器 tracker 写的“已在做种”没有链接，那是站上别人的种子，不看）。覆盖扫描的“已在做种”标记不覆盖这三个状态——qB 里挂着该站 tracker，不代表站上还在审、没删这条（实测熊猫 141276：qB 还挂着，站上详情页已报没有这条）。人工改完种子重交时，`scripts/set-cell-status.py` 会把 `reviewFixedAt` 和 `reviewFixedReason`（旧退审文案第一句）写进格子；青蛙这类站的历史退审横幅不会立刻消失，回访看到同一句旧文案只留在 `pending_review`，站点换了新退审原因才按拒绝处理。老记录没有 `reviewFixedReason` 时按 24 小时宽限兜底。
 
 挂回 qB 时沿用源内容的保存目录，并处理“多文件种子是否带根目录”的差异，否则 qB 会新建一个空目录，校验一直是 0%。这部分见 7.2。
 
@@ -236,10 +236,10 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 每条按固定顺序取证，前一步不成立就不打后面的站点请求：
 
 1. qB 里这条种子 `progress` 必须到 100%，且状态是 `uploading / stalledUP / forcedUP`；暂停、停止、排队、重新校验都不算正在做种；
-2. 只看**目标站** tracker 的 `status=2`，qB 里同时挂着的别站 tracker 回包不算；
-3. 打开详情页认当前登录账号（页眉“欢迎回来”或“用户信息”图标），再打 `viewpeerlist.php?id=<种子 id>`，只看第一张做种者表，确认当前账号在里面。
+2. 只看**目标站** tracker：qB 里同时挂着的别站 tracker 不算；`status=2` 是已回包，`status=1` 只是还没联系上，继续走第 3 步；tracker 明确回 `Banned Client` / `Anti-Cheater` 时提前停在 `verifying`；
+3. 打开详情页认当前登录账号（页眉“欢迎回来 / 歡迎回來”或“用户信息”图标），再打 `viewpeerlist.php?id=<种子 id>`，只看第一张做种者表，确认当前账号在里面。
 
-三项齐了才写 `reseeded`（新发种）或 `assisted`（补挂）；同伴表打不开、认不出当前账号、只看到别人，都改回或留在 `verifying`，note 写清卡在哪一步，不硬写已做种。详情页如果又标“未审 / 审核不通过”，核验会改回 `pending_review / review_rejected`；详情页说没有这条就落 `gone_from_site`；qB 里找不到挂回种子或 tracker 没回包，留 `verifying`。详情页或同伴表打不开只算“没结论”，格子不动。演练模式照样请求和判断，但不写覆盖记录。每条最多两次站点请求，和审核回访共用站点节流和请求预算。
+qB 校验 100%、目标站 tracker 在、站点同伴表看到当前账号，才写 `reseeded`（新发种）或 `assisted`（补挂）。**已经确认过的 `reseeded / assisted` 不因一次同伴表没刷新就降级**：仍留在原状态，note 记“本轮同伴表暂未看到、下一轮复核”；只有本来就在 `verifying` 的才继续留 `verifying`。同伴表打不开、认不出当前账号同理，只算“这轮没结论”，不把已确认的格子打回校验中。详情页如果又标“未审 / 审核不通过”，核验会改回 `pending_review / review_rejected`；详情页说没有这条就落 `gone_from_site`；qB 里找不到挂回种子或 tracker 没回包，留 `verifying`。演练模式照样请求和判断，但不写覆盖记录。每条最多两次站点请求，和审核回访共用站点节流和请求预算。
 
 ## 6. 一个种子只挂一个站点
 
