@@ -1799,6 +1799,9 @@ fn assemble_descr_by_order(
         })
         .map(|(_, v)| v.clone())
         .unwrap_or_else(|| ctx.info.mediainfo.clone());
+    let has_separate_media = prep.fields.iter().any(|(n, _)| {
+        ["technical_info", "media_info", "media_bdinfo", "mediainfo"].contains(&n.as_str())
+    });
 
     // 发布组从标题末尾取；取不到就写目标站名，不留空段。
     let group =
@@ -1815,6 +1818,21 @@ fn assemble_descr_by_order(
     };
 
     let mut sections: Vec<(String, String)> = Vec::new();
+    // 熊猫 141840 的退审现场：简介【info】段被塞了完整 MediaInfo，站方要求
+    // “源站精简 info 放简介、完整 MediaInfo 放独立栏”。优先保留源简介里已有的
+    // info 段；源里没有、或本身就是一大段 MediaInfo 时，改成一行简述。
+    let source_info = descr_section_body(&original, "【info】", &rules.descr_order)
+        .filter(|b| !crate::gates::descr_has_mediainfo_block(b));
+    let info_body = source_info
+        .or_else(|| {
+            if has_separate_media {
+                Some(compact_mediainfo(&media))
+            } else {
+                None
+            }
+        })
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| media.clone());
     for label in &rules.descr_order {
         let body = match label.as_str() {
             "【转载出处】" => {
@@ -1827,7 +1845,7 @@ fn assemble_descr_by_order(
             "【制作说明】" => group.clone(),
             "【海报】" => poster.as_deref().map(render_img).unwrap_or_default(),
             "【简介】" => intro.clone(),
-            "【info】" | "【MediaInfo】" => media.clone(),
+            "【info】" | "【MediaInfo】" => info_body.clone(),
             "【截图】" => shots
                 .iter()
                 .map(|u| render_img(u))
@@ -1887,6 +1905,94 @@ fn render_ordered_sections(sections: &[(String, String)]) -> String {
         }
     }
     out
+}
+
+/// 取源简介里某个段标题到下一个段标题之间的正文；段标题可能被 HTML/BBCode 包着，
+/// 这里只按字面找，找不到或正文为空就返回 None。
+fn descr_section_body(descr: &str, label: &str, order: &[String]) -> Option<String> {
+    let start = descr.find(label)? + label.len();
+    let mut end = descr.len();
+    for other in order {
+        if other == label {
+            continue;
+        }
+        if let Some(p) = descr[start..].find(other) {
+            end = end.min(start + p);
+        }
+    }
+    let body = strip_html_tags(&descr[start..end]);
+    let body = body
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!body.is_empty()).then_some(body)
+}
+
+/// 给简介【info】段用的一行技术信息：BDInfo 取 Video/Audio 行；完整 MediaInfo
+/// 只取 General 的时长/大小和 Video/Audio 的关键字段，绝不把整段 MediaInfo 塞进来。
+fn compact_mediainfo(media: &str) -> String {
+    let mut bdinfo = Vec::new();
+    for line in media.lines() {
+        let t = line.trim();
+        if t.starts_with("Video:") || t.starts_with("Audio:") {
+            bdinfo.push(t.chars().take(180).collect::<String>());
+            if bdinfo.len() >= 3 {
+                break;
+            }
+        }
+    }
+    if !bdinfo.is_empty() {
+        return bdinfo.join(" / ");
+    }
+
+    let mut general = Vec::new();
+    let mut video = Vec::new();
+    let mut audio = Vec::new();
+    let mut section = "";
+    for line in media.lines() {
+        let t = line.trim();
+        if let Some(header) = mediainfo_section_header(t) {
+            section = header;
+            continue;
+        }
+        let Some((name, value)) = t.split_once(':') else {
+            continue;
+        };
+        let key = name.trim().to_ascii_lowercase();
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        let keep = match section {
+            "general" => matches!(
+                key.as_str(),
+                "duration" | "file size" | "format" | "width" | "height"
+            ),
+            "video" => matches!(key.as_str(), "format" | "width" | "height" | "frame rate"),
+            "audio" => {
+                audio.is_empty() && matches!(key.as_str(), "format" | "channel(s)" | "bit rate")
+            }
+            _ => false,
+        };
+        if keep {
+            let slot = match section {
+                "general" => &mut general,
+                "video" => &mut video,
+                _ => &mut audio,
+            };
+            if slot.len() < 3 {
+                slot.push(format!("{name}: {value}"));
+            }
+        }
+    }
+    general
+        .into_iter()
+        .chain(video)
+        .chain(audio)
+        .collect::<Vec<_>>()
+        .join(" / ")
 }
 
 /// 取简介纯文本：去掉图片（HTML `<img>` / BBCode `[img]`）和已有段标题标记，

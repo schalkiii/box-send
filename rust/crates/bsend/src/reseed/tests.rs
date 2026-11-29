@@ -3429,7 +3429,10 @@ fn descr_order_assembles_sections_when_source_has_no_markers() {
     assert!(out.contains("luckpt https://luckpt.example/details.php?id=123"));
     assert!(out.contains("GROUP"));
     assert!(out.contains("本剧讲的是一个故事"));
+    // 【info】是简述，不能把完整 MediaInfo 整段塞进简介；完整内容在 media_info 独立栏。
+    assert!(out.contains("Format : Matroska"));
     assert!(out.contains("Width : 1920 pixels"));
+    assert!(!out.contains("General\nFormat : Matroska"), "{out}");
     // 海报是第一张，截图是其余三张；段标题只出现一次（幂等）
     let poster_pos = out.find("【海报】").unwrap();
     let shot_pos = out.find("【截图】").unwrap();
@@ -3437,6 +3440,42 @@ fn descr_order_assembles_sections_when_source_has_no_markers() {
     assert!(out[poster_pos..].contains("p1.jpg"));
     assert!(out[shot_pos..].contains("p2.jpg"));
     assert_eq!(out.matches("【海报】").count(), 1);
+}
+
+#[test]
+fn descr_section_body_stops_at_next_section() {
+    let descr = concat!(
+        "【转载出处】\nsrc https://src.example/1\n\n",
+        "【info】\nH.264 1920x1080 23.976 FPS / AAC 2.0 / 1.2 GiB\n\n",
+        "【截图】\n[img]https://img3.pixhost.to/images/1/p1.jpg[/img]"
+    );
+    let body = descr_section_body(descr, "【info】", &panda_descr_order()).unwrap();
+    assert_eq!(body, "H.264 1920x1080 23.976 FPS / AAC 2.0 / 1.2 GiB");
+    assert!(!body.contains("【截图】"));
+}
+
+#[test]
+fn compact_mediainfo_keeps_key_fields_not_whole_block() {
+    let mi = concat!(
+        "General\n",
+        "Format : Matroska\n",
+        "File size : 12.0 GiB\n",
+        "Duration : 1 h 30 min\n\n",
+        "Video\n",
+        "Format : AVC\n",
+        "Width : 1920 pixels\n",
+        "Height : 1080 pixels\n",
+        "Frame rate : 23.976 FPS\n\n",
+        "Audio\n",
+        "Format : AAC\n",
+        "Channel(s) : 2 channels\n",
+        "Bit rate : 192 kb/s"
+    );
+    let out = compact_mediainfo(mi);
+    assert!(out.contains("Format : AVC"), "{out}");
+    assert!(out.contains("Width : 1920 pixels"), "{out}");
+    assert!(out.contains("Format : AAC"), "{out}");
+    assert!(!out.contains("General\n"), "{out}");
 }
 
 #[test]
