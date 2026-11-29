@@ -2196,6 +2196,32 @@ fn fake_entry(total_size: i64, file_count: usize) -> crate::index::ContentEntry 
 }
 
 #[test]
+fn same_hash_pull_keeps_verify_hash_for_next_seed_check() {
+    let mut idx = ContentIndex::in_memory();
+    idx.contents.insert("m:a".into(), fake_entry(100, 2));
+    write_cell(
+        &mut idx,
+        "m:a",
+        "longpt",
+        CoverageStatus::Seeding,
+        Some("https://longpt.org/details.php?id=51416".into()),
+        "下载器里已有同 info hash 种子，且只挂目标站 tracker；已在该站做种，不重复添加",
+    );
+    set_verify_hash(
+        &mut idx,
+        "m:a",
+        "longpt",
+        "c70ce0e00c0b97102381ab3ce014d4269489543f",
+    );
+    assert_eq!(
+        idx.contents["m:a"].coverage["longpt"]
+            .verify_hash
+            .as_deref(),
+        Some("c70ce0e00c0b97102381ab3ce014d4269489543f")
+    );
+}
+
+#[test]
 fn type_inference_variants() {
     let g = infer_type_candidates("The Disguiser Complete", "国产剧--伪装者 全41集").unwrap();
     assert!(g.0.contains(&"国产剧"));

@@ -3432,6 +3432,17 @@ pub(crate) fn write_cell(
     }
 }
 
+/// 同 hash 已在本站做种时，格子改 `Seeding` 后还要留下目标种 hash，
+/// 否则下一轮回访没有凭据可查，会把“站点同伴表还没看到自己”误写成
+/// “下载器里找不到挂着该站 tracker 的种子”。
+pub(crate) fn set_verify_hash(index: &mut ContentIndex, key: &str, site: &str, hash: &str) {
+    if let Some(e) = index.contents.get_mut(key) {
+        if let Some(c) = e.coverage.get_mut(site) {
+            c.verify_hash = Some(hash.to_string());
+        }
+    }
+}
+
 /// 站点侧已经有结果（新发成功 / existed），但下载或推 qB 失败：
 /// 这不是发种失败，不能记 failed、不能进失败冷却、不能重发；落 ReviewPending，
 /// note 前缀供审计区分（`posted_unresolved` / `existed_unresolved`）。
@@ -3576,6 +3587,7 @@ fn push_target_torrent(
                 Some(detail_url.to_string()),
                 note,
             );
+            set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
             index.save()?;
             log(note);
             return Ok(CoverageStatus::Seeding);
@@ -3634,6 +3646,7 @@ fn push_target_torrent(
                 Some(detail_url.to_string()),
                 note,
             );
+            set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
             index.save()?;
             log(note);
             return Ok(CoverageStatus::Seeding);
