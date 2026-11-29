@@ -1996,8 +1996,9 @@ fn compact_mediainfo(media: &str) -> String {
         .join(" / ")
 }
 
-/// 取简介纯文本：去掉图片（HTML `<img>` / BBCode `[img]`）和已有段标题标记，
-/// 其余 HTML 标签剥成文字，空行折叠。
+/// 取简介纯文本：去掉图片（HTML `<img>` / BBCode `[img]`），只保留【简介】
+/// 段的正文和所有段标题之外的自由文本；【转载出处】【制作说明】【info】
+/// 【截图】等段的正文不能再拼进简介，否则源站已有部分分段时会重复。
 fn descr_plain_text(descr: &str, order: &[String]) -> String {
     let mut s = descr.to_string();
     // 删 BBCode 图片
@@ -2024,12 +2025,45 @@ fn descr_plain_text(descr: &str, order: &[String]) -> String {
         i = end;
     }
     cleaned.push_str(&s[i..]);
-    s = cleaned;
+    let text = strip_html_tags(&cleaned);
+
+    // 先找所有已知段标题的位置；段标题可能被 HTML 标签包着，所以放在剥标签之后找。
+    let mut hits: Vec<(usize, &str)> = Vec::new();
     for label in order {
-        s = s.replace(label, "");
+        if label.is_empty() {
+            continue;
+        }
+        let mut from = 0;
+        while let Some(p) = text[from..].find(label.as_str()) {
+            let idx = from + p;
+            hits.push((idx, label.as_str()));
+            from = idx + label.len();
+        }
     }
-    s = strip_html_tags(&s);
-    let lines: Vec<String> = s
+    hits.sort_by_key(|(idx, _)| *idx);
+
+    // 段标题之前的自由文本保留；【简介】段保留正文；其余段正文丢掉。
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for (n, &(idx, label)) in hits.iter().enumerate() {
+        if idx < cursor {
+            continue;
+        }
+        out.push_str(&text[cursor..idx]);
+        let body_start = idx + label.len();
+        let end = hits[n + 1..]
+            .iter()
+            .find(|(p, _)| *p >= body_start)
+            .map(|(p, _)| *p)
+            .unwrap_or(text.len());
+        if label == "【简介】" {
+            out.push_str(&text[body_start..end]);
+        }
+        cursor = end;
+    }
+    out.push_str(&text[cursor..]);
+
+    let lines: Vec<String> = out
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())

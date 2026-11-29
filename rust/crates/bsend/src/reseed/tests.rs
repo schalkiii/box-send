@@ -3479,6 +3479,77 @@ fn compact_mediainfo_keeps_key_fields_not_whole_block() {
 }
 
 #[test]
+fn descr_plain_text_drops_non_intro_section_bodies() {
+    let descr = concat!(
+        "【转载出处】\nsrc https://src.example/1\n\n",
+        "【制作说明】\nGROUP\n\n",
+        "【海报】\n[img]https://img3.pixhost.to/images/1/p1.jpg[/img]\n\n",
+        "【简介】\n真正简介第一段。\n第二段。\n\n",
+        "【info】\nH.264 1920x1080 / AAC 2.0\n\n",
+        "【截图】\n[img]https://img3.pixhost.to/images/1/p2.jpg[/img]"
+    );
+    let plain = descr_plain_text(descr, &panda_descr_order());
+    assert_eq!(plain, "真正简介第一段。\n第二段。");
+    assert!(!plain.contains("src https://src.example/1"), "{plain}");
+    assert!(!plain.contains("H.264 1920x1080"), "{plain}");
+}
+
+#[test]
+fn descr_plain_text_handles_partial_sections_without_duplicating_info() {
+    // 源简介只有部分段标题：段外自由文本保留，【info】正文不能混进简介。
+    let descr = concat!(
+        "真正的简介正文。\n\n",
+        "【info】\nH.264 1920x1080 / AAC 2.0\n\n",
+        "【截图】\n[img]https://img3.pixhost.to/images/1/p1.jpg[/img]"
+    );
+    let plain = descr_plain_text(descr, &panda_descr_order());
+    assert_eq!(plain, "真正的简介正文。");
+}
+
+#[test]
+fn descr_plain_text_without_sections_keeps_all_text() {
+    let descr = "第一段\n[img]https://img3.pixhost.to/images/1/p1.jpg[/img]\n第二段";
+    let plain = descr_plain_text(descr, &panda_descr_order());
+    assert_eq!(plain, "第一段\n第二段");
+}
+
+#[test]
+fn descr_plain_text_finds_labels_wrapped_in_html() {
+    let descr = "<p>【info】</p><p>H.264 1920x1080</p><p>【简介】</p><p>正文</p>";
+    let plain = descr_plain_text(descr, &panda_descr_order());
+    assert_eq!(plain, "正文");
+}
+
+#[test]
+fn descr_order_partial_source_sections_do_not_duplicate_info() {
+    let rules = crate::gates::SiteRules {
+        descr_order: panda_descr_order(),
+        require_images: Some(4),
+        ..Default::default()
+    };
+    let mut info = drill_release();
+    info.mediainfo = "General\nFormat : Matroska\nFile size : 12.0 GiB\n\nVideo\nFormat : AVC\nWidth : 1920 pixels\nHeight : 1080 pixels\n\nAudio\nFormat : AAC\nChannel(s) : 2 channels".into();
+    let imgs = ["p1", "p2", "p3", "p4"]
+        .iter()
+        .map(|p| format!("[img]https://img3.pixhost.to/images/1/{p}.jpg[/img]"))
+        .collect::<Vec<_>>()
+        .join("");
+    let descr =
+        format!("真正的简介正文。\n\n【info】\nH.264 1920x1080 / AAC 2.0\n\n【截图】\n{imgs}");
+    let mut prep = prep_with_descr(&descr, Some(info.mediainfo.as_str()));
+    let ctx = order_ctx(info);
+    apply_site_rules(&mut prep, &rules, Some(&ctx));
+    assert!(prep.required_gaps.is_empty(), "{:?}", prep.required_gaps);
+
+    let out = submitted_descr(&prep, "");
+    let intro = descr_section_body(out, "【简介】", &rules.descr_order).unwrap();
+    let info_body = descr_section_body(out, "【info】", &rules.descr_order).unwrap();
+    assert_eq!(intro, "真正的简介正文。");
+    assert!(info_body.contains("H.264 1920x1080"), "{out}");
+    assert!(!intro.contains("H.264 1920x1080"), "{out}");
+}
+
+#[test]
 fn descr_order_keeps_compliant_descr_byte_identical() {
     let rules = crate::gates::SiteRules {
         descr_order: panda_descr_order(),
