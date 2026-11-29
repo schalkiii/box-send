@@ -234,6 +234,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/swap-descr-images.py`：按出现顺序把简介里的图片链接 1:1 换成新直链；BBCode 与 HTML 都支持，张数对不上直接报错不写文件。
 - `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明，先拿 `bsend-state.lock`、再备份和写回，避免和回访/发种并发覆盖。
 - `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿 `bsend-state.lock`，改完自动备份并复核。
+- `scripts/coverage_lock.py`：上面两个改格子脚本共用的跨进程锁，锁文件和 bsend/GUI 同名同目录；行为测试在 `scripts/tests/test_coverage_lock.py`，跑 `python -m unittest discover -s scripts/tests -p "test_*.py" -v`。
 - `healthcheck.ps1`：看运行健不健康。
 
 ### 5.4 修复回放（2026-11-26 起）
