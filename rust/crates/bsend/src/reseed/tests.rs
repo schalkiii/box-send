@@ -3521,6 +3521,22 @@ fn descr_plain_text_finds_labels_wrapped_in_html() {
 }
 
 #[test]
+fn strip_html_tags_keeps_block_tag_line_breaks() {
+    let html = "<p>第一段<br>第二段</p><div>第三段</div><span>同一行</span>";
+    assert_eq!(strip_html_tags(html), "\n第一段\n第二段\n\n第三段\n同一行");
+}
+
+#[test]
+fn descr_plain_text_keeps_multiline_html_intro() {
+    let descr = concat!(
+        "<p>【info】</p><p>H.264 1920x1080</p>",
+        "<p>【简介】</p><p>第一段<br>第二段</p>"
+    );
+    let plain = descr_plain_text(descr, &panda_descr_order());
+    assert_eq!(plain, "第一段\n第二段");
+}
+
+#[test]
 fn descr_order_partial_source_sections_do_not_duplicate_info() {
     let rules = crate::gates::SiteRules {
         descr_order: panda_descr_order(),
