@@ -230,8 +230,10 @@ fn mark_cell(
     let Some(cell) = entry.coverage.get_mut(site) else {
         return false;
     };
+    let now = now_unix();
     cell.status = status;
-    cell.at = now_unix();
+    cell.at = now;
+    cell.last_review_check = Some(now);
     cell.note = Some(note.to_string());
     // 新的审核结论落地后，旧的“已改完重交”凭据就作废了。
     if status != CoverageStatus::PendingReview {
@@ -239,6 +241,18 @@ fn mark_cell(
         cell.review_fixed_reason = None;
     }
     // 审核结论变化不改目标种 hash：后面还要靠它在 qB 里找回这条做种副本。
+    true
+}
+
+/// 回访完一条就记下时间；结论没变也要记，`--limit` 才能分批轮转。
+fn touch_review_check(index: &mut ContentIndex, key: &str, site: &str, now: i64) -> bool {
+    let Some(entry) = index.contents.get_mut(key) else {
+        return false;
+    };
+    let Some(cell) = entry.coverage.get_mut(site) else {
+        return false;
+    };
+    cell.last_review_check = Some(now);
     true
 }
 
@@ -317,8 +331,10 @@ fn settle(
     if !dry_run {
         if let Some(entry) = index.contents.get_mut(key) {
             if let Some(cell) = entry.coverage.get_mut(site) {
+                let now = now_unix();
                 cell.status = status;
-                cell.at = now_unix();
+                cell.at = now;
+                cell.last_review_check = Some(now);
                 // 目标种 hash 后面每轮做种核验都要用，不能因为结论变成“已转种”就丢掉。
                 cell.verify_hash = Some(hash.clone());
                 cell.note = Some(format!(
@@ -345,7 +361,7 @@ pub fn recheck_reviews(
 
     // 选条目：已记审核结论的都看；all_posted 再带上正常做种/已转种的已发布条目。
     // 没有详情页链接的没法回访，跳过。
-    let mut items: Vec<(String, String, String, CoverageStatus)> = Vec::new();
+    let mut items: Vec<(String, String, String, CoverageStatus, Option<i64>, i64)> = Vec::new();
     for (key, entry) in &index.contents {
         for (site, cell) in &entry.coverage {
             let url = cell.url.as_deref().filter(|u| !u.is_empty());
@@ -360,17 +376,32 @@ pub fn recheck_reviews(
                     continue;
                 }
             }
-            items.push((key.clone(), site.clone(), url.to_string(), cell.status));
+            items.push((
+                key.clone(),
+                site.clone(),
+                url.to_string(),
+                cell.status,
+                // 待审/退审/站上已无这类格子优先用审核回访时间；旧记录没有
+                // `last_review_check` 时退回 `last_seed_check`（修复前写的是同一个字段）。
+                cell.last_review_check.or_else(|| {
+                    cell.status
+                        .is_review_related()
+                        .then_some(cell.last_seed_check)
+                        .flatten()
+                }),
+                cell.at,
+            ));
         }
     }
-    // 等审核的排前面：它们审完了才有活干
-    items.sort_by_key(|(key, site, _, status)| {
+    // 最久没回访过的排前面：`--limit` 分批时才能轮到后面的条目，不会每轮都看同一批。
+    // 同一时间下等审核的优先，其余按结论时间和内容键稳定排序。
+    items.sort_by_key(|(key, site, _, status, checked, at)| {
         let rank = match status {
             CoverageStatus::PendingReview => 0,
             s if s.is_review_related() => 1,
             _ => 2,
         };
-        (rank, key.clone(), site.clone())
+        (checked.unwrap_or(0), rank, *at, key.clone(), site.clone())
     });
     if let Some(limit) = opts.limit {
         items.truncate(limit);
@@ -386,7 +417,7 @@ pub fn recheck_reviews(
     let known: HashSet<&str> = cfg.sites.iter().map(|s| s.id.as_str()).collect();
     let mut dirty = false;
 
-    for (key, site, url, current) in items {
+    for (key, site, url, current, _, _) in items {
         let name = index
             .contents
             .get(&key)
@@ -395,6 +426,9 @@ pub fn recheck_reviews(
         if !known.contains(site.as_str()) {
             log(&format!("跳过 {site}：配置里没有这个站点（{name}）"));
             summary.errors += 1;
+            if !opts.dry_run {
+                dirty |= touch_review_check(index, &key, &site, now_unix());
+            }
             continue;
         }
         let tgt = match adapter_for(cfg, &site) {
@@ -402,6 +436,9 @@ pub fn recheck_reviews(
             Err(e) => {
                 log(&format!("跳过 {site}：站点用不了（{e:#}）"));
                 summary.errors += 1;
+                if !opts.dry_run {
+                    dirty |= touch_review_check(index, &key, &site, now_unix());
+                }
                 continue;
             }
         };
@@ -463,6 +500,9 @@ pub fn recheck_reviews(
             Action::Settle => {
                 let Ok((page, _)) = &fetched else {
                     summary.errors += 1;
+                    if !opts.dry_run {
+                        dirty |= touch_review_check(index, &key, &site, now_unix());
+                    }
                     continue;
                 };
                 match settle(
@@ -495,6 +535,9 @@ pub fn recheck_reviews(
                     }
                 }
             }
+        }
+        if !opts.dry_run {
+            dirty |= touch_review_check(index, &key, &site, now_unix());
         }
     }
     if dirty {

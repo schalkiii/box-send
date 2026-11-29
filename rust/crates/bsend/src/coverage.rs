@@ -199,6 +199,7 @@ fn insert_done_cell(
                 // 只要调用方给了就保留；没给（普通扫描结论）就是 None。
                 verify_hash: verify_hash.map(|s| s.to_string()),
                 last_seed_check: None,
+                last_review_check: None,
                 review_fixed_at: None,
                 review_fixed_reason: None,
             },
@@ -302,6 +303,7 @@ pub fn run_round_locked(
                         note: Some("下载器里这条种子挂着该站 tracker".to_string()),
                         verify_hash: None,
                         last_seed_check: None,
+                        last_review_check: None,
                         review_fixed_at: None,
                         review_fixed_reason: None,
                     },
