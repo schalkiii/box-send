@@ -62,6 +62,8 @@ pub(super) fn cmd_round(
     dry_run: bool,
     persist: bool,
 ) -> Result<()> {
+    // 必须先拿锁再读索引：读在锁外、写在锁内会拿旧快照盖掉别的进程刚写下的结论。
+    let _coverage_lock = bsend::lock::coverage_lock(cfg)?;
     let qb = connect_qb(cfg)?;
     // 目标站过滤不能连带过滤源站：qB tracker 指向的源站必须在 adapters 里，
     // 否则 resolver 只能查 --sites 内的一两个源站（wait_source 的根因之一）。
@@ -84,7 +86,15 @@ pub(super) fn cmd_round(
         content_filter: only,
     };
     let write_index = opts.writes_index();
-    let report = run_round(cfg, qb, &adapters, &mut index, print_event, opts)?;
+    let report = bsend::coverage::run_round_locked(
+        cfg,
+        qb,
+        &adapters,
+        &mut index,
+        print_event,
+        opts,
+        &_coverage_lock,
+    )?;
     print_report(&report);
     if write_index {
         println!("索引已更新：{}", cfg.coverage_state_path().display());
@@ -2108,6 +2118,26 @@ mod tests {
         });
         std::fs::write(&path, root.to_string()).unwrap();
         Config::load(&path).unwrap()
+    }
+
+    #[test]
+    fn round_takes_lock_before_reading_or_connecting() {
+        let cfg = cli_test_config("round-lock");
+        let _held = bsend::lock::coverage_lock(&cfg).unwrap();
+        let err = cmd_round(
+            &cfg,
+            Some(0),
+            Some(vec!["nx".to_string()]),
+            None,
+            true,
+            false,
+        )
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("已有长任务在跑"),
+            "应该先撞锁，而不是先连下载器：{msg}"
+        );
     }
 
     #[test]

@@ -33,13 +33,29 @@ pub struct RunLock {
 
 /// 覆盖记录（coverage.json）专用锁：所有会写它的命令共用 `state` 这把锁，
 /// 和自动发种、扫描、回访、补挂互斥，避免后结束的进程用启动时快照覆盖先写结论。
-pub fn coverage_lock(cfg: &Config) -> Result<RunLock> {
+///
+/// 这是一个独立的凭据类型：必须先拿它，再读 `coverage.json`，再交给
+/// `coverage::run_round_locked`。这样“读文件”和“写文件”都在锁内。
+#[derive(Debug)]
+pub struct CoverageLock {
+    inner: RunLock,
+}
+
+impl CoverageLock {
+    pub fn path(&self) -> &Path {
+        self.inner.path()
+    }
+}
+
+pub fn coverage_lock(cfg: &Config) -> Result<CoverageLock> {
     let path = cfg.coverage_state_path();
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    RunLock::acquire(dir, "state")
+    Ok(CoverageLock {
+        inner: RunLock::acquire(dir, "state")?,
+    })
 }
 
 impl RunLock {

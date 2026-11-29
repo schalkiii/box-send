@@ -20,7 +20,7 @@ use clap::Parser;
 
 use bsend::config::Config;
 use bsend::cookiecloud::CookieCloud;
-use bsend::coverage::{prefetch_files, run_round, Event, RoundOptions, RoundReport};
+use bsend::coverage::{prefetch_files, Event, RoundOptions, RoundReport};
 use bsend::index::{ContentIndex, CoverageStatus};
 use bsend::qbittorrent::QBittorrent;
 use bsend::report::{
