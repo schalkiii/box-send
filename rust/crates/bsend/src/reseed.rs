@@ -3757,6 +3757,7 @@ pub(crate) fn write_cell(
                 note: Some(note.to_string()),
                 verify_hash: None,
                 last_seed_check: None,
+                last_review_check: None,
                 review_fixed_at: None,
                 review_fixed_reason: None,
             },

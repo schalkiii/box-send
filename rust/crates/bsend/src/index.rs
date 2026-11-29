@@ -158,9 +158,13 @@ pub struct SiteCoverage {
     #[serde(default)]
     pub verify_hash: Option<String>,
     /// 上一次做种核验的时间（unix 秒）；没有这个字段的旧记录按 0 排，
-    /// 让持续核验按最久没看过的顺序轮转，不会老是只查最新几条。
+    /// 让持续核验按最久没看过的顺序轮转，不会老是只查同一批。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seed_check: Option<i64>,
+    /// 上一次审核回访的时间（unix 秒）。和做种核验分开记：`followup --all`
+    /// 会同时看已发布和待审格子，共用一个时间会让做种核验误以为刚查过。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_review_check: Option<i64>,
     /// 退审后人工改种子并重交的时间（unix 秒）。
     /// 青蛙这类站会把历史退审横幅一直留在详情页，重交后不会立刻换成“待审”；
     /// 回访看到同一段旧文案时，不把 `pending_review` 打回 `review_rejected`。
@@ -728,6 +732,7 @@ mod tests {
                     note: Some("info hash 一致".to_string()),
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },

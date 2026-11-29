@@ -935,6 +935,7 @@ fn e2e_verifying_collect_reseeded_for_new_post() {
                     note: Some("本站新发种校验到 100%，但 tracker 还没回包；下一轮复核".into()),
                     verify_hash: Some(hash.clone()),
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -1950,6 +1951,7 @@ fn e2e_duplicate_hit_pushes_target_torrent_to_downloader() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -2077,6 +2079,7 @@ fn e2e_same_hash_skips_without_touching_existing_torrent() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -2264,6 +2267,7 @@ fn e2e_posted_root_rename_is_mounted() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -2376,6 +2380,7 @@ fn e2e_review_rejected_keeps_mounted_and_records_review() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -2511,6 +2516,7 @@ fn e2e_unfinished_verification_is_posted_verifying() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -2639,6 +2645,7 @@ fn e2e_full_progress_without_tracker_keeps_verify_hash() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -2836,6 +2843,14 @@ fn review_followup_server() -> MockServer {
             );
             return (200, "text/html", html.into_bytes());
         }
+        if path.starts_with("/details.php?id=1004") {
+            let html = format!(
+                r#"<html><body><h1 id="top">{NAME}</h1>
+<span title="未审">未审</span>
+<a href="download.php?id=1004">下载种子</a></body></html>"#
+            );
+            return (200, "text/html", html.into_bytes());
+        }
         if path.starts_with("/details.php?id=1002") {
             let html = format!(
                 r#"<html><body><h1 id="top">{NAME}</h1>
@@ -2946,6 +2961,7 @@ fn insert_review_cell(index: &mut ContentIndex, key: &str, url: String, status: 
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -3048,6 +3064,58 @@ fn e2e_review_followup_marks_pending_rejected_and_gone() {
         logs.iter()
             .any(|line| line.contains("等站点审核") || line.contains("未审")),
         "{logs:?}"
+    );
+}
+
+#[test]
+fn e2e_review_followup_limit_rotates_pending_cells() {
+    let dir = temp_dir("review-rotate");
+    let site = review_followup_server();
+    let qb = qb_server("review-rotate".into(), Vec::new());
+    let mut cfg = test_config(qb.port, site.port, site.port, &dir);
+    cfg.coverage.per_site_interval_sec = 0.0;
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+
+    let base = format!("http://localhost:{}/details.php?id=", site.port);
+    insert_review_cell(
+        &mut index,
+        "m:reviewrotate0000a",
+        format!("{base}1001"),
+        CoverageStatus::Reseeded,
+    );
+    insert_review_cell(
+        &mut index,
+        "m:reviewrotate0000b",
+        format!("{base}1004"),
+        CoverageStatus::Reseeded,
+    );
+    index.save().unwrap();
+
+    let opts = ReviewCheckOptions {
+        all_posted: true,
+        limit: Some(1),
+        ..Default::default()
+    };
+    let first = recheck_reviews(&cfg, &qb_client, &mut index, &opts, &mut |_| {}).unwrap();
+    assert_eq!(first.selected, 1);
+    assert_eq!(first.marked_pending, 1);
+    let a = &index.contents["m:reviewrotate0000a"].coverage["hdsky"];
+    let b = &index.contents["m:reviewrotate0000b"].coverage["hdsky"];
+    assert!(a.last_review_check.is_some(), "第一条回访后要记时间");
+    assert!(
+        a.last_seed_check.is_none(),
+        "审核回访不能冒充做种核验，两个时间要分开记"
+    );
+    assert!(b.last_review_check.is_none(), "第二条这一轮不该被选中");
+
+    let second = recheck_reviews(&cfg, &qb_client, &mut index, &opts, &mut |_| {}).unwrap();
+    assert_eq!(second.selected, 1);
+    assert_eq!(second.marked_pending, 1);
+    let b = &index.contents["m:reviewrotate0000b"].coverage["hdsky"];
+    assert!(
+        b.last_review_check.is_some(),
+        "下一轮 --limit 1 要轮到第二条，不能反复看同一条"
     );
 }
 
@@ -3368,6 +3436,7 @@ fn e2e_upload_pending_review_holds_without_mounting() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -3511,6 +3580,7 @@ fn e2e_torrent_too_large_stays_pending_offers_without_retry() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -3637,6 +3707,7 @@ fn e2e_posted_inner_file_mismatch_marks_unresolved_not_failed() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -3741,6 +3812,7 @@ fn e2e_reviewed_release_reuses_fields_without_refetching() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -3886,6 +3958,7 @@ fn e2e_site_rejected_upload_marks_failed_and_skips_downloader() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
@@ -3990,6 +4063,7 @@ fn e2e_upload_existed_pushes_target_torrent_to_downloader() {
                     note: None,
                     verify_hash: None,
                     last_seed_check: None,
+                    last_review_check: None,
                     review_fixed_at: None,
                     review_fixed_reason: None,
                 },
