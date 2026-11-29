@@ -932,7 +932,7 @@ fn e2e_verifying_collect_reseeded_for_new_post() {
                     at: 0,
                     url: None,
                     note: Some("本站新发种校验到 100%，但 tracker 还没回包；下一轮复核".into()),
-                    verify_hash: Some(hash),
+                    verify_hash: Some(hash.clone()),
                     last_seed_check: None,
                 },
             )]),
@@ -959,7 +959,11 @@ fn e2e_verifying_collect_reseeded_for_new_post() {
     assert_eq!(report.by_status[&CoverageStatus::Reseeded], 1);
     let cell = &index.contents[key].coverage["hdsky"];
     assert_eq!(cell.status, CoverageStatus::Reseeded, "{cell:?}");
-    assert_eq!(cell.verify_hash, None, "收尾后清掉凭据");
+    assert_eq!(
+        cell.verify_hash.as_deref(),
+        Some(hash.as_str()),
+        "收尾后保留目标种 hash，下一轮做种核验还能凭它找到 qB 种子"
+    );
 }
 
 /// 场景六：校验迟迟不结束 → 落「校验中」+ verify_hash 持久化；
@@ -1046,7 +1050,13 @@ fn e2e_verifying_collect_assisted() {
         "note = {:?}",
         e3.coverage["pter"].note
     );
-    assert!(e3.coverage["pter"].verify_hash.is_none(), "凭据用掉即清");
+    assert!(
+        e3.coverage["pter"]
+            .verify_hash
+            .as_deref()
+            .is_some_and(|h| !h.is_empty()),
+        "收尾后保留目标种 hash，下一轮做种核验还能凭它找到 qB 种子"
+    );
 }
 
 /// 场景六 b：收尾时校验只跑到一半（文件对不上）→ 按设置删掉刚加的种子（保留文件）→ 失败。
@@ -2901,6 +2911,15 @@ fn e2e_review_followup_marks_pending_rejected_and_gone() {
         );
     }
     index.save().unwrap();
+    // 审核退回不能把已挂回的目标种 hash 抹掉，否则下一轮做种核验找不到 qB 里那条。
+    index
+        .contents
+        .get_mut("m:reviewrejected0000")
+        .unwrap()
+        .coverage
+        .get_mut("hdsky")
+        .unwrap()
+        .verify_hash = Some("0123456789abcdef0123456789abcdef01234567".into());
 
     let opts = ReviewCheckOptions {
         all_posted: true,
@@ -2932,6 +2951,10 @@ fn e2e_review_followup_marks_pending_rejected_and_gone() {
             .is_some_and(|n| n.contains("缺少海报")),
         "{:?}",
         rejected.note
+    );
+    assert_eq!(
+        rejected.verify_hash.as_deref(),
+        Some("0123456789abcdef0123456789abcdef01234567")
     );
 
     let gone = &index.contents["m:reviewgone00000000"].coverage["hdsky"];
@@ -3045,6 +3068,120 @@ fn e2e_review_approved_pulls_target_torrent_into_qb() {
     assert!(
         logs.iter().any(|line| line.contains("审核结束")),
         "{logs:?}"
+    );
+}
+
+#[test]
+fn e2e_review_settle_already_seeded_keeps_verify_hash() {
+    let dir = temp_dir("review-settle-keep-hash");
+    let t_src = Arc::new(torrent_bytes("Pack", FILES));
+    let t_tgt = Arc::new(torrent_bytes("Pack2", FILES));
+    let local_hash = bencode::info_hash_v1(&t_src).unwrap();
+    let target_hash = bencode::info_hash_v1(&t_tgt).unwrap();
+    let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
+    let qb = qb_server_for_reseed(
+        local_hash,
+        t_src.as_ref().clone(),
+        target_hash.clone(),
+        true,
+        captured,
+    );
+    let site = review_settle_server(t_tgt);
+    let mut cfg = test_config(qb.port, site.port, site.port, &dir);
+    cfg.coverage.per_site_interval_sec = 0.0;
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+
+    let key = "m:reviewsettlekeep00";
+    let detail_url = format!("http://localhost:{}/details.php?id=2001", site.port);
+    insert_review_cell(
+        &mut index,
+        key,
+        detail_url.clone(),
+        CoverageStatus::PendingReview,
+    );
+
+    let mut logs = Vec::new();
+    let summary = recheck_reviews(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &ReviewCheckOptions::default(),
+        &mut |line| logs.push(line.to_string()),
+    )
+    .unwrap();
+
+    assert_eq!(summary.settled, 1, "日志：{logs:?}");
+    let cell = &index.contents[key].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Reseeded);
+    assert_eq!(
+        cell.verify_hash.as_deref(),
+        Some(target_hash.as_str()),
+        "审核结束时 qB 里已有目标种，也要保留 hash 供后面做种核验"
+    );
+}
+
+#[test]
+fn e2e_review_settle_unconfirmed_tracker_stays_verifying() {
+    let dir = temp_dir("review-settle-unconfirmed");
+    let t_src = Arc::new(torrent_bytes("Pack", FILES));
+    let t_tgt = Arc::new(torrent_bytes("Pack2", FILES));
+    let local_hash = bencode::info_hash_v1(&t_src).unwrap();
+    let target_hash = bencode::info_hash_v1(&t_tgt).unwrap();
+    let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
+    let qb = qb_server_for_reseed_with_progress(
+        local_hash,
+        t_src.as_ref().clone(),
+        target_hash.clone(),
+        true,
+        1.0,
+        "stalledUP",
+        1,
+        captured,
+    );
+    let site = review_settle_server(t_tgt);
+    let mut cfg = test_config(qb.port, site.port, site.port, &dir);
+    cfg.coverage.per_site_interval_sec = 0.0;
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+
+    let key = "m:reviewsettleunconf0";
+    let detail_url = format!("http://localhost:{}/details.php?id=2001", site.port);
+    insert_review_cell(
+        &mut index,
+        key,
+        detail_url.clone(),
+        CoverageStatus::PendingReview,
+    );
+
+    let mut logs = Vec::new();
+    let summary = recheck_reviews(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &ReviewCheckOptions::default(),
+        &mut |line| logs.push(line.to_string()),
+    )
+    .unwrap();
+
+    assert_eq!(summary.settled, 1, "日志：{logs:?}");
+    let cell = &index.contents[key].coverage["hdsky"];
+    assert_eq!(
+        cell.status,
+        CoverageStatus::Verifying,
+        "tracker 没回包时不能把 100% 校验写成已做种；日志：{logs:?}"
+    );
+    assert_eq!(
+        cell.verify_hash.as_deref(),
+        Some(target_hash.as_str()),
+        "没确认做种时更要保留 hash 等下一轮"
+    );
+    assert!(
+        cell.note
+            .as_deref()
+            .is_some_and(|note| note.contains("tracker 还没回包")),
+        "{:?}",
+        cell.note
     );
 }
 

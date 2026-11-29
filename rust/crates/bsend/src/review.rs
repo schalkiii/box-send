@@ -202,7 +202,7 @@ fn mark_cell(
     cell.status = status;
     cell.at = now_unix();
     cell.note = Some(note.to_string());
-    cell.verify_hash = None;
+    // 审核结论变化不改目标种 hash：后面还要靠它在 qB 里找回这条做种副本。
     true
 }
 
@@ -257,7 +257,21 @@ fn settle(
         return Ok(SettleKind::Pulled(status));
     };
     let (status, what) = if progress >= 0.999 {
-        (CoverageStatus::Reseeded, "已在做种")
+        // 本地校验 100% 只说明文件齐了；站点 tracker 回包才算站点看见做种。
+        // 审核结束时 qB 里本来就有这条种子，也要按同一口径判，不能直接写“已在做种”。
+        let tracker_confirmed = qb.tracker_info(&hash).ok().is_some_and(|infos| {
+            target_tracker_infos(&infos, tgt)
+                .iter()
+                .any(|t| t.status == 2)
+        });
+        if tracker_confirmed {
+            (CoverageStatus::Reseeded, "已在做种")
+        } else {
+            (
+                CoverageStatus::Verifying,
+                "下载器里已校验 100%，tracker 还没回包",
+            )
+        }
     } else {
         (CoverageStatus::Verifying, "下载器里正在校验")
     };
@@ -269,7 +283,8 @@ fn settle(
             if let Some(cell) = entry.coverage.get_mut(site) {
                 cell.status = status;
                 cell.at = now_unix();
-                cell.verify_hash = (status == CoverageStatus::Verifying).then(|| hash.clone());
+                // 目标种 hash 后面每轮做种核验都要用，不能因为结论变成“已转种”就丢掉。
+                cell.verify_hash = Some(hash.clone());
                 cell.note = Some(format!(
                     "站点审核已结束（页面不再有审核标记）；这条站点种子下载器里本来就有，{what}"
                 ));
@@ -669,6 +684,15 @@ pub fn check_seeding(
                 continue;
             }
         };
+        // 审核标记变化时也要把目标种 hash 带上；否则下一轮做种核验会在下载器里找不到这条种子。
+        let known_hash = index.contents.get(&key).and_then(|entry| {
+            entry
+                .coverage
+                .get(&site)
+                .and_then(|c| c.verify_hash.clone())
+                .filter(|h| !h.is_empty())
+                .or_else(|| verify_hash_from_entry(entry, &tgt))
+        });
         if let Some((mark, why)) = review {
             let (status, note) = match mark {
                 ReviewMark::Pending => (
@@ -689,7 +713,15 @@ pub fn check_seeding(
             if status != current {
                 log(&format!("{}（{name} → {site}）：{note}", status.label()));
                 if !opts.dry_run {
-                    dirty |= write_seed_cell(index, &key, &site, status, &note, None, now_unix());
+                    dirty |= write_seed_cell(
+                        index,
+                        &key,
+                        &site,
+                        status,
+                        &note,
+                        known_hash.as_deref(),
+                        now_unix(),
+                    );
                 }
                 summary.pending += 1;
                 continue;
@@ -890,7 +922,8 @@ pub fn check_seeding(
             );
             log(&format!("{}（{name} → {site}）：{note}", status.label()));
             if !opts.dry_run {
-                dirty |= write_seed_cell(index, &key, &site, status, &note, None, now_unix());
+                dirty |=
+                    write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
             }
             summary.confirmed += 1;
         } else {

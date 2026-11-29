@@ -1673,6 +1673,42 @@ Format : AVC"
 }
 
 #[test]
+fn mediainfo_completeness_ignores_menu_id_inside_video() {
+    // m2ts 的 MediaInfo 紧凑报告会在 Video 段里带一行 `Menu ID : ...`；
+    // 这行不是新的 Menu 段，不能让后面的 Width/Height 被漏读。
+    assert!(mediainfo_is_complete(
+        "General
+Duration : 2 h 30 min
+Video
+ID : 4113
+Menu ID : 1 (0x1)
+Format : AVC
+Width : 1920 pixels
+Height : 1080 pixels"
+    ));
+}
+
+#[test]
+fn mediainfo_menu_id_does_not_hide_chinese_tracks() {
+    let info = ReleaseInfo {
+        mediainfo: "Audio #1
+Menu ID : 1 (0x1)
+Language : English
+Audio #2
+Menu ID : 1 (0x1)
+Language : Chinese
+Text #1
+Menu ID : 1 (0x1)
+Language : Chinese"
+            .into(),
+        ..Default::default()
+    };
+    assert!(info.has_chinese_audio());
+    assert!(info.has_english_audio());
+    assert!(info.has_chinese_subs());
+}
+
+#[test]
 fn chinese_text_track_counts_as_subs() {
     let info = ReleaseInfo {
         mediainfo: "Text #1
@@ -1904,6 +1940,55 @@ fn longpt_high_douban_score_adds_high_score_tag() {
     };
     assert!(!wanted_tags_for_site("longpt", &low).contains(&"高分"));
     assert_eq!(longpt_douban_score("没有评分"), None);
+}
+
+#[test]
+fn longpt_auto_audit_tags_english_subs_effect_and_high_bitrate() {
+    // LongPT 51424 的真实退审：英字、特效、高码三项未勾。
+    let info = ReleaseInfo {
+        name: "Armageddon 1998 1080p BluRay AVC DTS-HD MA 5.1-CMCT".into(),
+        subtitle: "绝世天劫 [原盘DIY] [全码DTS国语] [6条特效字幕/简/繁/双语/纯特效]".into(),
+        mediainfo: "General\nOverall bit rate : 36.0 Mb/s\n\nVideo\nWidth : 1920 pixels\nHeight : 1080 pixels\n\nText #1\nFormat : PGS\nLanguage : English\n\nText #2\nFormat : PGS\nLanguage : Chinese".into(),
+        ..Default::default()
+    };
+    let tags = wanted_tags_for_site("longpt", &info);
+    assert!(tags.contains(&"英字"), "{tags:?}");
+    assert!(tags.contains(&"特效"), "{tags:?}");
+    assert!(tags.contains(&"高码"), "{tags:?}");
+    assert!(!wanted_tags_for_site("other", &info).contains(&"英字"));
+}
+
+#[test]
+fn longpt_low_bitrate_1080p_does_not_get_high_bitrate() {
+    let info = ReleaseInfo {
+        name: "Movie.2020.1080p.WEB-DL.H264-GRP".into(),
+        mediainfo: "General\nOverall bit rate : 8.0 Mb/s\n\nVideo\nWidth : 1920 pixels\nHeight : 1080 pixels".into(),
+        ..Default::default()
+    };
+    let tags = wanted_tags_for_site("longpt", &info);
+    assert!(!tags.contains(&"高码"), "{tags:?}");
+    assert!(!tags.contains(&"英字"), "{tags:?}");
+    assert!(!tags.contains(&"特效"), "{tags:?}");
+    assert_eq!(parse_bitrate_mbps("9000 kb/s"), Some(9.0));
+    assert_eq!(parse_bitrate_mbps("15.0 Mb/s"), Some(15.0));
+    assert_eq!(parse_bitrate_mbps("没有数字"), None);
+}
+
+#[test]
+fn longpt_high_bitrate_thresholds_follow_resolution() {
+    let uhd = ReleaseInfo {
+        name: "Movie.2024.2160p.WEB-DL.H265-GRP".into(),
+        mediainfo: "General\nOverall bit rate : 15.5 Mb/s".into(),
+        ..Default::default()
+    };
+    assert!(wanted_tags_for_site("longpt", &uhd).contains(&"高码"));
+
+    let hd = ReleaseInfo {
+        name: "Movie.2024.1080p.WEB-DL.H264-GRP".into(),
+        mediainfo: "General\nOverall bit rate : 8.9 Mb/s".into(),
+        ..Default::default()
+    };
+    assert!(!wanted_tags_for_site("longpt", &hd).contains(&"高码"));
 }
 
 #[test]

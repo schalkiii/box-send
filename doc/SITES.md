@@ -416,7 +416,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | 收敛层 | 站点/规则 | 现状 | 下一步 |
 |---|---|---|---|
 | 已收敛，代码会拦 | 全站单 tracker、上传后立即挂回、pieces/文件清单核对、剪死图、图片底线、标题技术参数顺序、完结去 `Complete`、青蛙 `Blu-ray`→`BluRay`、青蛙蓝光/原盘要 BDInfo、熊猫六段简介、hdvideo 地区/剧情必填 | 已在 `gates.rs`、`reseed/`、配置里执行；发布前会阻断或自动修正 | 保持，不为个别站关掉硬规则 |
-| 半收敛，已补自动化 | 青蛙/AGSVPT 海报必须在简介文字之前；LongPT 60fps→「高帧」、HDR→「HDR」、豆瓣 8 分以上→「高分」、地区放在片源前；跨站整体复制简介要删掉源站免责声明/保种提示 | 2026-11-28 已加 `posterFirst`、`strip_cross_site_boilerplate`（`gates.rs`/`config.rs`/`form.rs`）和 `wanted_tags_for_site`（`reseed.rs`）；2026-11-29 又把 CarPT 这类不带括号的“本站所有资源均为网友上传”“您的保种是PT站”纳入清洗，LongPT 标题加 `longpt_region_before_source`，豆瓣 8 分以上自动补「高分」；当前全量 583 条测试、fmt/clippy 绿；凤凰 39168 和 LongPT 51416 已用真实种子回放 | 真站回放确认字段落点；51416 补高分后已自动重审通过并确认做种；AGSVPT 复审结果已收口 |
+| 半收敛，已补自动化 | 青蛙/AGSVPT 海报必须在简介文字之前；LongPT 60fps→「高帧」、HDR→「HDR」、豆瓣 8 分以上→「高分」、地区放在片源前、英文字幕→「英字」、特效字幕→「特效」、按分辨率码率阈值→「高码」；跨站整体复制简介要删掉源站免责声明/保种提示 | 2026-11-28 已加 `posterFirst`、`strip_cross_site_boilerplate`（`gates.rs`/`config.rs`/`form.rs`）和 `wanted_tags_for_site`（`reseed.rs`）；2026-11-29 又把 CarPT 这类不带括号的“本站所有资源均为网友上传”“您的保种是PT站”纳入清洗，LongPT 标题加 `longpt_region_before_source`，豆瓣 8 分以上自动补「高分」，并按 MediaInfo/副标题/分辨率码率补「英字」「特效」「高码」；当前全量 591 条测试、fmt/clippy 绿；凤凰 39168、LongPT 51416、51424、51425 已用真实种子回放 | 真站回放确认字段落点；51416 补高分后已自动重审通过并确认做种；51424 补三标签后仍未自动重审；51425 等站点审核 |
 | 未收敛，仍需人工或补代码 | AGSVPT「方舟计划」入选条件、LongPT `User` 等级发布时段、杏坛书籍专业分类/ISBN、haoxue 单页应用、audiences 的 Turnstile 判重、站点临时改规则和人工主观审核 | 这些不是“配置漏填”，是站点侧条件或外部链路；LongPT 真实上传入口 2026-11-29 已确认并真发 51416，不再算入口缺口；51416 已补「高分」、站点自动重审通过、同伴表确认做种，覆盖 `reseeded`；杏坛、haoxue 已明确移出自动名单；杏坛封面转官方图床已改成程序自动（2026-11-28）；AGSVPT 546963 修海报顺序后，2026-11-29 页面已无禁止/审核标记、`followup --all` 确认做种，旧的“有标签≠会通过”现场已收口；方舟入选条件仍没摸清 | 规则表继续逐站记；只有能确定性判定的才进门禁，主观条件不硬编码成“所有种子” |
 | 外部依赖 | 图床/WAF/TLS/Cloudflare、站点详情页超时、收件箱 `messages.php` 连接重置 | 只能用真实浏览器或重试兜底；`hdbao` 本轮仍 `ERR_CONNECTION_TIMED_OUT` | 收件箱巡检继续保留“打不开”的证据，不把失败写成干净 |
 
@@ -496,6 +496,14 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 **表单标签**：LongPT 实际只有禁转、首发、DIY、国语、中字、HDR、去广告纯享版、高帧、高码、臻彩MAX、高分、分集、特效、杜比、完结、英字；没有「原生原盘」。审阅仍打印“表单里没找到「原生原盘」类标签复选框，请发布后手动补”，但页面没有这个标签，当前没有可执行动作。2026-11-29 08:15 页面已无“未审/审核不通过/禁止”任何审核字样，显示 `1 个做种者 | 2 个下载者`。
 
 **站侧阻塞**：cspt `gatecheck --sites cspt` 仍 `[no_permission]`；hdbao 首页和 `messages.php` 都还是 HTTP 500（整站打不开，不是单页问题）；AGSVPT [546963](https://www.agsvpt.com/details.php?id=546963) 2026-11-29 已无 `(禁止)`/审核横幅、确认 2 个做种者，旧的“等复审”已收口。**LongPT [51416](https://longpt.org/details.php?id=51416) 2026-11-29 08:15 也已收口：页面无审核标记、同伴表看到 `Schalkiii` 做种、覆盖 `reseeded`，不再等重审。**
+
+### 2.16 2026-11-29 上午 LongPT 51424 补标签、51425 新发
+
+**51424《Armageddon》退审与补标签**：站点自动审核原文是“标签错误：【英字】未选择！标签错误：【特效】未选择！标签错误：4K码率≥15Mb/s、1080p码率≥9Mb/s、720p码率≥4Mb/s时。【高码】未选择！”。源 MediaInfo 为 Overall 36.0 Mb/s、1920×1080，`Text #1 Language : English`，副标题带“6条特效字幕”，三条都该勾。已用 `scripts/edit-seed.py --site longpt --id 51424 --add-tag 9 --add-tag 11 --add-tag 15 --apply` 补齐，详情页标签变为「英字 国语 中字 高码 特效」。补标签后第一次查 `approval_status=2` 仍有 51424、`approval_status=0` 没有它；稍后再次复核，[51424](https://longpt.org/details.php?id=51424) 详情页已无“审核不通过 / 未审 / 待审 / 禁止”任何标记，说明自动重审最终通过。qB 目标种 `b01524732ca0e62928fc63c7ff75c74992f67ffd` 已挂回、只挂 LongPT tracker、progress=1，tracker `status=1`，覆盖记 `verifying`。没有给站点管理发站内信/申请复审。
+
+**51425《Liar Game》已新发**：详情页 [https://longpt.org/details.php?id=51425](https://longpt.org/details.php?id=51425)，标题 `Liar Game S01 2007 2160p WEB-DL H.264 AAC-ADWeb`，副标题 `诈欺游戏 ライアーゲーム2 第一季 全13集 | 类型: 悬疑 / 犯罪 *内嵌简体字幕*`，37.31 GB，7 张图（pixhost 海报 1 + 源站截图 3 + 本机抽帧 3），标签「中字 高分 完结」。上传构造 hash `80b45d33156d45782468e9356bafc695504436d5`，站点改写 `info.source`/标题后的目标 hash `28ca9d4890e50fdab8d3b22cfa94cdb8471ca00e`；pieces 和文件清单一致，已从站点下载种子挂回 qB，只挂 LongPT tracker，progress=1，state=`stalledUP`，tracker `status=1`，覆盖记 `verifying`。复核详情页已无审核标记。简介开头有一个来自源 HTML 的多余 `[/quote]`，页面会显示成一行字，尚未修改。
+
+**同批复查**：AGSVPT [546963](https://www.agsvpt.com/details.php?id=546963) 仍 `reseeded`；cspt `gatecheck --sites cspt` 仍 error 1、阻断 0（无发布权限），旧种 [259870](https://cspt.top/details.php?id=259870) 仍 `(禁止)`；hdbao 首页、`messages.php`、`torrents.php` 直连和 7890 代理都 HTTP 500、0 字节。LongPT 收件箱只读巡检 7 条未读、0 条审核不通过、1 条 2026-11-24 断种提醒（消息 id 78660），没有给站点管理发 PM。
 
 ## 3. 全部站点（147 个）
 

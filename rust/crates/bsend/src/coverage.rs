@@ -79,7 +79,7 @@ pub enum Event {
         source: Option<SourceRecord>,
         /// 转种草稿
         draft: Option<DraftItem>,
-        /// 上轮推送暂停在下载器里那条种子的 hash（仅 Verifying 结论携带，收尾凭据）
+        /// 目标站那条种子的 hash；用于在下载器里定位已挂回的副本，跨结论保留
         verify_hash: Option<String>,
     },
 }
@@ -187,11 +187,9 @@ fn insert_done_cell(
                 } else {
                     Some(note.to_string())
                 },
-                verify_hash: if status == CoverageStatus::Verifying {
-                    verify_hash.map(|s| s.to_string())
-                } else {
-                    None
-                },
+                // 目标种 hash 不是一次性凭据：后面每轮做种核验都要靠它在下载器里找回那条种子。
+                // 只要调用方给了就保留；没给（普通扫描结论）就是 None。
+                verify_hash: verify_hash.map(|s| s.to_string()),
                 last_seed_check: None,
             },
         );
@@ -335,7 +333,11 @@ pub fn run_round(
                     cell.status = status;
                     cell.at = t0;
                     cell.note = Some(note.clone());
-                    cell.verify_hash = None;
+                    cell.verify_hash = if status == CoverageStatus::Failed {
+                        None
+                    } else {
+                        Some(vh.clone())
+                    };
                     cell.last_seed_check = (status != CoverageStatus::Verifying).then_some(t0);
                     *report.by_status.entry(status).or_insert(0) += 1;
                     emit(Event::Log(format!(
@@ -2293,5 +2295,49 @@ mod tests {
             0,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn done_cell_keeps_verify_hash_across_reseeded_status() {
+        let cfg = test_cfg();
+        let mut index = ContentIndex::in_memory();
+        index.contents.insert(
+            "m:5826983b00126e58".into(),
+            ContentEntry {
+                name: "Some Show".into(),
+                total_size: 1,
+                file_count: 1,
+                manifest_digest: "0".repeat(16),
+                torrents: Default::default(),
+                tracker_hosts: vec![],
+                first_seen: 0,
+                gone_since: None,
+                coverage: Default::default(),
+                source: None,
+                forbid_reseed: false,
+            },
+        );
+        // 确认做种后仍要留着目标种 hash：下一轮做种核验靠它在下载器里找回这条种子。
+        insert_done_cell(
+            &mut index,
+            &cfg,
+            "agsvpt",
+            "m:5826983b00126e58",
+            CoverageStatus::Reseeded,
+            Some("https://www.agsvpt.com/details.php?id=5586"),
+            "已确认做种",
+            None,
+            Some("c70ce0e00c0b97102381ab3ce014d4269489543f"),
+            0,
+        )
+        .unwrap();
+        let cell = index.contents["m:5826983b00126e58"]
+            .coverage
+            .get("agsvpt")
+            .unwrap();
+        assert_eq!(
+            cell.verify_hash.as_deref(),
+            Some("c70ce0e00c0b97102381ab3ce014d4269489543f")
+        );
     }
 }

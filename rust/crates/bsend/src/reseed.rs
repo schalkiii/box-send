@@ -87,6 +87,17 @@ pub struct ReleaseInfo {
     pub completed_hint: bool,
 }
 
+/// MediaInfo 的段标题只认 `General` / `Video #1` 这种整行标题；
+/// `Menu ID : ...` 是段内字段，不能把当前段切成 Menu。
+fn mediainfo_section_header(line: &str) -> Option<&'static str> {
+    let low = line.trim().to_ascii_lowercase();
+    let header = low.split('#').next().unwrap_or("").trim();
+    ["general", "video", "audio", "text", "menu", "chapters"]
+        .iter()
+        .copied()
+        .find(|s| *s == header)
+}
+
 impl ReleaseInfo {
     /// 中文字幕/中字特征（发布名、副标题、简介任一处命中即可）
     pub fn has_chinese_subs(&self) -> bool {
@@ -127,13 +138,10 @@ impl ReleaseInfo {
         for line in self.mediainfo.lines() {
             let l = line.trim();
             let low = l.to_ascii_lowercase();
-            if ["text", "audio", "video", "general", "menu", "chapters"]
-                .iter()
-                .any(|p| low.starts_with(p))
-            {
-                section = low.split('#').next().unwrap_or("").to_string();
+            if let Some(header) = mediainfo_section_header(l) {
+                section = header.to_string();
             }
-            if section.starts_with("text")
+            if section == "text"
                 && ((low.starts_with("language")
                     && (low.contains("chinese")
                         || low.contains("zh")
@@ -142,6 +150,32 @@ impl ReleaseInfo {
                     || l.contains("简体")
                     || l.contains("繁体")
                     || l.contains("中字"))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// 英文字幕特征：发布名/副标题明写，或 MediaInfo 的 Text 段 Language=English。
+    pub fn has_english_subs(&self) -> bool {
+        let hay = format!("{} {}", self.name, self.subtitle).to_lowercase();
+        if hay.contains("英字")
+            || hay.contains("英文字幕")
+            || hay.contains("english subtitle")
+            || hay.contains("english subs")
+        {
+            return true;
+        }
+        let mut section = String::new();
+        for line in self.mediainfo.lines() {
+            let l = line.trim();
+            let low = l.to_ascii_lowercase();
+            if let Some(header) = mediainfo_section_header(l) {
+                section = header.to_string();
+            }
+            if section == "text"
+                && (low.contains("english") || l.contains("英字") || l.contains("英文字幕"))
             {
                 return true;
             }
@@ -189,13 +223,10 @@ impl ReleaseInfo {
         for line in self.mediainfo.lines() {
             let l = line.trim();
             let low = l.to_ascii_lowercase();
-            if ["audio", "video", "text", "general", "menu"]
-                .iter()
-                .any(|p| low.starts_with(p))
-            {
-                section = low.split('#').next().unwrap_or("").to_string();
+            if let Some(header) = mediainfo_section_header(l) {
+                section = header.to_string();
             }
-            if section.starts_with("audio")
+            if section == "audio"
                 && (low.contains("english") || l.contains("英语") || l.contains("英語"))
             {
                 return true;
@@ -219,13 +250,10 @@ impl ReleaseInfo {
         for line in self.mediainfo.lines() {
             let l = line.trim();
             let low = l.to_ascii_lowercase();
-            if ["audio", "video", "text", "general", "menu"]
-                .iter()
-                .any(|p| low.starts_with(p))
-            {
-                section = low.split('#').next().unwrap_or("").to_string();
+            if let Some(header) = mediainfo_section_header(l) {
+                section = header.to_string();
             }
-            if section.starts_with("audio")
+            if section == "audio"
                 && (low.contains("cantonese") || l.contains("粤语") || l.contains("粵語"))
             {
                 return true;
@@ -239,13 +267,10 @@ impl ReleaseInfo {
         for line in self.mediainfo.lines() {
             let l = line.trim();
             let low = l.to_ascii_lowercase();
-            if ["audio", "text", "general", "video", "chapters", "menu"]
-                .iter()
-                .any(|p| low.starts_with(p))
-            {
-                section = low.split('#').next().unwrap_or("").to_string();
+            if let Some(header) = mediainfo_section_header(l) {
+                section = header.to_string();
             }
-            if section.starts_with("audio")
+            if section == "audio"
                 && ((low.starts_with("language") && low.contains("chinese"))
                     || low.contains("mandarin")
                     || l.contains("国语")
@@ -396,7 +421,77 @@ fn wanted_tags_for_site(site_id: &str, info: &ReleaseInfo) -> Vec<&'static str> 
     {
         out.push("高分");
     }
+    if info.has_english_subs() && !out.contains(&"英字") {
+        out.push("英字");
+    }
+    let release_hay = format!("{} {}", info.name, info.subtitle);
+    if release_hay.contains("特效") && !out.contains(&"特效") {
+        out.push("特效");
+    }
+    if longpt_high_bitrate(&release_hay, &info.mediainfo) && !out.contains(&"高码") {
+        out.push("高码");
+    }
     out
+}
+
+/// `Overall bit rate : 36.0 Mb/s` → 36.0；兼容 Kb/s、b/s 和带空格的数字。
+fn parse_bitrate_mbps(text: &str) -> Option<f64> {
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let lower = compact.to_ascii_lowercase();
+    let (number, factor) = if let Some(v) = lower.strip_suffix("mb/s") {
+        (v, 1.0)
+    } else if let Some(v) = lower.strip_suffix("mbit/s") {
+        (v, 1.0)
+    } else if let Some(v) = lower.strip_suffix("kbps") {
+        (v, 0.001)
+    } else if let Some(v) = lower.strip_suffix("kb/s") {
+        (v, 0.001)
+    } else if let Some(v) = lower.strip_suffix("bps") {
+        (v, 0.000_001)
+    } else {
+        let v = lower.strip_suffix("b/s")?;
+        (v, 0.000_001)
+    };
+    number.parse::<f64>().ok().map(|n| n * factor)
+}
+
+/// MediaInfo 的总码率（优先 Overall，缺失时退回第一条 Video Bit rate）。
+fn mediainfo_overall_bitrate_mbps(mediainfo: &str) -> Option<f64> {
+    let mut section = String::new();
+    let mut video_bitrate = None;
+    for line in mediainfo.lines() {
+        let l = line.trim();
+        if let Some(header) = mediainfo_section_header(l) {
+            section = header.to_string();
+        }
+        let Some((name, value)) = l.split_once(':') else {
+            continue;
+        };
+        let key = name.trim().to_ascii_lowercase();
+        if key == "overall bit rate" {
+            if let Some(v) = parse_bitrate_mbps(value) {
+                return Some(v);
+            }
+        } else if section == "video" && key == "bit rate" && video_bitrate.is_none() {
+            video_bitrate = parse_bitrate_mbps(value);
+        }
+    }
+    video_bitrate
+}
+
+/// LongPT 自动审核的高码门槛：2160p ≥15 Mb/s、1080p ≥9 Mb/s、720p ≥4 Mb/s。
+fn longpt_high_bitrate(release_hay: &str, mediainfo: &str) -> bool {
+    let hay = release_hay.to_lowercase();
+    let threshold = if ["2160p", "4k", "uhd"].iter().any(|x| hay.contains(x)) {
+        15.0
+    } else if ["1080p", "1080i"].iter().any(|x| hay.contains(x)) {
+        9.0
+    } else if hay.contains("720p") {
+        4.0
+    } else {
+        return false;
+    };
+    mediainfo_overall_bitrate_mbps(mediainfo).is_some_and(|mbps| mbps >= threshold)
 }
 
 /// 从源简介里取“豆瓣评分 8.5/10”这类分数。简介可能是 HTML，允许标签和空白夹在
@@ -2128,11 +2223,8 @@ fn mediainfo_is_complete(text: &str) -> bool {
     for line in text.lines() {
         let l = line.trim();
         let low = l.to_ascii_lowercase();
-        if ["general", "video", "audio", "text", "menu", "chapters"]
-            .iter()
-            .any(|p| low.starts_with(p))
-        {
-            section = low.split('#').next().unwrap_or("").to_string();
+        if let Some(header) = mediainfo_section_header(l) {
+            section = header.to_string();
         }
         if section == "general" && low.starts_with("duration") {
             has_duration = true;
