@@ -409,7 +409,9 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | dubhe | 5 条：临邀名额、数据库迁移补偿、邮箱更换、用户破千、象岛数据承接临时邀请 | 无审核类消息 | 无需动作 |
 | gtk | 第一页 10 条、第二页 1 条：安全漏洞提醒、连接问题、补签卡、魔力补偿、宕机补偿 | 无审核类消息 | 无需动作 |
 | ptzone | 5 条全是系统消息：2026-10 认领结算、维护补偿、站点维护补偿 1/2、2026-09 认领结算；0 未读 | 无审核类消息 | 无需动作 |
-| 其余已读站 | dragonhd、hdtime、hdvideo、lajidui、lemonhd、nanyang、novahd、ptcafe、ptlgs、pthome、ptsbao、railgun、shuioudao、tangpt、tjupt、city13、crabpt、cyanbug、muxuege、hdfans、haoxue、oshen、baozi、itzmx、xingyunge、tey、sbpt | 没有审核拒绝、删种或管理员警告；nanyang 只有旧邀请/招募，tjupt 只有评论通知，tangpt 只有红包领取 | 无需动作 |
+| 其余已读站 | dragonhd、hdtime、hdvideo、lajidui、lemonhd、nanyang、novahd、ptcafe、ptlgs、pthome、ptsbao、railgun、shuioudao、tangpt、tjupt、city13、cyanbug、muxuege、hdfans、haoxue、oshen、baozi、itzmx、xingyunge、tey、sbpt | 没有审核拒绝、删种或管理员警告；nanyang 只有旧邀请/招募，tjupt 只有评论通知，tangpt 只有红包领取 | 无需动作 |
+
+2026-11-29 下午这轮 44 站巡检里，`crabpt` 的 `messages.php` 连接失败、`hdbao` 回 HTTP 500，两站都没读到列表；保留错误证据，不能写成“没有消息”。
 
 **规则收敛程度**（“已发过很多种”不等于规则已经收敛；按“能不能在发布前自动判定”分三层）：
 
