@@ -75,15 +75,15 @@ pub(super) fn cmd_round(
             .unwrap_or_else(|| "全部启用站".to_string())
     );
     // `run --dry-run` 也是试运行：扫描结果只在内存里用，不写覆盖记录。
-    let write_index = persist && !dry_run;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let opts = RoundOptions {
         limit,
         site_filter: sites.map(|v| v.into_iter().collect()),
         dry_run,
-        persist: write_index,
+        persist,
         content_filter: only,
     };
+    let write_index = opts.writes_index();
     let report = run_round(cfg, qb, &adapters, &mut index, print_event, opts)?;
     print_report(&report);
     if write_index {

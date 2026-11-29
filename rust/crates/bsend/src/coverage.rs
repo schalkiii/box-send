@@ -150,6 +150,14 @@ pub struct RoundOptions {
     pub content_filter: Option<String>,
 }
 
+impl RoundOptions {
+    /// 预演一律不落盘，即使调用方把 `persist` 写成 true。
+    /// GUI 的“预演”之前就是 `dry_run=true, persist=true`，结论会污染覆盖记录。
+    pub fn writes_index(&self) -> bool {
+        self.persist && !self.dry_run
+    }
+}
+
 /// 把一条 ItemDone 写进索引。详情链接域名必须属于目标站（草稿格子存的是源种链接，
 /// 按既有语义不校验）；域名不匹配返回 Err，调用方不得落格。
 #[allow(clippy::too_many_arguments)]
@@ -574,7 +582,7 @@ pub fn run_round(
             (throttle.used(kind), throttle.budget_max(kind)),
         );
     }
-    if opts.persist {
+    if opts.writes_index() {
         index.save()?;
     }
     Ok(report)
@@ -1642,6 +1650,34 @@ fn fingerprint_of(
 mod tests {
     use super::*;
     use crate::index::ContentEntry;
+
+    #[test]
+    fn dry_run_never_writes_index_even_if_persist_requested() {
+        assert!(!RoundOptions {
+            dry_run: true,
+            persist: true,
+            ..Default::default()
+        }
+        .writes_index());
+        assert!(!RoundOptions {
+            dry_run: true,
+            persist: false,
+            ..Default::default()
+        }
+        .writes_index());
+        assert!(!RoundOptions {
+            dry_run: false,
+            persist: false,
+            ..Default::default()
+        }
+        .writes_index());
+        assert!(RoundOptions {
+            dry_run: false,
+            persist: true,
+            ..Default::default()
+        }
+        .writes_index());
+    }
 
     #[test]
     fn member_name_fallback_picks_largest_different_name() {

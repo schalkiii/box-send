@@ -718,7 +718,8 @@ fn e2e_plan_dry_run() {
         |_| {},
         RoundOptions {
             dry_run: true,
-            persist: false,
+            // 故意传 true：预演必须压过 persist，防止 GUI/CLI 再写出“预演也落盘”
+            persist: true,
             ..Default::default()
         },
     )
