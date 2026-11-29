@@ -29,6 +29,7 @@ use bsend::autopost::AutopostOptions;
 use bsend::config::Config;
 use bsend::coverage::RoundOptions;
 use bsend::index::{ContentIndex, CoverageStatus};
+use bsend::lock::coverage_lock;
 use bsend::poststats::SitePostStat;
 use bsend::qbittorrent::QBittorrent;
 use bsend::report::DraftRow;
@@ -277,6 +278,7 @@ impl BsendGui {
         );
         std::thread::spawn(move || {
             let result: Result<()> = (|| {
+                let _coverage_lock = coverage_lock(&cfg)?;
                 let qb = QBittorrent::new(
                     &cfg.downloader.url,
                     &cfg.downloader.username,
