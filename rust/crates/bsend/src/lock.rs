@@ -101,8 +101,14 @@ impl RunLock {
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     if attempt == 0 && is_stale(&path) {
-                        // 陈旧锁：接管一次（删掉重试）
-                        let _ = std::fs::remove_file(&path);
+                        // 陈旧锁：先原子改名，再重试创建。两个进程同时看到同一把
+                        // 陈旧锁时，只有一个能改名成功，另一个会看到缺失或新锁，
+                        // 不会把对方刚创建的新锁删掉。
+                        let _ = take_over_stale(&path);
+                        continue;
+                    }
+                    // 并发接管的空档里文件可能已经被别人移走，给下一次创建机会。
+                    if attempt == 0 && !path.exists() {
                         continue;
                     }
                     let holder = std::fs::read_to_string(&path)
@@ -184,6 +190,19 @@ fn is_stale(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// 把陈旧锁原子改名到唯一名字，再删除改名后的文件。改名是抢占点：
+/// 同一把陈旧锁只有一个进程能改名成功，其他进程不会碰到新锁。
+fn take_over_stale(path: &Path) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("bsend-state.lock");
+    let stale = path.with_file_name(format!("{name}.stale-{}", new_token()));
+    std::fs::rename(path, &stale)?;
+    let _ = std::fs::remove_file(&stale);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +269,53 @@ mod tests {
             .unwrap();
         let lock = RunLock::acquire(&d, "state").unwrap();
         assert_eq!(lock.path(), path);
+        assert!(
+            !d.read_dir()
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .any(|e| e.file_name().to_string_lossy().contains(".stale-")),
+            "接管后不能留下陈旧锁临时文件"
+        );
+    }
+
+    #[test]
+    fn concurrent_stale_takeover_leaves_one_lock() {
+        use std::sync::{Arc, Barrier};
+
+        let d = dir("stale-race");
+        let path = d.join("bsend-state.lock");
+        std::fs::write(&path, "pid=1\n").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3 * 3600))
+            .unwrap();
+
+        let barrier = Arc::new(Barrier::new(3));
+        let (tx, rx) = mpsc::channel();
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let d = d.clone();
+            let barrier = Arc::clone(&barrier);
+            let tx = tx.clone();
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                let result = RunLock::acquire(&d, "state");
+                tx.send(result).unwrap();
+            }));
+        }
+        drop(tx);
+        barrier.wait();
+        let first = rx.recv().unwrap();
+        let second = rx.recv().unwrap();
+        let won = [&first, &second].iter().filter(|r| r.is_ok()).count();
+        assert_eq!(won, 1, "同一把陈旧锁只能有一个接管者");
+        drop(first);
+        drop(second);
+        for h in handles {
+            h.join().unwrap();
+        }
     }
 
     #[test]
