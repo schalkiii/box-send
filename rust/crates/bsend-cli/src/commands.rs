@@ -258,8 +258,18 @@ pub(super) fn cmd_stats(cfg: &Config, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn warn_if_index_unreadable(index: &ContentIndex) {
+    if let Some(err) = index.load_error() {
+        eprintln!("警告：{err}");
+        eprintln!(
+            "当前读到的是空覆盖记录；写覆盖记录的命令会拒绝覆盖原文件，先修权限或磁盘再重试。"
+        );
+    }
+}
+
 pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
+    warn_if_index_unreadable(&index);
     let mut by_status: BTreeMap<CoverageStatus, usize> = BTreeMap::new();
     let mut member_torrents = 0usize;
     let mut gone = 0usize;
@@ -1048,6 +1058,7 @@ pub(super) struct LayoutMember {
 /// 模拟「把这一段内容的种子推到另一个站时」会用哪个 savepath（与真实推种同一套判定）。
 pub(super) fn cmd_layoutcheck(cfg: &Config, limit: usize, only: Option<String>) -> Result<()> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
+    warn_if_index_unreadable(&index);
     let qb = connect_qb(cfg)?;
     let only_lc = only.as_ref().map(|s| s.to_lowercase());
     let (mut shown, mut same_n, mut remap_n, mut bad_n) = (0usize, 0usize, 0usize, 0usize);
@@ -1134,6 +1145,7 @@ pub(super) fn cmd_report(
     sites: Option<Vec<String>>,
 ) -> Result<()> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
+    warn_if_index_unreadable(&index);
     let allow: Option<HashSet<String>> = sites.map(|v| v.into_iter().collect());
     let picked: Vec<bsend::config::SiteConf> = cfg
         .sites

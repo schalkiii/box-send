@@ -192,15 +192,67 @@ fn is_stale(path: &Path) -> bool {
 
 /// 把陈旧锁原子改名到唯一名字，再删除改名后的文件。改名是抢占点：
 /// 同一把陈旧锁只有一个进程能改名成功，其他进程不会碰到新锁。
+///
+/// 但“看到陈旧 → 改名”不是原子的：A 改名并建好新锁后，B 仍可能拿着刚才的
+/// 判断去改名，把 A 的新锁抢走。这里再加一把 `.takeover` 边车锁，把整个
+/// “再确认 + 改名”串行化；只有拿到边车锁的进程才能动主锁。
 fn take_over_stale(path: &Path) -> std::io::Result<()> {
     let name = path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("bsend-state.lock");
+    let guard_path = path.with_file_name(format!("{name}.takeover"));
+    let mut guard_file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&guard_path)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            // 接管本身只做几次文件操作，正常不会超过 60 秒；超过就当成
+            // 上次接管进程崩溃留下的边车，清掉后让下一轮重试。
+            if is_older_than(&guard_path, Duration::from_secs(60)) {
+                let _ = std::fs::remove_file(&guard_path);
+            }
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
+    let _ = writeln!(guard_file, "pid={}", std::process::id());
+    drop(guard_file);
+    let _guard = TakeoverGuard { path: guard_path };
+    // 拿到边车锁后再确认一次：可能别的进程已经接管并建好了新锁。
+    if !is_stale(path) {
+        return Ok(());
+    }
     let stale = path.with_file_name(format!("{name}.stale-{}", new_token()));
     std::fs::rename(path, &stale)?;
     let _ = std::fs::remove_file(&stale);
     Ok(())
+}
+
+/// 接管边车锁的 RAII 清理；无论成功失败都删掉，避免下一次接管被永久挡住。
+struct TakeoverGuard {
+    path: PathBuf,
+}
+
+impl Drop for TakeoverGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn is_older_than(path: &Path, age: Duration) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    SystemTime::now()
+        .duration_since(modified)
+        .map(|d| d > age)
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -257,6 +309,30 @@ mod tests {
     }
 
     #[test]
+    fn takeover_rechecks_staleness_and_keeps_fresh_lock() {
+        let d = dir("stale-recheck");
+        let path = d.join("bsend-state.lock");
+        std::fs::write(&path, "pid=1\n").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3 * 3600))
+            .unwrap();
+        assert!(is_stale(&path), "先确认原锁是陈旧的");
+        // 模拟另一个进程在“看到陈旧”和“真正改名”之间完成了接管：
+        // 同一路径已经是新锁，后来的进程不能再把它抢走。
+        std::fs::write(&path, "pid=2\ntoken=fresh-owner\n").unwrap();
+        take_over_stale(&path).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "pid=2\ntoken=fresh-owner\n",
+            "拿到边车锁后要重新确认，不能抢新锁"
+        );
+        assert!(!d.join("bsend-state.lock.takeover").exists());
+    }
+
+    #[test]
     fn stale_lock_is_taken_over() {
         let d = dir("stale");
         let path = d.join("bsend-state.lock");
@@ -275,6 +351,10 @@ mod tests {
                 .filter_map(|e| e.ok())
                 .any(|e| e.file_name().to_string_lossy().contains(".stale-")),
             "接管后不能留下陈旧锁临时文件"
+        );
+        assert!(
+            !d.join("bsend-state.lock.takeover").exists(),
+            "接管后不能留下边车锁"
         );
     }
 
