@@ -43,6 +43,13 @@
 - 默认按覆盖率降序；最小窗口 1060×720。
 - 改前/改后截图在 `doc/gui-review/compare-*.png`，设计口径在 `doc/gui-review/DESIGN-SPEC.md`。
 
+### 2.5 2026-11-30 审计收口
+
+- 损坏索引、同清单不同 pieces、日限额、qB 409、做种证据、锁失锁和索引合并已修复并补回归测试。
+- 上传最多一次 POST；手动、GUI 和自动发布共用完整门禁；GUI 确认复用当前审阅字段。
+- 全 workspace 705 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过。
+- 遗留：Markdown 存量格式债务、第三方过程宏未来兼容警告、历史 passkey 若曾有效需逐站轮换、Swift/.NET 工具链本机不可用。详见 `AUDIT-REPORT-2026-11-30.md`。
+
 ## 3. 正在做的
 
 ### 3.1 单种子单站点上传
@@ -57,8 +64,8 @@
 - 计算新 hash，确认不在 qB 现有集合里；
 - 上传后优先从回包正文、最终跳转或 `submit_upload` 已解析的详情 id 取目标种；回包没有链接时，按发布名 + 本地总大小站内检索，并核对详情页大小；
 - 从目标站下载种子，只核对 pieces 指纹和文件清单（比较时忽略首段根目录名）；站点改写 hash/标题都放行，pieces 或文件清单对不上才拒绝；不拿本地构造种顶替；
-- 站点侧已发布、但下载目标种或挂回 qB 失败时，记 `ReviewPending`、note 前缀 `posted_unresolved` / `existed_unresolved`，不记失败、不进失败冷却、不占发布额度；
-- 手工挂回：只拉详情页、下载站点生成的 `.torrent`，按 pieces 找本地内容后走同一条挂回逻辑（命令 `bsend pull --site <id> --url <详情页>`，2026-11-24 由 `reattach` 改名）；已移除本地构造种的 `--file` 入口。
+- 站点侧已发布、但下载目标种或挂回 qB 失败时，记 `ReviewPending`、note 前缀 `posted_unresolved` / `existed_unresolved`，不记失败、不进失败冷却；新发后的 `posted_unresolved` 占发布额度，旧条目 `existed_unresolved` 不占；
+- 手工挂回：只拉详情页、下载站点生成的 `.torrent`，按 pieces 找本地内容后走同一条挂回逻辑（命令 `bsend pull --site <id> --url <详情页>`，2026-11-24 由 `reattach` 改名）；不接受本地构造种，`--file` 只接受已从站点下载的种子。
 
 已通过：`coverage_e2e` 27 条全部通过；真实发种 luckpt、sbpt 各一条并挂回校验；hdvideo 78856、panda 141276、qilin 479362 三条历史种子已补挂，qB 校验 100%、tracker 正常。2026-11-23 又首次向 `ptba`、`cspt`、`dubhe`、`ptsbao`、`crabpt`、`hdbao`、`tey`、`oshen`、`ptfans`、`itzmx`、`railgun`、`lemonhd` 发种（hdbao 2 条，其余各 1 条），十二站都出现“站上 hash 与构造 hash 不同”，已按 pieces/标题校验补挂成功，并把十二站加入 hash 改写白名单；ptsbao 的 `source_sel` 二级分类也已按 type 父类 + 标题自动填对；hdbao 首次实发还暴露 `autopost --limit` 只数 Posted、不数 `posted_unresolved` 的问题，已修；itzmx 的 torrent 文件上限为 `266,240 bytes`，改用《Liar Game》小种后才打通。2026-11-23 发布检查新增 `titleNoCjk`、`requireImages`、`descrOrder`，并让门禁读最终提交的简介（剪死图/转 BBCode 之后），藏宝阁、熊猫高清已启用；2026-11-24 ubits、tey、麒麟因审核退回补开 `pruneDeadImages` + `requireImages=2`。
 
@@ -98,7 +105,7 @@
 
 原问题：旧口径下“站上已有”“重复”“失败”也可能消耗当轮上传次数，热门站查 10 次全是重复，一条也发不出去。
 
-现在 `autopost` 在 `posted` 和 `posted_verifying` 两种结果上都会 `posted_today += 1`；`blocked`、`duplicate`、`failed`、`pending_offers` 等不计入 `posted`。`parse_audit` 也按这两种结果统计，日限额只算真正发出上传请求的条目。
+现在 `autopost` 在 `posted`、`posted_verifying`、`posted_unresolved` 和本次新上传后的 `pending_review` 上都会 `posted_today += 1`；旧条目判重、`blocked`、`failed`、`pending_offers` 等不计入。`parse_audit` 用同一口径，日限额只算真正发出上传请求的条目。
 
 注意：这里的“额度”是**发布额度**，不是上传请求总预算；全局 `roundBudget/uploadBudget` 仍会拦截所有真正的上传动作，两者不冲突。
 
@@ -118,7 +125,7 @@
 - “等站点侧动作”不再当已跳过（2026-11-24）：新增覆盖状态 `pending_offers`（待走候选入口）与审计词 `pending_offers`；`bsend status` 单列“待跟进（等站点侧动作，程序不自动重试）”，`bsend audit` 合计带“待走候选”数量。这类记录不入队重试、也不算失败。
 - 发种失败冷却默认关闭（2026-11-24）：`CoverageSettings.backoff_hours` 默认 0，可由 `assist.backoffHours` 显式打开；拦截与失败共用一个窗口，日志与 GUI 诊断页同步改成“冷却”口径。默认关闭的理由：手动跑一轮由人决定重试，机器不该替人压着。
 - 文档口径统一（2026-11-24）：正文不再把命令名当动词/术语，先讲做什么再给命令；AGENTS.md 补了这条规则。同日把 `bsend reattach` 改名为 `bsend pull`，旧名留作隐藏别名。
-- 手工挂回入口：`bsend pull --site <id> --url <详情页>`，可用 `--key` 指定内容；不再接受本地构造的 `.torrent`，避免挂上站点没通过的废种。
+- 手工挂回入口：`bsend pull --site <id> --url <详情页>`，可用 `--key` 指定内容；不接受本地构造的 `.torrent`，`--file` 只接受已经从站点下载的种子，避免挂上站点没通过的废种。
 - “等站点审核”做成机器可跟踪（2026-11-24）：新增覆盖状态 `pending_review`（等站点审核）、`review_rejected`（站点审核没过）、`gone_from_site`（站上已找不到）；发种时站点不给下载且提示是审核没放行、或页面标着未审 / 不通过，就落对应格子，不做站内检索兜底、不记失败、不重发。新命令 `bsend followup` 回访详情页，自动发种每轮开头也跑一次：审完了自动把站点种子下回来挂进 qB，没过就记原因，站上没了就记下来。页面标记按真实页面样本写（tey `title="未审"`、麒麟“审核不通过，原因：缺少海报或截图”、藏宝阁 `title="通过"`、熊猫“没有该ID的种子”），五张真实页面离线核对全部识别正确；判断顺序改成“明写的压过含糊的”，导航项“审核中心”不再被当成“审核中”。`bsend status` 的待跟进按类逐条点名，`bsend audit` 带“待跟进”一行，GUI 图例补齐。
 - hdvideo 78856、qilin 479362、panda 141276 三条历史结果已补挂完成，qB 校验 100%；qilin 站点仍显示审核不通过，2026-11-24 已把简介里 7 张不可达图换成 imgbox 图并提交，等复审（不影响做种）。
 

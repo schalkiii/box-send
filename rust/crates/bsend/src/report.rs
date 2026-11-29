@@ -389,8 +389,9 @@ pub fn draft_count_for_site(report: &CoverageReport, site_id: &str) -> usize {
         .count()
 }
 
-/// 一条对账命中：草稿对应的内容已在下载器里挂着目标站的 100% 种子，格子该从
-/// `ReseedDraft` 改写为 `Seeding`。只承载判定结果，写格子与 save 在调用方。
+/// 一条对账命中：草稿对应的内容已在下载器里挂着目标站的 100% 种子，格子从
+/// `ReseedDraft` 改写为 `Verifying`。tracker+进度不是做种终态，后续还要核活动
+/// 上传态、目标 tracker 回包和站点同伴表。只承载判定结果，写格子与 save 在调用方。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReconcileMark {
@@ -400,9 +401,12 @@ pub struct ReconcileMark {
     pub note: String,
     /// 命中目标站的 tracker host
     pub host: String,
+    /// 目标种 hash：保留为非终态凭据，供后续 qB 与站点核验。
+    pub verify_hash: String,
 }
 
 /// 对账纯函数：哪些草稿对应的内容已经在下载器里挂着目标站的完成种子。
+/// 命中只改写为非终态 `Verifying`，不凭 tracker+进度直接认定已做种。
 ///
 /// 命中条件（三条同时满足）：
 /// 1. 身份匹配：先按成员 v1/v2 hash 经 `hash_to_key` 映射回该草稿的 content key；
@@ -484,15 +488,17 @@ pub fn reconcile_marks(
             }
             t.tracker_hosts
                 .iter()
-                .find(|h| site_conf.matches_tracker(h))
-                .cloned()
+                .find(|host| site_conf.matches_tracker(host))
+                .map(|host| (t.hash.clone(), host.clone()))
         });
-        if let Some(host) = hit {
+        if let Some((verify_hash, host)) = hit {
             marks.push(ReconcileMark {
                 key: d.content_key.clone(),
                 site: d.target_site.clone(),
-                note: "下载器已挂该站 tracker".to_string(),
+                note: "下载器已挂该站 tracker；仍需核对上传态、目标 tracker 回包和站点同伴表"
+                    .to_string(),
                 host,
+                verify_hash,
             });
         }
     }
@@ -1333,6 +1339,8 @@ mod tests {
         assert_eq!(marks[0].key, "m:abc");
         assert_eq!(marks[0].site, "a");
         assert_eq!(marks[0].host, "a.example");
+        assert_eq!(marks[0].verify_hash, h);
+        assert!(marks[0].note.contains("仍需"));
     }
 
     #[test]

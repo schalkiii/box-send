@@ -12,6 +12,8 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 use reqwest::blocking::Client;
 use reqwest::header::REFERER;
+use reqwest::redirect::Policy;
+use reqwest::StatusCode;
 use url::Url;
 
 use crate::bencode;
@@ -52,14 +54,20 @@ pub struct NexusPhp {
     /// 该站代理的 host:port（配了 `overrides.proxy` 才有）；None = 直连。
     /// 只用于日志和测试断言，不回显带账号口令的完整代理地址。
     pub proxy_endpoint: Option<String>,
+    proxy_url: Option<String>,
     client: Client,
 }
 
 /// 构造站点 HTTP 客户端。`proxy_url` 为 None 时维持原来的直连行为（`.no_proxy()`，
 /// 不读系统代理）；填了代理地址时只给这一个站的客户端挂代理。
 fn build_site_client(proxy_url: Option<&str>) -> Result<Client> {
+    build_site_client_with_redirect(proxy_url, Policy::limited(10))
+}
+
+fn build_site_client_with_redirect(proxy_url: Option<&str>, redirect: Policy) -> Result<Client> {
     let mut builder = Client::builder()
         .timeout(Duration::from_secs(30))
+        .redirect(redirect)
         // 只走 HTTP/1.1：非浏览器客户端的 HTTP/2 指纹易被 WAF 误伤，
         // 这里是防御性收窄（API POST 曾被「网站防火墙」拦过，见 reseed 官方预审注释）
         .http1_only();
@@ -153,6 +161,52 @@ pub struct UploadResponse {
     pub headers: Vec<(String, String)>,
 }
 
+/// 上传请求失败。只有尚未拿到明确拒绝状态的连接错误，或 2xx 正文读取中断，
+/// 才能按“发布结果未确认”处理；其余错误必须明确失败。
+#[derive(Debug)]
+pub enum UploadPostError {
+    Request(anyhow::Error),
+    Body {
+        status: u16,
+        final_url: String,
+        source: anyhow::Error,
+    },
+}
+
+impl UploadPostError {
+    pub fn is_uncertain(&self) -> bool {
+        match self {
+            Self::Request(_) => true,
+            Self::Body { status, .. } => (200..300).contains(status),
+        }
+    }
+}
+
+impl std::fmt::Display for UploadPostError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Request(error) => write!(f, "{error:#}"),
+            Self::Body {
+                status,
+                final_url,
+                source,
+            } => write!(
+                f,
+                "读取上传回包失败：HTTP {status}；最终 URL：{final_url}；{source:#}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for UploadPostError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Request(error) => Some(error.as_ref()),
+            Self::Body { source, .. } => Some(source.as_ref()),
+        }
+    }
+}
+
 /// 检索结果。必须区分「站内没有」与「预算不够没查完」——后者绝不能落负缓存。
 #[derive(Debug, Clone)]
 pub enum SearchOutcome {
@@ -191,6 +245,7 @@ impl NexusPhp {
             cookie: cookie.filter(|s| !s.is_empty()).map(|s| s.to_string()),
             user_agent: DEFAULT_UA.to_string(),
             proxy_endpoint: None,
+            proxy_url: None,
             client,
         })
     }
@@ -205,6 +260,7 @@ impl NexusPhp {
         match raw.as_deref() {
             Some(url) => {
                 self.client = build_site_client(Some(url))?;
+                self.proxy_url = raw.clone();
                 // 日志/断言只用 host:port，不带账号口令
                 self.proxy_endpoint = Url::parse(url).ok().and_then(|u| {
                     u.host_str().map(|h| match u.port() {
@@ -216,6 +272,7 @@ impl NexusPhp {
             None => {
                 self.client = build_site_client(None)?;
                 self.proxy_endpoint = None;
+                self.proxy_url = None;
             }
         }
         Ok(self)
@@ -296,14 +353,24 @@ impl NexusPhp {
 
     /// 抓任意页面的原始 HTML（转种流水线用：上传表单页 / 详情页全文）
     pub fn fetch_html(&self, url: &str, referer: &str) -> Result<String> {
+        self.fetch_html_with_url(url, referer)
+            .map(|(html, _final_url)| html)
+    }
+
+    /// 与 `fetch_html` 相同，同时返回跟随跳转后的最终 URL；上传表单必须以此为基准
+    /// 解析相对 action，否则 upload.php 跳到子目录后会把种子 POST 到站点根目录。
+    pub fn fetch_html_with_url(&self, url: &str, referer: &str) -> Result<(String, Url)> {
         let resp = self.get_with_retry(url, referer)?;
         let status = resp.status().as_u16();
-        let html = resp.text().unwrap_or_default();
+        let final_url = resp.url().clone();
+        let html = resp
+            .text()
+            .with_context(|| format!("读取页面正文失败：{url}"))?;
         if status != 200 {
             let head: String = html.chars().take(120).collect();
             return Err(anyhow!("HTTP {status} 抓页面 {url}：{head}"));
         }
-        Ok(html)
+        Ok((html, final_url))
     }
 
     /// 搜索页抓取：audiences 走 Kimi 真浏览器；其他站仍用带 cookie 的 HTTP。
@@ -319,7 +386,8 @@ impl NexusPhp {
     }
 
     /// 上传表单 multipart 提交。`file_field` 是种子文件框的 name（NexusPHP 默认 file）。
-    /// 返回状态码、响应体、最终 URL（跟跳后）。
+    /// 返回状态码、响应体、最终 URL（跟跳后）。307/308 必须原样保留方法，可能重放
+    /// 上传正文，因此这里显式停止；302/303 只允许 reqwest 剥离正文并转为 GET。
     pub fn post_upload(
         &self,
         action: &str,
@@ -328,7 +396,7 @@ impl NexusPhp {
         filename: &str,
         torrent: &[u8],
         referer: &str,
-    ) -> Result<UploadResponse> {
+    ) -> std::result::Result<UploadResponse, UploadPostError> {
         let mut form = reqwest::blocking::multipart::Form::new();
         for (n, v) in fields {
             form = form.text(n.clone(), v.clone());
@@ -336,11 +404,22 @@ impl NexusPhp {
         let part = reqwest::blocking::multipart::Part::bytes(torrent.to_vec())
             .file_name(filename.to_string())
             .mime_str("application/x-bittorrent")
-            .context("mime 类型构造失败")?;
+            .context("mime 类型构造失败")
+            .map_err(UploadPostError::Request)?;
         form = form.part(file_field.to_string(), part);
 
-        let mut req = self
-            .client
+        let client = build_site_client_with_redirect(
+            self.proxy_url.as_deref(),
+            Policy::custom(|attempt| {
+                if matches!(attempt.status(), StatusCode::FOUND | StatusCode::SEE_OTHER) {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }),
+        )
+        .map_err(UploadPostError::Request)?;
+        let mut req = client
             .post(action)
             // 上传页比列表页慢得多：站点要在服务端解 bencode、算 hash、查重再落库，
             // 北洋园（tjupt）实测 30s 全局超时会在回包前断开（2026-11-24 连挂两次）。
@@ -356,7 +435,8 @@ impl NexusPhp {
         }
         let resp = req
             .send()
-            .with_context(|| format!("上传请求没通：{action}"))?;
+            .with_context(|| format!("上传请求没通：{action}"))
+            .map_err(UploadPostError::Request)?;
         let status = resp.status().as_u16();
         let final_url = resp.url().as_str().to_string();
         // 调试落盘用的头快照：会话凭据类头一律不进快照，避免回包被写进审计/排查目录。
@@ -375,7 +455,11 @@ impl NexusPhp {
                 )
             })
             .collect();
-        let body = resp.text().unwrap_or_default();
+        let body = resp.text().map_err(|source| UploadPostError::Body {
+            status,
+            final_url: final_url.clone(),
+            source: source.into(),
+        })?;
         Ok(UploadResponse {
             status,
             body,
@@ -429,7 +513,12 @@ impl NexusPhp {
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("")
                 .to_string();
-            let body_head: String = resp.text().unwrap_or_default().chars().take(200).collect();
+            let body_head: String = resp
+                .text()
+                .with_context(|| format!("读取 HTTP {status} 响应正文失败：{url}"))?
+                .chars()
+                .take(200)
+                .collect();
             return Err(anyhow!(
                 "站点回 HTTP {status}（cf/server 头：{sniff}；多半是 cookie 失效或 WAF 拦截）：{url}\n响应体：{body_head}"
             ));
@@ -441,7 +530,11 @@ impl NexusPhp {
         {
             return Err(anyhow!("被跳到登录页（cookie 可能已失效）：{url}"));
         }
-        Ok((status, resp.text().unwrap_or_default()))
+        Ok((
+            status,
+            resp.text()
+                .with_context(|| format!("读取响应正文失败：{url}"))?,
+        ))
     }
 
     /// 站内检索找回已存在种子。`relaxed = true` 放宽到「按词元包含」判定：结果页常把长标题
@@ -479,7 +572,11 @@ impl NexusPhp {
         }
         self.search_sized_with(name, subtitle, relaxed, imdb, expected_size, gate, |url| {
             let resp = self.get(url, self.base.as_str())?;
-            Ok((resp.status().as_u16(), resp.text().unwrap_or_default()))
+            let status = resp.status().as_u16();
+            let body = resp
+                .text()
+                .with_context(|| format!("读取检索页正文失败：{url}"))?;
+            Ok((status, body))
         })
     }
 
@@ -591,7 +688,9 @@ impl NexusPhp {
     ) -> Result<(TorrentPage, Option<(ReviewMark, String)>)> {
         let resp = self.get_with_retry(detail_url, self.base.as_str())?;
         let status = resp.status().as_u16();
-        let html = resp.text().unwrap_or_default();
+        let html = resp
+            .text()
+            .with_context(|| format!("读取详情页正文失败：{detail_url}"))?;
         if status == 404 {
             // 401/403 已在 get 里按 cookie 失效拦下；这里只剩详情页本身不存在
             return Err(anyhow::Error::new(NoSuchTorrent {

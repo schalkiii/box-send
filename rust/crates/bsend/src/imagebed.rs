@@ -64,7 +64,8 @@ pub fn rehost_xingtan_cover(
     let page = fetch_upload_page(&client, &cookie)?;
     let csrf = csrf_from_page(&page)
         .context("杏坛图床上传页没有 csrf-token；登录态可能已失效，重新登录后再试")?;
-    let strategy_id = strategy_id_from_page(&page);
+    let strategy_id = strategy_id_from_page(&page)
+        .context("杏坛图床上传页没有合法的 strategy_id；已中止上传，避免默认使用错误存储策略")?;
     let uploaded = post_upload(&client, &cookie, &csrf, strategy_id, bytes, &filename)?;
 
     let replaced = descr.replacen(&old_url, &uploaded.url, 1);
@@ -341,33 +342,86 @@ fn csrf_from_page(html: &str) -> Option<String> {
     Some(after[start..start + end].to_string())
 }
 
-fn strategy_id_from_page(html: &str) -> i64 {
+fn strategy_id_from_page(html: &str) -> Option<i64> {
     let lower = html.to_ascii_lowercase();
-    let Some(pos) = lower.find("name=\"strategy_id\"") else {
-        return 1;
-    };
-    let after = &html[pos..];
-    if let Some(value_pos) = after.to_ascii_lowercase().find("value=\"") {
-        let start = value_pos + "value=\"".len();
-        if let Some(end) = after[start..].find('"') {
-            if let Ok(id) = after[start..start + end].parse::<i64>() {
-                return id;
-            }
-        }
+    let pos = lower
+        .match_indices("name=\"strategy_id\"")
+        .find(|(pos, _)| {
+            lower[..*pos]
+                .chars()
+                .next_back()
+                .is_none_or(|ch| ch.is_whitespace())
+        })?
+        .0;
+    let tag_start = lower[..pos].rfind('<')?;
+    let tag_end = pos + lower[pos..].find('>')?;
+    let tag = &html[tag_start..=tag_end];
+    let tag_lower = tag.to_ascii_lowercase();
+    if tag_lower.starts_with("<input") {
+        return double_quoted_attr(tag, "value").and_then(parse_strategy_id);
     }
-    // select 的 option value 在 name 后面（页面通常只有一个“默认本地策略”）
-    if let Some(option_pos) = after.to_ascii_lowercase().find("<option") {
-        let option = &after[option_pos..];
-        if let Some(value_pos) = option.to_ascii_lowercase().find("value=\"") {
-            let start = value_pos + "value=\"".len();
-            if let Some(end) = option[start..].find('"') {
-                if let Ok(id) = option[start..start + end].parse::<i64>() {
-                    return id;
-                }
-            }
-        }
+    if !tag_lower.starts_with("<select") {
+        return None;
     }
-    1
+
+    let block_start = tag_end + 1;
+    let block_end = block_start + lower[block_start..].find("</select>")?;
+    let block = &html[block_start..block_end];
+    let block_lower = block.to_ascii_lowercase();
+    let mut first = None;
+    let mut first_seen = false;
+    let mut cursor = 0;
+    while let Some(relative) = block_lower[cursor..].find("<option") {
+        let start = cursor + relative;
+        let end = start + block_lower[start..].find('>')? + 1;
+        let option = &block[start..end];
+        let option_lower = option.to_ascii_lowercase();
+        if has_html_attr(&option_lower, "disabled") {
+            cursor = end;
+            continue;
+        }
+        let value = double_quoted_attr(option, "value").and_then(parse_strategy_id);
+        if has_html_attr(&option_lower, "selected") {
+            return value;
+        }
+        if !first_seen {
+            first = value;
+            first_seen = true;
+        }
+        cursor = end;
+    }
+    first
+}
+
+fn double_quoted_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let lower = tag.to_ascii_lowercase();
+    let key = format!("{name}=\"");
+    let pos = lower.find(&key)?;
+    if pos > 0
+        && !tag[..pos]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_whitespace)
+    {
+        return None;
+    }
+    let rest = &tag[pos + key.len()..];
+    let end = rest.find('"')?;
+    Some(&rest[..end])
+}
+
+/// 按完整属性名识别 HTML 布尔属性，避免把 `data-selected` 当成 `selected`。
+fn has_html_attr(tag: &str, name: &str) -> bool {
+    tag.split(|ch: char| ch.is_whitespace() || matches!(ch, '<' | '>' | '/'))
+        .filter(|attribute| !attribute.is_empty())
+        .any(|attribute| {
+            let key = attribute.split_once('=').map_or(attribute, |(key, _)| key);
+            key.eq_ignore_ascii_case(name)
+        })
+}
+
+fn parse_strategy_id(value: &str) -> Option<i64> {
+    value.trim().parse::<i64>().ok().filter(|id| *id > 0)
 }
 
 #[cfg(test)]
@@ -396,15 +450,61 @@ mod tests {
     fn reads_strategy_from_hidden_or_select() {
         assert_eq!(
             strategy_id_from_page(r#"<input name="strategy_id" value="2">"#),
-            2
+            Some(2)
+        );
+        assert_eq!(
+            strategy_id_from_page(r#"<input value="3" type="hidden" name="strategy_id">"#),
+            Some(3)
         );
         assert_eq!(
             strategy_id_from_page(
                 r#"<select name="strategy_id"><option value="7">默认</option></select>"#
             ),
-            7
+            Some(7)
         );
-        assert_eq!(strategy_id_from_page("<form>"), 1);
+        assert_eq!(
+            strategy_id_from_page(
+                r#"<select name="strategy_id"><option value="4">其他</option><option value="9" selected>本地</option></select>"#
+            ),
+            Some(9)
+        );
+    }
+
+    #[test]
+    fn strategy_id_ignores_data_selected_and_disabled_options() {
+        assert_eq!(
+            strategy_id_from_page(
+                r#"<select name="strategy_id"><option value="4" data-selected="false">其他</option><option value="9" selected>本地</option></select>"#
+            ),
+            Some(9)
+        );
+        assert_eq!(
+            strategy_id_from_page(
+                r#"<select name="strategy_id"><option value="4" disabled selected>禁用</option><option value="9">可用</option></select>"#
+            ),
+            Some(9)
+        );
+        assert_eq!(
+            strategy_id_from_page(
+                r#"<select name="strategy_id"><option value="4" data-selected="false">其他</option><option value="9" SELECTED="selected">本地</option></select>"#
+            ),
+            Some(9)
+        );
+    }
+
+    #[test]
+    fn strategy_id_rejects_missing_single_quoted_and_invalid_values() {
+        for html in [
+            "<form></form>",
+            "<input name='strategy_id' value='2'>",
+            r#"<input name="strategy_id" value='2'>"#,
+            r#"<input name="strategy_id" value="abc">"#,
+            r#"<input name="strategy_id" value="0">"#,
+            r#"<input name="strategy_id" value="-2">"#,
+            r#"<select name="strategy_id"><option value="abc">默认</option></select>"#,
+        ] {
+            assert_eq!(strategy_id_from_page(html), None, "必须拒绝：{html}");
+        }
     }
 
     #[test]

@@ -4,9 +4,10 @@ use super::*;
 
 pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedUpload> {
     let form_url = resolve_url("upload.php", &target.base);
-    let form_html = target
-        .fetch_html(&form_url, target.base.as_str())
+    let (form_html, final_form_url) = target
+        .fetch_html_with_url(&form_url, target.base.as_str())
         .context("抓目标站上传表单失败")?;
+    let form_url = final_form_url.to_string();
     let kind = classify_upload_page(&form_html);
     if let Some(msg) = gate_error_message(kind, &target.site_id, &form_url, &form_html) {
         bail!("{msg}");
@@ -37,7 +38,8 @@ pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedU
         None
     };
 
-    let action = form_action(&form_html, &target.base).unwrap_or_else(|| form_url.clone());
+    let form_base = Url::parse(&form_url).context("上传页 URL 不合法")?;
+    let action = form_action(&form_html, &form_base)?.unwrap_or_else(|| form_url.clone());
     if let Some(bad) = non_upload_endpoint(&action, &target.base) {
         bail!("上传表单 action 不是上传处理页：{action}（命中 {bad}），已中止提交");
     }
@@ -55,8 +57,8 @@ pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedU
     })
 }
 
-/// 提交到目标站 upload.php。multipart 一次提交 + 「已丢失 POST」重投一次
-/// （Swift 版实测吐鲁番连续提交会偶发丢 POST，同字节重投即可）。
+/// 提交到目标站 upload.php。一次任务只发一次 multipart POST；回包中断时交回
+/// “发布结果未确认”，由发后定位核对，绝不原样重投。
 pub fn upload_release(
     target: &NexusPhp,
     info: &ReleaseInfo,
@@ -191,126 +193,103 @@ pub fn submit_upload(
         .as_deref()
         .map(|w| format!("；{w}"))
         .unwrap_or_default();
-    let mut last_err = String::new();
-    for attempt in 0..2 {
-        let resp = match target.post_upload(
-            &prep.action,
-            &prep.fields,
-            "file",
-            filename,
-            torrent_data,
-            &prep.form_url,
-        ) {
-            Ok(resp) => resp,
-            Err(e) => {
-                // 网络层超时/断连没有回包，不能像站点拒绝那样直接判死；但也**不能原样重投**：
-                // 第一次 POST 可能已经被站点收下，只是回包在链路上断了；再投一次会命中
-                // `existed=1`，把刚发的新种误判成旧种（hdfans 288175/288180 实测）。
-                // 这里只交回“未确认”，由发后定位按名称+总大小站内核对：找到就挂回，
-                // 找不到才落 posted_unresolved 待人工，绝不靠重投去猜。
-                return Ok(UploadResult {
-                    detail_url: None,
-                    message: format!(
-                        "提交上传时连接中断（{e:#}）；不重投，先按名称+总大小站内核对是否已被站点收下"
-                    ),
-                    duplicate: false,
-                    uncertain: true,
-                    body: String::new(),
-                    final_url: String::new(),
-                });
-            }
-        };
-        dump_upload_response(
-            dump_dir,
-            &target.site_id,
-            &resp,
-            &prep.action,
-            &prep.fields,
-            attempt as u8,
-        );
-        let body = resp.body.clone();
-        let final_url = resp.final_url.clone();
-        // 「已存在」先判：站点常跳回已有种子详情页，先判成功会误报转种成功。
-        // 只认结构性证据（existed=1 跳转 / errorbox），整页自由文本不能当重复，
-        // 否则普通校验失败页里的模板措辞会被误判成「站点已有」。
-        if let Some(marker) = exist_marker(&final_url, &body) {
-            let dup_url = sole_detail_url(&body, &final_url, &prep.action);
-            return Ok(UploadResult {
-                detail_url: dup_url,
-                message: format!(
-                    "站点提示种子已存在（证据：{marker}；视为已覆盖，不算本次转种）{note_suffix}"
-                ),
-                duplicate: true,
-                uncertain: false,
-                body,
-                final_url,
-            });
-        }
-        // 成功：跳到详情页 / 发布成功提示
-        if let Some(u) = redirect_detail_url(&final_url, &prep.action) {
-            return Ok(UploadResult {
-                detail_url: Some(u),
-                message: format!("发布成功（跳转详情页）{note_suffix}"),
-                duplicate: false,
-                uncertain: false,
-                body,
-                final_url,
-            });
-        }
-        if body.contains("发布成功")
-            || body.contains("new torrent")
-            || body.contains("Torrent added")
-        {
-            let u = sole_detail_url(&body, &final_url, &prep.action);
-            return Ok(UploadResult {
-                detail_url: u.clone(),
-                message: if u.is_some() {
-                    format!("发布成功{note_suffix}")
-                } else {
-                    format!("发布成功（响应页没找到详情链接，需手动确认新种）{note_suffix}")
-                },
-                duplicate: false,
-                uncertain: false,
-                body,
-                final_url,
-            });
-        }
-        // 部分站点成功后不发 Location 跳转，回包正文挂新种详情页链接（kufei 实测：
-        // 提交后 final_url 仍是上传页，正文带 details.php?id=）。回包不是上传表单
-        // 重填页、且正文只有唯一 details.php?id=N 时视为成功。这里只放宽「成功
-        // 识别方式」：existed 判定与判重口径不变。
-        if let Some(u) = body_detail_success_url(&body, &final_url, &prep.action) {
-            return Ok(UploadResult {
-                detail_url: Some(u),
-                message: format!("发布成功（回包正文详情链接）{note_suffix}"),
-                duplicate: false,
-                uncertain: false,
-                body,
-                final_url,
-            });
-        }
-        last_err = extract_upload_error(&body, resp.status);
-        last_err = augment_upload_error_with_dump(&target.site_id, &body, &last_err);
-        // HTTP 200 但页面认不出来：先别判失败。站点可能已经收下种，只是成功页/拒绝页
-        // 没有可识别的结构；交给发后定位按名称+总大小检索，找到就挂回，找不到落
-        // `posted_unresolved` 待人工确认。403/404 和空回包仍有明确含义，不走这条。
-        if is_unconfirmed_http_200(&last_err) {
+    let resp = match target.post_upload(
+        &prep.action,
+        &prep.fields,
+        "file",
+        filename,
+        torrent_data,
+        &prep.form_url,
+    ) {
+        Ok(resp) => resp,
+        Err(error) if error.is_uncertain() => {
+            // 网络层超时/断连，或 2xx 正文读取中断，都不能像站点拒绝那样直接判死；
+            // 但也**不能原样重投**：第一次 POST 可能已经被站点收下，只是回包在链路上
+            // 断了；再投一次会命中 `existed=1`，把刚发的新种误判成旧种。
+            // 这里只交回“未确认”，由发后定位按名称+总大小站内核对：找到就挂回，
+            // 找不到才落 posted_unresolved 待人工，绝不靠重投去猜。
             return Ok(UploadResult {
                 detail_url: None,
                 message: format!(
-                    "上传回包未识别（{last_err}）；未确认发布，继续按名称+总大小站内核对"
+                    "提交上传或读取回包时连接中断（{error:#}）；不重投，先按名称+总大小站内核对是否已被站点收下"
                 ),
                 duplicate: false,
                 uncertain: true,
-                body,
-                final_url,
+                body: String::new(),
+                final_url: String::new(),
             });
         }
-        if looks_like_lost_post(&last_err) && attempt == 0 {
-            thread::sleep(Duration::from_secs(2));
-            continue; // 同字节重投
-        }
-        break;
+        Err(error) => return Err(anyhow!("上传未成功：{error:#}")),
+    };
+    dump_upload_response(
+        dump_dir,
+        &target.site_id,
+        &resp,
+        &prep.action,
+        &prep.fields,
+        0,
+    );
+    let body = resp.body.clone();
+    let final_url = resp.final_url.clone();
+    if !(200..300).contains(&resp.status) {
+        let error = extract_upload_error(&body, resp.status);
+        return Err(anyhow!("上传未成功：{error}"));
+    }
+    // 「已存在」先判：站点常跳回已有种子详情页，先判成功会误报转种成功。
+    // 只认结构性证据（existed=1 跳转 / errorbox），整页自由文本不能当重复，
+    // 否则普通校验失败页里的模板措辞会被误判成「站点已有」。
+    if let Some(marker) = exist_marker(&final_url, &body) {
+        let dup_url = sole_detail_url(&body, &final_url, &prep.action);
+        return Ok(UploadResult {
+            detail_url: dup_url,
+            message: format!(
+                "站点提示种子已存在（证据：{marker}；视为已覆盖，不算本次转种）{note_suffix}"
+            ),
+            duplicate: true,
+            uncertain: false,
+            body,
+            final_url,
+        });
+    }
+    // 成功：跳到详情页 / 发布成功提示
+    if let Some(u) = redirect_detail_url(&final_url, &prep.action) {
+        return Ok(UploadResult {
+            detail_url: Some(u),
+            message: format!("发布成功（跳转详情页）{note_suffix}"),
+            duplicate: false,
+            uncertain: false,
+            body,
+            final_url,
+        });
+    }
+    // 部分站点成功后不发 Location 跳转，回包正文挂新种详情页链接（kufei 实测：
+    // 提交后 final_url 仍是上传页，正文带 details.php?id=）。回包不是上传表单
+    // 重填页、且正文只有唯一 details.php?id=N 时视为成功。这里只放宽「成功
+    // 识别方式」：existed 判定与判重口径不变。
+    if let Some(u) = body_detail_success_url(&body, &final_url, &prep.action) {
+        return Ok(UploadResult {
+            detail_url: Some(u),
+            message: format!("发布成功（回包正文详情链接）{note_suffix}"),
+            duplicate: false,
+            uncertain: false,
+            body,
+            final_url,
+        });
+    }
+    let last_err = extract_upload_error(&body, resp.status);
+    let last_err = augment_upload_error_with_dump(&target.site_id, &body, &last_err);
+    // HTTP 200 但页面认不出来：先别判失败。站点可能已经收下种，只是成功页/拒绝页
+    // 没有可识别的结构；交给发后定位按名称+总大小检索，找到就挂回，找不到落
+    // `posted_unresolved` 待人工确认。403/404 和空回包仍有明确含义，不走这条。
+    if is_unconfirmed_http_200(&last_err) {
+        return Ok(UploadResult {
+            detail_url: None,
+            message: format!("上传回包未识别（{last_err}）；未确认发布，继续按名称+总大小站内核对"),
+            duplicate: false,
+            uncertain: true,
+            body,
+            final_url,
+        });
     }
     Err(anyhow!("上传未成功：{last_err}"))
 }
@@ -474,10 +453,6 @@ pub(super) fn exist_marker(final_url: &str, body: &str) -> Option<&'static str> 
     None
 }
 
-pub(super) fn looks_like_lost_post(msg: &str) -> bool {
-    msg.contains("请填写必填项目") || msg.contains("必填字段缺失")
-}
-
 /// 最终 URL / 响应体里的详情页链接（details.php?id=N）
 pub(super) fn redirect_detail_url(final_url: &str, action: &str) -> Option<String> {
     if final_url == action {
@@ -507,7 +482,7 @@ pub(super) fn sole_detail_url(body: &str, final_url: &str, action: &str) -> Opti
         return Some(u);
     }
     // 响应体里唯一的 details.php?id=N；`userdetails.php?id=` 是用户主页，不算。
-    let base = Url::parse(action).ok()?;
+    let base = Url::parse(final_url).or_else(|_| Url::parse(action)).ok()?;
     let mut found: Vec<(String, String)> = Vec::new();
     collect_id_links(body, &base, "details.php?id=", &mut found);
     if found.len() == 1 {

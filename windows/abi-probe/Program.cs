@@ -31,7 +31,10 @@ BoxSendApi.OcrCallback ocr = (image, imageLength, buffer, capacity) =>
     return bytes.Length;
 };
 
-using var api = new BoxSendApi(configPath, dir, ocr);
+// 非空委托会让 BoxSendApi 构造器实际调用 boxsend_set_ssh_exec；冒烟不连接真实服务器。
+BoxSendApi.SshExecCallback sshExec = (_, _, _, _, _, _, _, _, _) => 0;
+
+using var api = new BoxSendApi(configPath, dir, ocr, sshExec);
 
 var version = api.Invoke("version");
 Check("version 返回平台与版本", version["platform"]!.GetValue<string>().Length > 0, version.ToJsonString());

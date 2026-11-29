@@ -148,6 +148,40 @@ pub fn analyze_prepared(
     analyze_form(site_id, site_name, prep, info)
 }
 
+/// 手动发布、GUI 确认和自动发种共用同一份最终字段门禁。
+pub fn evaluate_publish_gates(
+    site_id: &str,
+    site_name: &str,
+    rules: &crate::gates::SiteRules,
+    prep: &PreparedUpload,
+    info: &ReleaseInfo,
+    audit_passed: Option<bool>,
+) -> Vec<crate::gates::GateResult> {
+    let drill = analyze_prepared(site_id, site_name, prep, info);
+    let core = drill.core_gaps();
+    let type_label = drill
+        .select_picks
+        .iter()
+        .find(|(name, _)| name == "type")
+        .map(|(_, label)| label.clone());
+    let (poster_count, screenshot_count) = image_split_counts(prep);
+    crate::gates::evaluate(&crate::gates::GateInput {
+        rules,
+        name: &info.name,
+        subtitle: &info.subtitle,
+        descr: submitted_descr(prep, &info.descr),
+        mediainfo: &info.mediainfo,
+        mediainfo_field: drill.mediainfo_field.as_deref(),
+        has_links: info.has_media_links(),
+        type_label: type_label.as_deref(),
+        core_gaps: &core,
+        required_gaps: &prep.required_gaps,
+        poster_count,
+        screenshot_count,
+        audit_passed,
+    })
+}
+
 /// 演练分析（纯函数，单测友好）
 pub(super) fn analyze_form(
     site_id: &str,

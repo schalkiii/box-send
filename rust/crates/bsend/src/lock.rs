@@ -8,9 +8,12 @@
 //! 进程崩溃会留下陈旧锁：超过 `STALE_SECS` 视为陈旧，自动接管（PT 运营是低频任务，
 //! 2 小时足够覆盖最长的校验等待）。
 
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,10 +29,75 @@ const HEARTBEAT_SECS: u64 = 60;
 
 #[derive(Debug)]
 pub struct RunLock {
-    path: PathBuf,
-    token: String,
+    guard: Arc<LockGuard>,
     stop: Option<mpsc::Sender<()>>,
     heartbeat: Option<JoinHandle<()>>,
+}
+
+/// 可共享给 worker 的锁凭据。心跳发现 token 丢失后，主任务和 worker 都会 fail-closed。
+#[derive(Debug, Clone)]
+pub struct LockGuard {
+    path: PathBuf,
+    token: String,
+    lost: Arc<AtomicBool>,
+}
+
+impl LockGuard {
+    pub fn ensure_owned(&self) -> Result<()> {
+        if self.lost.load(Ordering::SeqCst) || !lock_has_token(&self.path, &self.token) {
+            self.lost.store(true, Ordering::SeqCst);
+            bail!(
+                "已失去运行锁（{}）：token 不再属于当前任务，停止后续下载器/站点操作和索引写入",
+                self.path.display()
+            );
+        }
+        Ok(())
+    }
+}
+
+// 同一进程可能同时有多个任务曾持有同一把锁（例如测试或旧任务失锁后接管）。
+// 保存时要求所有仍存活的凭据都归自己所有，避免新凭据替旧任务“洗白”。
+static ACTIVE_GUARDS: LazyLock<Mutex<HashMap<PathBuf, Vec<Arc<LockGuard>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn register_guard(guard: &Arc<LockGuard>) {
+    let mut active = ACTIVE_GUARDS.lock().unwrap_or_else(|e| e.into_inner());
+    active
+        .entry(guard.path.clone())
+        .or_default()
+        .push(Arc::clone(guard));
+}
+
+fn unregister_guard(guard: &Arc<LockGuard>) {
+    let mut active = ACTIVE_GUARDS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(guards) = active.get_mut(&guard.path) {
+        guards.retain(|registered| !Arc::ptr_eq(registered, guard));
+        if guards.is_empty() {
+            active.remove(&guard.path);
+        }
+    }
+}
+
+pub(crate) fn ensure_config_lock_owned(cfg: &Config) -> Result<()> {
+    let path = cfg.coverage_state_path();
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    ensure_state_lock_owned(dir)
+}
+
+/// 当前进程若正持有该目录的 state 锁，保存前复核所有凭据；没有锁的纯内存/测试路径放行。
+pub(crate) fn ensure_state_lock_owned(dir: &Path) -> Result<()> {
+    let path = dir.join("bsend-state.lock");
+    let guards = {
+        let active = ACTIVE_GUARDS.lock().unwrap_or_else(|e| e.into_inner());
+        active.get(&path).cloned().unwrap_or_default()
+    };
+    for guard in guards {
+        guard.ensure_owned()?;
+    }
+    Ok(())
 }
 
 /// 覆盖记录（coverage.json）专用锁：所有会写它的命令共用 `state` 这把锁，
@@ -46,6 +114,14 @@ impl CoverageLock {
     pub fn path(&self) -> &Path {
         self.inner.path()
     }
+
+    pub fn ensure_owned(&self) -> Result<()> {
+        self.inner.ensure_owned()
+    }
+
+    pub fn guard(&self) -> LockGuard {
+        self.inner.guard()
+    }
 }
 
 pub fn coverage_lock(cfg: &Config) -> Result<CoverageLock> {
@@ -54,9 +130,11 @@ pub fn coverage_lock(cfg: &Config) -> Result<CoverageLock> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    Ok(CoverageLock {
-        inner: RunLock::acquire(dir, "state")?,
-    })
+    let lock = RunLock::acquire(dir, "state")?;
+    // CLI/GUI 的扫描与回访都先取这把锁再连下载器；在这里验证账本，
+    // 才能保证坏账本在 qB/站点请求之前被拦截。
+    crate::index::ContentIndex::load(&path).ensure_loaded()?;
+    Ok(CoverageLock { inner: lock })
 }
 
 impl RunLock {
@@ -67,6 +145,15 @@ impl RunLock {
     }
 
     fn acquire_with_heartbeat(dir: &Path, name: &str, heartbeat_every: Duration) -> Result<Self> {
+        Self::acquire_with_heartbeat_and_writer(dir, name, heartbeat_every, write_lock_token)
+    }
+
+    fn acquire_with_heartbeat_and_writer(
+        dir: &Path,
+        name: &str,
+        heartbeat_every: Duration,
+        mut writer: impl FnMut(&mut std::fs::File, &str) -> std::io::Result<()>,
+    ) -> Result<Self> {
         std::fs::create_dir_all(dir).ok();
         let path = dir.join(format!("bsend-{name}.lock"));
         for attempt in 0..2 {
@@ -77,15 +164,34 @@ impl RunLock {
             {
                 Ok(mut f) => {
                     let token = new_token();
-                    let _ = writeln!(f, "pid={}\ntoken={}", std::process::id(), token);
+                    if let Err(error) = writer(&mut f, &token) {
+                        drop(f);
+                        let _ = std::fs::remove_file(&path);
+                        return Err(error).with_context(|| {
+                            format!(
+                                "写入运行锁 token 失败，已删除新建锁文件：{}",
+                                path.display()
+                            )
+                        });
+                    }
                     drop(f);
+                    let guard = Arc::new(LockGuard {
+                        path: path.clone(),
+                        token,
+                        lost: Arc::new(AtomicBool::new(false)),
+                    });
+                    register_guard(&guard);
                     let (stop, rx) = mpsc::channel();
-                    let hb_path = path.clone();
+                    let hb_guard = Arc::clone(&guard);
                     let heartbeat = std::thread::spawn(move || loop {
                         match rx.recv_timeout(heartbeat_every) {
                             Err(RecvTimeoutError::Timeout) => {
-                                if touch(&hb_path).is_err() {
-                                    return;
+                                match touch_owned(&hb_guard.path, &hb_guard.token) {
+                                    Ok(TouchOutcome::Refreshed | TouchOutcome::GuardBusy) => {}
+                                    Ok(TouchOutcome::Lost) | Err(_) => {
+                                        hb_guard.lost.store(true, Ordering::SeqCst);
+                                        return;
+                                    }
                                 }
                             }
                             // Drop 主动断开，或发送端异常结束
@@ -93,8 +199,7 @@ impl RunLock {
                         }
                     });
                     return Ok(Self {
-                        path,
-                        token,
+                        guard,
                         stop: Some(stop),
                         heartbeat: Some(heartbeat),
                     });
@@ -104,7 +209,7 @@ impl RunLock {
                         // 陈旧锁：先原子改名，再重试创建。两个进程同时看到同一把
                         // 陈旧锁时，只有一个能改名成功，另一个会看到缺失或新锁，
                         // 不会把对方刚创建的新锁删掉。
-                        let _ = take_over_stale(&path);
+                        take_over_stale(&path)?;
                         continue;
                     }
                     // 并发接管的空档里文件可能已经被别人移走，给下一次创建机会。
@@ -136,7 +241,15 @@ impl RunLock {
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.guard.path
+    }
+
+    pub fn ensure_owned(&self) -> Result<()> {
+        self.guard.ensure_owned()
+    }
+
+    pub fn guard(&self) -> LockGuard {
+        self.guard.as_ref().clone()
     }
 }
 
@@ -147,21 +260,28 @@ impl Drop for RunLock {
         if let Some(h) = self.heartbeat.take() {
             let _ = h.join();
         }
-        // 锁可能已经被当成残留接管、换成了别人的锁；只删自己 token 的那把
-        if self.owns_lock() {
-            let _ = std::fs::remove_file(&self.path);
+        // 释放也要和接管共用边车锁，否则“确认属于自己 → 删除”之间可能插入一次
+        // 接管和新建，旧持有者就会删掉新锁。拿不到边车时宁可留陈旧锁，也不能冒险删。
+        if let Ok(Some(_guard)) = try_mutation_guard(self.path()) {
+            if lock_has_token(self.path(), &self.guard.token) {
+                let _ = std::fs::remove_file(self.path());
+            }
         }
+        unregister_guard(&self.guard);
     }
 }
 
-impl RunLock {
-    fn owns_lock(&self) -> bool {
-        let Ok(content) = std::fs::read_to_string(&self.path) else {
-            return false;
-        };
-        let want = format!("token={}", self.token);
-        content.lines().any(|l| l.trim() == want)
-    }
+fn lock_has_token(path: &Path, token: &str) -> bool {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let want = format!("token={token}");
+    content.lines().any(|line| line.trim() == want)
+}
+
+fn write_lock_token(file: &mut std::fs::File, token: &str) -> std::io::Result<()> {
+    writeln!(file, "pid={}\ntoken={}", std::process::id(), token)?;
+    file.flush()
 }
 
 fn new_token() -> String {
@@ -172,9 +292,29 @@ fn new_token() -> String {
     format!("{}-{nanos}", std::process::id())
 }
 
-fn touch(path: &Path) -> std::io::Result<()> {
+enum TouchOutcome {
+    Refreshed,
+    GuardBusy,
+    Lost,
+}
+
+/// 只有锁文件仍属于当前 token 时才刷新。token 检查和时间刷新放在同一个边车
+/// 临界区里，避免旧持有者在接管者换锁后按路径把新锁续命。
+fn touch_owned(path: &Path, token: &str) -> std::io::Result<TouchOutcome> {
+    let _guard = match try_mutation_guard(path) {
+        Ok(Some(guard)) => guard,
+        Ok(None) => {
+            // 边车正被释放/接管占用：这一轮不刷新，下一轮再试，不能因此停掉心跳。
+            return Ok(TouchOutcome::GuardBusy);
+        }
+        Err(error) => return Err(error),
+    };
+    if !lock_has_token(path, token) {
+        return Ok(TouchOutcome::Lost);
+    }
     let file = std::fs::OpenOptions::new().append(true).open(path)?;
-    file.set_modified(SystemTime::now())
+    file.set_modified(SystemTime::now())?;
+    Ok(TouchOutcome::Refreshed)
 }
 
 fn is_stale(path: &Path) -> bool {
@@ -194,65 +334,101 @@ fn is_stale(path: &Path) -> bool {
 /// 同一把陈旧锁只有一个进程能改名成功，其他进程不会碰到新锁。
 ///
 /// 但“看到陈旧 → 改名”不是原子的：A 改名并建好新锁后，B 仍可能拿着刚才的
-/// 判断去改名，把 A 的新锁抢走。这里再加一把 `.takeover` 边车锁，把整个
-/// “再确认 + 改名”串行化；只有拿到边车锁的进程才能动主锁。
+/// 判断去改名，把 A 的新锁抢走。这里再加一把 `.takeover` 边车锁，把接管、释放和
+/// 心跳刷新串行化；只有拿到边车锁的进程才能动主锁。
 fn take_over_stale(path: &Path) -> std::io::Result<()> {
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("bsend-state.lock");
-    let guard_path = path.with_file_name(format!("{name}.takeover"));
-    let mut guard_file = match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&guard_path)
-    {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            // 接管本身只做几次文件操作，正常不会超过 60 秒；超过就当成
-            // 上次接管进程崩溃留下的边车，清掉后让下一轮重试。
-            if is_older_than(&guard_path, Duration::from_secs(60)) {
-                let _ = std::fs::remove_file(&guard_path);
-            }
-            return Ok(());
+    let _guard = match try_mutation_guard(path) {
+        Ok(Some(guard)) => guard,
+        Ok(None) => {
+            let sidecar = mutation_guard_path(path);
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                format!(
+                    "运行锁变更边车已存在：{}；请人工确认没有 bsend/GUI 进程后删除该边车，再重试",
+                    sidecar.display()
+                ),
+            ));
         }
-        Err(e) => return Err(e),
+        Err(error) => return Err(error),
     };
-    let _ = writeln!(guard_file, "pid={}", std::process::id());
-    drop(guard_file);
-    let _guard = TakeoverGuard { path: guard_path };
     // 拿到边车锁后再确认一次：可能别的进程已经接管并建好了新锁。
     if !is_stale(path) {
         return Ok(());
     }
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("bsend-state.lock");
     let stale = path.with_file_name(format!("{name}.stale-{}", new_token()));
+    let original = std::fs::read(path)?;
     std::fs::rename(path, &stale)?;
-    let _ = std::fs::remove_file(&stale);
+    // 只删改名后内容仍与刚读到的旧锁完全一致的唯一文件；不按路径盲删边车或新锁。
+    if std::fs::read(&stale).is_ok_and(|content| content == original) {
+        let _ = std::fs::remove_file(&stale);
+    }
     Ok(())
 }
 
-/// 接管边车锁的 RAII 清理；无论成功失败都删掉，避免下一次接管被永久挡住。
-struct TakeoverGuard {
-    path: PathBuf,
+fn mutation_guard_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("bsend-state.lock");
+    path.with_file_name(format!("{name}.takeover"))
 }
 
-impl Drop for TakeoverGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+/// 非阻塞获取边车锁。边车存在就失败关闭，过期也不自动删除：
+/// 单凭 mtime 无法证明持有者已退出，盲删会与真正持有者竞态。token 写入失败会清理
+/// 本次新建的边车并返回错误，避免留下永久锁死。
+fn try_mutation_guard(path: &Path) -> std::io::Result<Option<MutationGuard>> {
+    try_mutation_guard_with_writer(path, write_lock_token)
+}
+
+fn try_mutation_guard_with_writer(
+    path: &Path,
+    writer: impl FnOnce(&mut std::fs::File, &str) -> std::io::Result<()>,
+) -> std::io::Result<Option<MutationGuard>> {
+    let guard_path = mutation_guard_path(path);
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&guard_path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let token = new_token();
+    if let Err(error) = writer(&mut file, &token) {
+        drop(file);
+        let _ = std::fs::remove_file(&guard_path);
+        return Err(std::io::Error::new(
+            error.kind(),
+            format!(
+                "写入运行锁变更边车 token 失败，已删除新建边车：{}：{error}",
+                guard_path.display()
+            ),
+        ));
     }
+    drop(file);
+    Ok(Some(MutationGuard {
+        path: guard_path,
+        token,
+    }))
 }
 
-fn is_older_than(path: &Path, age: Duration) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    let Ok(modified) = meta.modified() else {
-        return false;
-    };
-    SystemTime::now()
-        .duration_since(modified)
-        .map(|d| d > age)
-        .unwrap_or(false)
+/// 主锁变更边车锁的 RAII 清理；只删自己创建的边车，避免误删别人的锁。
+struct MutationGuard {
+    path: PathBuf,
+    token: String,
+}
+
+impl Drop for MutationGuard {
+    fn drop(&mut self) {
+        if lock_has_token(&self.path, &self.token) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -264,6 +440,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    fn fail_after_partial_token(file: &mut std::fs::File, _token: &str) -> std::io::Result<()> {
+        use std::io::Write as _;
+        writeln!(file, "pid=partial")?;
+        Err(std::io::Error::other("injected token write failure"))
+    }
+
+    #[test]
+    fn mutation_guard_write_failure_removes_new_sidecar() {
+        let d = dir("sidecar-write-failure");
+        let path = d.join("bsend-state.lock");
+        std::fs::write(&path, "pid=1\ntoken=owner\n").unwrap();
+        let sidecar = mutation_guard_path(&path);
+
+        let error = try_mutation_guard_with_writer(&path, fail_after_partial_token)
+            .err()
+            .expect("写入失败必须返回错误");
+        assert!(format!("{error}").contains("injected token write failure"));
+        assert!(!sidecar.exists(), "写失败不能留下永久边车锁");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "pid=1\ntoken=owner\n"
+        );
+        assert!(
+            try_mutation_guard(&path).unwrap().is_some(),
+            "之后必须能重新取边车锁"
+        );
+    }
+
+    #[test]
+    fn main_lock_token_write_failure_closes_and_removes_new_lock() {
+        let d = dir("main-write-failure");
+        let path = d.join("bsend-state.lock");
+        let error = RunLock::acquire_with_heartbeat_and_writer(
+            &d,
+            "state",
+            Duration::from_secs(60),
+            fail_after_partial_token,
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("injected token write failure"));
+        assert!(!path.exists(), "主锁 token 写失败必须删掉本次新建文件");
+        let lock = RunLock::acquire(&d, "state").unwrap();
+        lock.ensure_owned().unwrap();
     }
 
     #[test]
@@ -288,6 +509,19 @@ mod tests {
         let _b = RunLock::acquire(&d, "autopost").unwrap();
     }
 
+    fn wait_for(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            if condition() {
+                return true;
+            }
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn heartbeat_refreshes_lock_file_while_held() {
         let d = dir("heartbeat");
@@ -300,12 +534,71 @@ mod tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        std::thread::sleep(Duration::from_millis(200));
-        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
         assert!(
-            modified.duration_since(old).unwrap() > Duration::from_secs(60),
-            "持锁期间必须刷新锁文件时间：{modified:?}"
+            wait_for(Duration::from_secs(2), || {
+                std::fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|modified| {
+                        modified.duration_since(old).unwrap_or_default() > Duration::from_secs(60)
+                    })
+            }),
+            "持锁期间必须在超时前刷新锁文件时间"
         );
+    }
+
+    #[test]
+    fn old_owner_heartbeat_marks_shared_loss_and_does_not_touch_replaced_lock() {
+        let d = dir("heartbeat-ownership");
+        let lock = RunLock::acquire_with_heartbeat(&d, "state", Duration::from_millis(20)).unwrap();
+        let shared = lock.guard();
+        let path = lock.path().to_path_buf();
+        let old = SystemTime::now() - Duration::from_secs(3 * 3600);
+        std::fs::write(&path, "pid=999\ntoken=new-owner\n").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+
+        assert!(
+            wait_for(Duration::from_secs(2), || {
+                lock.heartbeat.as_ref().unwrap().is_finished() && shared.ensure_owned().is_err()
+            }),
+            "token 丢失后旧心跳必须退出，并把失锁状态共享给主任务"
+        );
+        assert!(lock.ensure_owned().is_err(), "主任务必须知道已经失锁");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().modified().unwrap(),
+            old,
+            "旧心跳不能刷新新锁时间"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "pid=999\ntoken=new-owner\n"
+        );
+    }
+
+    #[test]
+    fn ensure_owned_detects_replaced_token_without_waiting_for_heartbeat() {
+        let d = dir("ensure-owned");
+        let lock = RunLock::acquire_with_heartbeat(&d, "state", Duration::from_secs(60)).unwrap();
+        let shared = lock.guard();
+        std::fs::write(lock.path(), "pid=999\ntoken=new-owner\n").unwrap();
+        assert!(lock.ensure_owned().is_err());
+        assert!(shared.ensure_owned().is_err(), "共享凭据必须立即看到失锁");
+    }
+
+    #[test]
+    fn lost_state_lock_blocks_index_save() {
+        let d = dir("lost-index-save");
+        let path = d.join("coverage.json");
+        let index = crate::index::ContentIndex::load(&path);
+        index.save().unwrap();
+        let lock = RunLock::acquire(&d, "state").unwrap();
+        std::fs::write(lock.path(), "pid=999\ntoken=new-owner\n").unwrap();
+        let err = index.save().unwrap_err();
+        assert!(format!("{err:#}").contains("失去运行锁"), "{err:#}");
     }
 
     #[test]
@@ -330,6 +623,65 @@ mod tests {
             "拿到边车锁后要重新确认，不能抢新锁"
         );
         assert!(!d.join("bsend-state.lock.takeover").exists());
+    }
+
+    #[test]
+    fn expired_takeover_sidecar_blocks_concurrent_takeover_without_deletion() {
+        use std::sync::{Arc, Barrier};
+
+        let d = dir("stale-sidecar-race");
+        let path = d.join("bsend-state.lock");
+        let sidecar = d.join("bsend-state.lock.takeover");
+        std::fs::write(&path, "pid=1\ntoken=stale-owner\n").unwrap();
+        std::fs::write(&sidecar, "pid=2\ntoken=sidecar-owner\n").unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3 * 3600);
+        for file in [&path, &sidecar] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+
+        let barrier = Arc::new(Barrier::new(3));
+        let (tx, rx) = mpsc::channel();
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let d = d.clone();
+            let barrier = Arc::clone(&barrier);
+            let tx = tx.clone();
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                tx.send(RunLock::acquire(&d, "state")).unwrap();
+            }));
+        }
+        drop(tx);
+        barrier.wait();
+        let first = rx.recv().unwrap();
+        let second = rx.recv().unwrap();
+        for result in [&first, &second] {
+            let err = result.as_ref().unwrap_err();
+            let message = format!("{err:#}");
+            assert!(message.contains("takeover"), "{message}");
+            assert!(message.contains("人工"), "{message}");
+            assert!(
+                message.contains(&sidecar.display().to_string()),
+                "{message}"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&sidecar).unwrap(),
+            "pid=2\ntoken=sidecar-owner\n",
+            "过期边车也必须保留，不能无身份校验删除"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "pid=1\ntoken=stale-owner\n"
+        );
+        for handle in handles {
+            handle.join().unwrap();
+        }
     }
 
     #[test]
@@ -411,6 +763,49 @@ mod tests {
     }
 
     #[test]
+    fn release_and_stale_takeover_are_serialized() {
+        use std::sync::{Arc, Barrier};
+
+        for attempt in 0..8 {
+            let d = dir(&format!("release-takeover-{attempt}"));
+            let path = d.join("bsend-state.lock");
+            let lock = RunLock::acquire(&d, "state").unwrap();
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(3 * 3600))
+                .unwrap();
+            let barrier = Arc::new(Barrier::new(3));
+            let takeover_path = path.clone();
+            let takeover_barrier = Arc::clone(&barrier);
+            let takeover = std::thread::spawn(move || {
+                takeover_barrier.wait();
+                take_over_stale(&takeover_path)
+            });
+            let release_barrier = Arc::clone(&barrier);
+            let release = std::thread::spawn(move || {
+                release_barrier.wait();
+                drop(lock);
+            });
+            barrier.wait();
+            let takeover_result = takeover.join().unwrap();
+            if let Err(error) = &takeover_result {
+                assert!(
+                    format!("{error:#}").contains("takeover"),
+                    "边车被正常释放占用时只能失败关闭：{error:#}"
+                );
+            }
+            release.join().unwrap();
+            assert!(!path.exists(), "旧锁释放和陈旧接管不能留下主锁");
+            assert!(
+                !d.join("bsend-state.lock.takeover").exists(),
+                "边车锁必须释放"
+            );
+        }
+    }
+
+    #[test]
     fn coverage_lock_uses_state_lock_in_data_dir() {
         use crate::config::{CoverageSettings, DownloaderSettings};
 
@@ -436,7 +831,13 @@ mod tests {
         };
         let lock = coverage_lock(&cfg).unwrap();
         assert_eq!(lock.path(), d.join("bsend-state.lock"));
+        lock.ensure_owned().unwrap();
         let err = RunLock::acquire(&d, "state").unwrap_err();
         assert!(format!("{err:#}").contains("已有长任务在跑"), "{err:#}");
+        std::fs::write(lock.path(), "pid=999\ntoken=new-owner\n").unwrap();
+        assert!(
+            lock.ensure_owned().is_err(),
+            "CoverageLock 也必须暴露失锁检查"
+        );
     }
 }

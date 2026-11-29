@@ -81,7 +81,7 @@ function Invoke-SwiftBuild($cfg) {
 
 # C ABI 导出符号清单，与 Sources/BoxSendBridge/Exports.swift 里的 @_cdecl 对齐
 $script:AbiExports = @('boxsend_create', 'boxsend_invoke', 'boxsend_free', 'boxsend_set_ocr',
-                       'boxsend_version', 'boxsend_destroy', 'boxsend_last_error')
+                       'boxsend_set_ssh_exec', 'boxsend_version', 'boxsend_destroy', 'boxsend_last_error')
 
 # PE 解析与加载：直接编界面工程里那份源码，脚本和界面看到的永远是同一张导入表
 function Ensure-PeReader {
@@ -92,7 +92,7 @@ function Ensure-PeReader {
 }
 
 # 读 PE 导出表 + 真加载一次的小助手。判空一律 ToInt64() 比 0，别把 IntPtr 丢给 PowerShell
-# 转 bool——「等于 0」和「非 null」两种语义能把「7 个符号全缺」读成「7 个符号全有」，
+# 转 bool——「等于 0」和「非 null」两种语义能把「导出符号全缺」读成「导出符号全有」，
 # 带着空导出表的安装包就是这么混过冒烟测试的。
 
 # 把导出符号情况打进日志并返回缺的名字（空数组 = 齐全）。-FileOnly 只查导出表不加载，
@@ -327,7 +327,7 @@ if ($brokenChain) { throw ('成品里的 DLL 缺依赖：' + ($brokenChain -join
 Step '加载 publish\boxsend-core.dll 冒烟测试'
 $missing = Test-BoxSendExports (Join-Path $out 'boxsend-core.dll')
 if ($missing) { throw ('导出符号缺失：' + ($missing -join ', ')) }
-Write-Host '加载成功，7 个导出符号齐全' -ForegroundColor Green
+Write-Host ('加载成功，' + $script:AbiExports.Count + ' 个导出符号齐全') -ForegroundColor Green
 # ---------- 2.6 真调一次 ----------
 # 导出表齐、LoadLibrary 也过，不代表能用：少一个运行期自己去 LoadLibrary 的依赖、初始化里卡住、
 # 或者头几下就把堆写坏，界面上的表现都是「双击了没窗口也没报错」。这一步把那三下真走一遍。

@@ -34,6 +34,12 @@ jobs:
         with:
           workspaces: rust
 
+      - name: 格式检查（Windows 全 workspace）
+        run: cargo fmt --all -- --check
+
+      - name: Clippy（Windows 全 workspace）
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: 测试（Windows 全量）
         run: cargo test --workspace
 

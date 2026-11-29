@@ -123,6 +123,18 @@ pub fn judge(
     )
 }
 
+/// 比较两份种子的真实 pieces 指纹。清单全等不代表分片内容相同；任一侧没有
+/// 可用 pieces 时返回 `None`，调用方必须转人工，不能把“无法核对”当成相同。
+pub fn same_pieces(local_torrent: &[u8], site_torrent: &[u8]) -> Option<bool> {
+    match (
+        bencode::pieces_hash(local_torrent),
+        bencode::pieces_hash(site_torrent),
+    ) {
+        (Some(local), Some(site)) => Some(local == site),
+        _ => None,
+    }
+}
+
 /// 目录布局比对。`local_paths` 取下载器自己报的文件路径，`site_paths` 取站点 .torrent 里写的。
 pub fn layout(local_paths: &HashSet<String>, site_paths: &HashSet<String>) -> Layout {
     let a = normalize_set(local_paths);
@@ -201,6 +213,10 @@ mod tests {
     use crate::bencode::tests::{enc, BVal};
 
     fn site_torrent(files: &[(&str, i64)], root: &str) -> Vec<u8> {
+        site_torrent_with_pieces(files, root, b"pppppppppppppppppppp")
+    }
+
+    fn site_torrent_with_pieces(files: &[(&str, i64)], root: &str, pieces: &[u8]) -> Vec<u8> {
         let file_dicts: Vec<BVal> = files
             .iter()
             .map(|(p, s)| {
@@ -214,7 +230,10 @@ mod tests {
                 ("files", BVal::L(file_dicts)),
                 ("name", BVal::s(root)),
                 ("piece length", BVal::I(262144)),
-                ("pieces", BVal::s("pppppppppppppppppppp")),
+                (
+                    "pieces",
+                    BVal::s(std::str::from_utf8(pieces).expect("测试 pieces 必须是 ASCII")),
+                ),
             ]),
         )]))
     }
@@ -246,6 +265,32 @@ mod tests {
         let (level, why) = judge(&["deadbeef".to_string()], &local, &st, "SitePack");
         assert_eq!(level, JudgeLevel::SameFiles);
         assert!(why.contains("重新打包"));
+    }
+
+    #[test]
+    fn same_files_still_requires_matching_pieces_fingerprint() {
+        let files = &[("a.mkv", 100), ("s/ch.srt", 5)];
+        let local_torrent = site_torrent_with_pieces(files, "Pack", &[b'l'; 20]);
+        let site_torrent = site_torrent_with_pieces(files, "SitePack", &[b's'; 20]);
+        let local = fingerprint_of_torrent(&local_torrent).unwrap();
+
+        let (level, _) = judge(&["deadbeef".into()], &local, &site_torrent, "SitePack");
+        assert_eq!(level, JudgeLevel::SameFiles, "路径和大小仍只能判到清单相同");
+        assert_eq!(same_pieces(&local_torrent, &site_torrent), Some(false));
+
+        let repacked = site_torrent_with_pieces(files, "OtherPack", &[b'l'; 20]);
+        assert_eq!(same_pieces(&local_torrent, &repacked), Some(true));
+        let missing_pieces = torrent_raw(vec![
+            (
+                "files",
+                BVal::L(vec![BVal::d(vec![
+                    ("length", BVal::I(100)),
+                    ("path", BVal::L(vec![BVal::s("a.mkv")])),
+                ])]),
+            ),
+            ("name", BVal::s("Pack")),
+        ]);
+        assert_eq!(same_pieces(&local_torrent, &missing_pieces), None);
     }
 
     #[test]

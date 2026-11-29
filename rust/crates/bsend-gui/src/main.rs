@@ -19,6 +19,7 @@ mod types;
 mod views;
 mod widgets;
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -33,16 +34,22 @@ use bsend::lock::coverage_lock;
 use bsend::poststats::SitePostStat;
 use bsend::qbittorrent::QBittorrent;
 use bsend::report::DraftRow;
-use bsend::reseed::{request_from_draft, review_reseed, run_reseed};
+use bsend::reseed::{request_from_draft, review_reseed, run_reseed_reviewed, ReviewReport};
 use gpui::{
     div, prelude::*, px, rgb, size, App, Application, AsyncApp, Bounds, FontWeight, SharedString,
     Timer, WeakEntity, Window, WindowBounds, WindowOptions,
 };
 
 use crate::jobs::{
-    pull_cookies_job, run_autopost_job, run_round_job, run_scan, snapshot, test_qb_job,
+    pull_cookies_job, run_autopost_job, run_round_job, run_scan, send_snapshot_or_log, snapshot,
+    test_qb_job,
 };
-use crate::types::{GuiEvent, Job, SiteRow, Snapshot, StatusChip, Tab};
+use crate::types::{DraftIdentity, GuiEvent, Job, ReviewState, SiteRow, Snapshot, StatusChip, Tab};
+
+struct DraftReview {
+    state: ReviewState,
+    report: Option<ReviewReport>,
+}
 
 struct BsendGui {
     config: Arc<Config>,
@@ -52,6 +59,8 @@ struct BsendGui {
     stats: SharedString,
     sites: Vec<SiteRow>,
     drafts: Vec<DraftRow>,
+    /// 每条草稿各自保存审阅状态和实际字段；确认时一次性消费对应凭据。
+    reviews: HashMap<DraftIdentity, DraftReview>,
     post_stats: Vec<SitePostStat>,
     log: Vec<SharedString>,
     tx: Sender<GuiEvent>,
@@ -90,6 +99,7 @@ impl BsendGui {
             stats: "载入中…".into(),
             sites: Vec::new(),
             drafts: Vec::new(),
+            reviews: HashMap::new(),
             post_stats: Vec::new(),
             log: Vec::new(),
             tx,
@@ -129,6 +139,61 @@ impl BsendGui {
         self.sites = s.sites;
         self.drafts = s.drafts;
         self.post_stats = s.post_stats;
+        let current: HashSet<_> = self.drafts.iter().map(DraftIdentity::from).collect();
+        let fingerprint = self.config_fingerprint();
+        let before = self.reviews.len();
+        self.reviews.retain(|identity, review| {
+            current.contains(identity)
+                && match &review.state {
+                    ReviewState::Ready(_) => review.state.can_confirm(identity, &fingerprint),
+                    ReviewState::Failed => true,
+                    ReviewState::NotReviewed => false,
+                }
+        });
+        if self.reviews.len() != before {
+            self.push_log("草稿或配置已变化，原审阅凭据已失效".into());
+        }
+    }
+
+    /// 保留规范化 JSON 原文做精确比较，不依赖可能碰撞的短哈希。
+    fn config_fingerprint(&self) -> String {
+        let cookies: std::collections::BTreeMap<_, _> = self.config.cookies.iter().collect();
+        serde_json::json!({
+            "configPath": self.config_path.to_string_lossy(),
+            "config": &self.raw_config,
+            "cookies": cookies,
+        })
+        .to_string()
+    }
+
+    fn clear_review(&mut self) {
+        self.reviews.clear();
+    }
+
+    fn apply_review_finished(
+        &mut self,
+        identity: DraftIdentity,
+        config_fingerprint: String,
+        result: Result<ReviewReport, String>,
+    ) {
+        let still_current = self.config_fingerprint() == config_fingerprint
+            && self
+                .drafts
+                .iter()
+                .any(|draft| DraftIdentity::from(draft) == identity);
+        if !still_current {
+            self.clear_review();
+            self.push_log("审阅结果已过期：草稿或配置已变化，请重新审阅".into());
+            return;
+        }
+        let (state, report) = match result {
+            Ok(report) if review_passed(&self.config, &identity.target_site, &report) => (
+                ReviewState::approved(identity.clone(), config_fingerprint),
+                Some(report),
+            ),
+            Ok(_) | Err(_) => (ReviewState::Failed, None),
+        };
+        self.reviews.insert(identity, DraftReview { state, report });
     }
 
     fn push_log(&mut self, line: String) {
@@ -162,6 +227,7 @@ impl BsendGui {
 
     /// 重新加载 Config 与原始 JSON（运行中的任务仍用旧 Arc，不受影响）
     fn reload_config(&mut self) {
+        self.clear_review();
         match Config::load(&self.config_path) {
             Ok(cfg) => {
                 self.config = Arc::new(cfg);
@@ -254,16 +320,33 @@ impl BsendGui {
         });
     }
 
-    /// 原生转种：预检 → 上传 → 推种 → 校验 → 格子落账（按钮点击即人工确认）
+    /// 确认当前审阅凭据后，复用同一份字段完成上传、推种、校验和落账。
     fn start_reseed(&mut self, draft: &DraftRow, cx: &mut Context<Self>) {
         if self.busy {
             self.push_log("已有任务在跑，请等它结束".into());
             cx.notify();
             return;
         }
+        let identity = DraftIdentity::from(draft);
+        let fingerprint = self.config_fingerprint();
+        let report = self.reviews.get_mut(&identity).and_then(|review| {
+            if !review.state.consume(&identity, &fingerprint) {
+                return None;
+            }
+            review.report.take()
+        });
+        let Some(report) = report else {
+            self.reviews.remove(&identity);
+            self.push_log(
+                "无法确认转种：当前草稿没有有效审阅，或审阅已失败/过期/消费；请先重新审阅".into(),
+            );
+            cx.notify();
+            return;
+        };
+        self.reviews.remove(&identity);
         self.busy = true;
         self.push_log(format!(
-            "确认转种：{}（{} → {}）。预检 → 上传 → 推种 → 校验，进度见日志",
+            "确认转种：{}（{} → {}）。复用已审阅字段 → 上传 → 推种 → 校验，进度见日志",
             draft.name, draft.source_site, draft.target_site
         ));
         cx.notify();
@@ -292,7 +375,7 @@ impl BsendGui {
                 let mut log = move |line: &str| {
                     let _ = log_tx.send(GuiEvent::Log(line.to_string()));
                 };
-                match run_reseed(&cfg, &qb, &req, &mut index, &mut log, None) {
+                match run_reseed_reviewed(&cfg, &qb, &req, &mut index, &mut log, None, report) {
                     Ok(outcome) => log(&outcome.display()),
                     Err(e) => {
                         log(&format!("转种失败：{e:#}"));
@@ -304,20 +387,20 @@ impl BsendGui {
             if let Err(e) = result {
                 let _ = tx.send(GuiEvent::Log(format!("转种流程中断：{e:#}")));
             }
-            if let Ok(s) = snapshot(&cfg) {
-                let _ = tx.send(GuiEvent::Snapshot(s));
-            }
+            send_snapshot_or_log(&cfg, &tx);
             let _ = tx.send(GuiEvent::Busy(false));
         });
     }
 
-    /// 审阅草稿：跑「源页解析 → 预检 → 构造上传字段」但不提交，字段清单打进日志
+    /// 审阅草稿：跑「源页解析 → 预检 → 构造上传字段」但不提交，字段清单打进日志。
     fn start_review(&mut self, draft: &DraftRow, cx: &mut Context<Self>) {
         if self.busy {
             self.push_log("已有任务在跑，请等它结束".into());
             cx.notify();
             return;
         }
+        let identity = DraftIdentity::from(draft);
+        self.reviews.remove(&identity);
         self.busy = true;
         self.push_log(format!(
             "审阅草稿：{}（{} → {}）。只审不发，字段清单随后打进日志",
@@ -327,6 +410,7 @@ impl BsendGui {
 
         let cfg = self.config.clone();
         let tx = self.tx.clone();
+        let config_fingerprint = self.config_fingerprint();
         let req = request_from_draft(
             &draft.content_key,
             &draft.name,
@@ -335,25 +419,30 @@ impl BsendGui {
             &draft.target_site,
         );
         std::thread::spawn(move || {
-            let result: Result<()> = (|| {
+            let result: Result<ReviewReport> = (|| {
                 let log_tx = tx.clone();
                 let mut log = move |line: &str| {
                     let _ = log_tx.send(GuiEvent::Log(line.to_string()));
                 };
-                let rep = review_reseed(&cfg, &req, &mut log, None)?;
-                for line in rep.render(200).lines() {
+                let report = review_reseed(&cfg, &req, &mut log, None)?;
+                for line in report.render(200).lines() {
                     log(line);
                 }
-                if rep.preflight.ok() {
+                if review_passed(&cfg, &req.target_site, &report) {
                     log("审阅通过：点「确认转种」才会真正提交");
                 } else {
-                    log("审阅未通过：预检有阻断项，补齐后再发");
+                    log("审阅未通过：预检或官方预审有阻断项，补齐后再发");
                 }
-                Ok(())
+                Ok(report)
             })();
-            if let Err(e) = result {
-                let _ = tx.send(GuiEvent::Log(format!("审阅中断：{e:#}")));
+            if let Err(error) = &result {
+                let _ = tx.send(GuiEvent::Log(format!("审阅中断：{error:#}")));
             }
+            let _ = tx.send(GuiEvent::ReviewFinished {
+                identity,
+                config_fingerprint,
+                result: Box::new(result.map_err(|error| format!("{error:#}"))),
+            });
             let _ = tx.send(GuiEvent::Busy(false));
         });
     }
@@ -385,6 +474,11 @@ impl BsendGui {
                             GuiEvent::Snapshot(s) => this.apply_snapshot(s),
                             GuiEvent::Busy(b) => this.busy = b,
                             GuiEvent::CellDone => this.cells_done += 1,
+                            GuiEvent::ReviewFinished {
+                                identity,
+                                config_fingerprint,
+                                result,
+                            } => this.apply_review_finished(identity, config_fingerprint, *result),
                             GuiEvent::ReloadConfig => this.reload_config(),
                         }
                     }
@@ -394,6 +488,16 @@ impl BsendGui {
         )
         .detach();
     }
+}
+
+fn review_passed(cfg: &Config, site_id: &str, report: &ReviewReport) -> bool {
+    report.preflight.ok()
+        && report
+            .audit
+            .as_ref()
+            .map(|audit| audit.passed)
+            .unwrap_or(true)
+        && bsend::gates::all_passed(&bsend::reseed::review_gate_results(cfg, site_id, report))
 }
 
 /// 读原始配置 JSON（失败返回 Null，配置页显示错误而不是崩溃）

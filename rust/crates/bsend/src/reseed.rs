@@ -52,7 +52,8 @@ mod upload;
 use audit::*;
 pub use audit::{
     analyze_prepared, drill_release, drill_upload_form, drill_upload_form_with_rules,
-    pre_audit_supported, run_pre_audit, AuditDetail, AuditVerdict, FormDrill,
+    evaluate_publish_gates, pre_audit_supported, run_pre_audit, AuditDetail, AuditVerdict,
+    FormDrill,
 };
 pub(crate) use form::image_urls_from_descr;
 use form::*;
@@ -812,20 +813,52 @@ fn explicit_series(name: &str, subtitle: &str) -> bool {
     false
 }
 
-/// 按站点通行规范重排标题里的技术参数；只有识别出至少两个技术词才动，
-/// 且遇到 `[...]` 前缀的中文标题直接原样返回，避免打乱方括号结构。
-fn reorder_release_title(name: &str, completed: bool) -> String {
-    if name.contains('[') || name.contains(']') {
-        return name.to_string();
+fn release_title_separator(name: &str) -> Option<char> {
+    let mut bracket_depth = 0usize;
+    let mut has_dot = false;
+    for ch in name.chars() {
+        match ch {
+            '[' => bracket_depth += 1,
+            ']' => bracket_depth = bracket_depth.saturating_sub(1),
+            ' ' if bracket_depth == 0 => return Some(' '),
+            '.' if bracket_depth == 0 => has_dot = true,
+            _ => {}
+        }
     }
-    let sep = if name.contains(' ') {
-        ' '
-    } else if name.contains('.') {
-        '.'
-    } else {
+    has_dot.then_some('.')
+}
+
+/// 方括号片段保持不透明：分隔符即使出现在标签内部，也不能切开它。
+fn release_title_tokens(name: &str, separator: char) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let mut start = 0usize;
+    let mut bracket_depth = 0usize;
+    for (index, ch) in name.char_indices() {
+        match ch {
+            '[' => bracket_depth += 1,
+            ']' => bracket_depth = bracket_depth.saturating_sub(1),
+            _ if ch == separator && bracket_depth == 0 => {
+                if index > start {
+                    tokens.push(&name[start..index]);
+                }
+                start = index + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    if start < name.len() {
+        tokens.push(&name[start..]);
+    }
+    tokens
+}
+
+/// 按站点通行规范重排标题里的技术参数；方括号标签作为不透明片段保留，
+/// 只重排其外部技术词。识别出至少两个技术词才动，完结标题仍删除 `Complete`。
+fn reorder_release_title(name: &str, completed: bool) -> String {
+    let Some(sep) = release_title_separator(name) else {
         return name.to_string();
     };
-    let tokens: Vec<&str> = name.split(sep).filter(|t| !t.is_empty()).collect();
+    let tokens = release_title_tokens(name, sep);
     let mut base: Vec<&str> = Vec::new();
     let mut tech: Vec<(u8, usize, &str)> = Vec::new();
     let mut group: Option<&str> = None;
@@ -898,14 +931,10 @@ fn normalize_release_title_for(name: &str, completed: bool) -> String {
 /// LongPT 的实站标题把地区写在片源前：`1080p USA Blu-ray AVC ...`。
 /// 通用重排按“分辨率 → 片源 → 地区”排，到了这个站再把地区挪回片源前。
 fn longpt_region_before_source(name: &str) -> String {
-    let sep = if name.contains(' ') {
-        ' '
-    } else if name.contains('.') {
-        '.'
-    } else {
+    let Some(sep) = release_title_separator(name) else {
         return name.to_string();
     };
-    let mut tokens: Vec<&str> = name.split(sep).filter(|t| !t.is_empty()).collect();
+    let mut tokens = release_title_tokens(name, sep);
     let Some(source_idx) = tokens.iter().position(|t| tech_rank(t) == Some(2)) else {
         return name.to_string();
     };
@@ -2246,16 +2275,31 @@ fn pick_exported_member(
     );
 }
 
-/// Derive the sibling `details.php?id=N` link from a `download.php?id=N` URL.
+/// 从实际下载 URL 推导同目录的 `details.php?id=N`；不能按站点根目录拼，
+/// 否则 `/pt/download.php` 的新种会被旧根目录详情页覆盖。
 fn detail_from_download(download_url: &str, base: &Url) -> Option<String> {
-    let marker = "download.php?id=";
-    let pos = download_url.find(marker)?;
-    let after = &download_url[pos + marker.len()..];
-    let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
+    let download = base.join(download_url).ok()?;
+    if download.path().rsplit('/').next() != Some("download.php") {
         return None;
     }
-    Some(resolve_url(&format!("details.php?id={digits}"), base))
+    let id = download
+        .query_pairs()
+        .find(|(name, _)| name == "id")
+        .map(|(_, value)| value.into_owned())
+        .filter(|value| !value.is_empty() && value.chars().all(|ch| ch.is_ascii_digit()))?;
+    Some(
+        download
+            .join(&format!("details.php?id={id}"))
+            .ok()?
+            .to_string(),
+    )
+}
+
+/// 从搜索命中的新详情页同步推导下载地址，避免旧回包的 download id 再覆盖新种。
+fn download_from_detail(detail_url: &str) -> Option<String> {
+    let detail = Url::parse(detail_url).ok()?;
+    let id = crate::sites::nexusphp::detail_id(detail_url)?;
+    Some(resolve_url(&format!("download.php?id={id}"), &detail))
 }
 
 /// 上传页归类后的中止文案；静态表单返回 None，继续走字段构造。
@@ -2661,6 +2705,28 @@ pub fn run_reseed(
     run_reseed_impl(cfg, qb, req, index, log, throttle, None)
 }
 
+/// 审阅展示与自动发种事件共用：按配置规则检查最终提交字段。
+pub fn review_gate_results(
+    cfg: &Config,
+    site_id: &str,
+    review: &ReviewReport,
+) -> Vec<crate::gates::GateResult> {
+    let site_name = cfg
+        .sites
+        .iter()
+        .find(|site| site.id == site_id)
+        .map(|site| site.name.as_str())
+        .unwrap_or(site_id);
+    evaluate_publish_gates(
+        site_id,
+        site_name,
+        &cfg.coverage.rules_for(site_id),
+        &review.prepared,
+        &review.info,
+        review.audit.as_ref().map(|audit| audit.passed),
+    )
+}
+
 /// 用审阅产物直发（BUG-M7）：跳过源页/上传页/官方预审的二次抓取，
 /// 提交字段与门禁判定完全同一份，消除「门禁通过的那份 ≠ 真正上传的那份」。
 pub fn run_reseed_reviewed(
@@ -2844,8 +2910,10 @@ fn run_reseed_inner(
     };
     // 自动发种路径：直接复用审阅产物（同一份字段），不再二次抓源页/上传页。
     // 单发/CLI --yes 没有审阅产物，仍走 prepare_released 的现场构造。
+    let mut audit_passed = None;
     let (rel, prepared_from_review) = match review {
         Some(rep) => {
+            audit_passed = rep.audit.as_ref().map(|audit| audit.passed);
             let Some(carry) = rep.carry else {
                 bail!("审阅产物缺少发布载荷，不能直发（请重新审阅后再发）");
             };
@@ -3106,6 +3174,7 @@ fn run_reseed_inner(
                                 v.total_score
                             );
                         }
+                        audit_passed = Some(true);
                     }
                     Err(e) => log(&format!("官方预审接口异常（{e:#}），按本地预检继续")),
                 }
@@ -3118,6 +3187,22 @@ fn run_reseed_inner(
     // 审阅页会显示，但 `--yes`/自动发种如果只看预检就会漏过去。
     if !prep.required_gaps.is_empty() {
         bail!("本地规则阻断，未上传：{}", prep.required_gaps.join("；"));
+    }
+    let gate_results = evaluate_publish_gates(
+        &tgt.site_id,
+        &tgt.site_name,
+        &cfg.coverage.rules_for(&tgt.site_id),
+        &prep,
+        &info,
+        audit_passed,
+    );
+    if !crate::gates::all_passed(&gate_results) {
+        for gate in &gate_results {
+            if gate.verdict == crate::gates::Verdict::Block {
+                log(&format!("发布门禁·阻断：{}：{}", gate.gate, gate.message));
+            }
+        }
+        bail!("发布门禁未通过，未上传；补齐后重新审阅");
     }
 
     // 杏坛站规要求封面走官方图床：正式提交前把简介第一张图转存；
@@ -3479,7 +3564,12 @@ fn run_reseed_inner(
                 log,
                 &mut held,
             ) {
+                // 搜索已经核对并下载了新种：详情、下载地址和审核页状态都必须一起切到新 id，
+                // 不能留着旧回包的 download.php，否则后面推导详情页时会把新种覆盖回旧种。
+                download_url = download_from_detail(&found_detail);
                 detail_url = Some(found_detail);
+                page_seen = false;
+                page_mark = None;
                 tdata = Some(found_data);
             } else if let Some((found_detail, mark, why)) = held {
                 return review_hold_outcome(

@@ -59,6 +59,78 @@ pub(crate) struct Snapshot {
     pub(crate) post_stats: Vec<bsend::poststats::SitePostStat>,
 }
 
+/// 草稿身份参与审阅凭据校验，字段任一变化都不能沿用旧审阅。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct DraftIdentity {
+    pub(crate) content_key: String,
+    pub(crate) name: String,
+    pub(crate) target_site: String,
+    pub(crate) source_site: String,
+    pub(crate) source_url: String,
+}
+
+impl From<&DraftRow> for DraftIdentity {
+    fn from(draft: &DraftRow) -> Self {
+        Self {
+            content_key: draft.content_key.clone(),
+            name: draft.name.clone(),
+            target_site: draft.target_site.clone(),
+            source_site: draft.source_site.clone(),
+            source_url: draft.source_url.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ReviewApproval {
+    identity: DraftIdentity,
+    config_fingerprint: String,
+}
+
+impl ReviewApproval {
+    fn new(identity: DraftIdentity, config_fingerprint: String) -> Self {
+        Self {
+            identity,
+            config_fingerprint,
+        }
+    }
+
+    fn matches(&self, identity: &DraftIdentity, config_fingerprint: &str) -> bool {
+        self.identity == *identity && self.config_fingerprint == config_fingerprint
+    }
+}
+
+/// 纯审阅状态；通过的 `ReviewReport` 由视图层与本状态成对保存。
+#[derive(Default)]
+pub(crate) enum ReviewState {
+    #[default]
+    NotReviewed,
+    Failed,
+    Ready(ReviewApproval),
+}
+
+impl ReviewState {
+    pub(crate) fn approved(identity: DraftIdentity, config_fingerprint: String) -> Self {
+        Self::Ready(ReviewApproval::new(identity, config_fingerprint))
+    }
+
+    pub(crate) fn can_confirm(&self, identity: &DraftIdentity, config_fingerprint: &str) -> bool {
+        matches!(self, Self::Ready(approval) if approval.matches(identity, config_fingerprint))
+    }
+
+    /// 校验和消费必须一次完成，确认入口取走报告后不能再次提交。
+    pub(crate) fn consume(&mut self, identity: &DraftIdentity, config_fingerprint: &str) -> bool {
+        let can_consume = match self {
+            Self::Ready(approval) => approval.matches(identity, config_fingerprint),
+            Self::NotReviewed | Self::Failed => false,
+        };
+        if can_consume {
+            *self = Self::NotReviewed;
+        }
+        can_consume
+    }
+}
+
 pub(crate) enum GuiEvent {
     Log(String),
     Snapshot(Snapshot),
@@ -67,4 +139,79 @@ pub(crate) enum GuiEvent {
     CellDone,
     /// CookieCloud 拉取合并后通知视图热重载配置
     ReloadConfig,
+    ReviewFinished {
+        identity: DraftIdentity,
+        config_fingerprint: String,
+        result: Box<Result<bsend::reseed::ReviewReport, String>>,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft() -> DraftRow {
+        DraftRow {
+            content_key: "content-1".into(),
+            name: "Example.2026".into(),
+            target_site: "target".into(),
+            source_site: "source".into(),
+            source_url: "https://source.example/1".into(),
+        }
+    }
+
+    fn ready_review() -> ReviewState {
+        ReviewState::Ready(ReviewApproval::new(
+            DraftIdentity::from(&draft()),
+            "config-a".into(),
+        ))
+    }
+
+    #[test]
+    fn unreviewed_draft_cannot_be_confirmed() {
+        let identity = DraftIdentity::from(&draft());
+        let mut state = ReviewState::NotReviewed;
+        assert!(!state.can_confirm(&identity, "config-a"));
+        assert!(!state.consume(&identity, "config-a"));
+    }
+
+    #[test]
+    fn failed_review_cannot_be_confirmed() {
+        let identity = DraftIdentity::from(&draft());
+        let mut state = ReviewState::Failed;
+        assert!(!state.can_confirm(&identity, "config-a"));
+        assert!(!state.consume(&identity, "config-a"));
+    }
+
+    #[test]
+    fn config_change_invalidates_review_approval() {
+        let identity = DraftIdentity::from(&draft());
+        let mut state = ready_review();
+        assert!(!state.can_confirm(&identity, "config-b"));
+        assert!(!state.consume(&identity, "config-b"));
+        assert!(
+            state.can_confirm(&identity, "config-a"),
+            "失效结果不应消费原凭据"
+        );
+    }
+
+    #[test]
+    fn draft_change_invalidates_review_approval() {
+        let mut changed = draft();
+        changed.source_url = "https://source.example/2".into();
+        let changed_identity = DraftIdentity::from(&changed);
+        let mut state = ready_review();
+        assert!(!state.can_confirm(&changed_identity, "config-a"));
+        assert!(!state.consume(&changed_identity, "config-a"));
+    }
+
+    #[test]
+    fn current_review_can_only_be_confirmed_once() {
+        let identity = DraftIdentity::from(&draft());
+        let mut state = ready_review();
+        assert!(state.can_confirm(&identity, "config-a"));
+        assert!(state.consume(&identity, "config-a"));
+        assert!(!state.can_confirm(&identity, "config-a"));
+        assert!(!state.consume(&identity, "config-a"));
+    }
 }

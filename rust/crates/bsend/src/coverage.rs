@@ -135,6 +135,60 @@ fn is_checking(state: &str) -> bool {
     )
 }
 
+/// `progress=1` 也可能是暂停、排队或重新校验；只有真正处于上传/做种态才继续核 tracker。
+pub(crate) fn is_active_seeding_state(state: &str) -> bool {
+    matches!(state, "uploading" | "stalledUP" | "forcedUP")
+}
+
+/// qB 层的做种证据：进度完成、活动上传态、只挂目标站 tracker，且目标 tracker
+/// 明确 `status=2`。异站回包、暂停态和 status=1/4 都不能替代目标站确认；
+/// DHT/PeX/LSD 等无法解析成 URL 的伪 tracker 忽略。
+pub(crate) fn qb_seeding_evidence(
+    progress: f64,
+    state: &str,
+    infos: &[crate::qbittorrent::TrackerInfo],
+    target_hosts: &[String],
+) -> (bool, String) {
+    if progress < 1.0 {
+        return (
+            false,
+            format!("本地校验到 {:.0}%，还没完成", progress * 100.0),
+        );
+    }
+    if !is_active_seeding_state(state) {
+        return (false, format!("下载器状态是 {state}，不是正在做种"));
+    }
+    let tracker_host = |url: &str| {
+        url::Url::parse(url)
+            .ok()
+            .and_then(|parsed| parsed.host_str().map(str::to_string))
+    };
+    let is_target_host = |host: &str| {
+        target_hosts
+            .iter()
+            .any(|target| crate::sites::host_matches(host, target))
+    };
+    let target: Vec<crate::qbittorrent::TrackerInfo> = infos
+        .iter()
+        .filter(|info| tracker_host(&info.url).is_some_and(|host| is_target_host(&host)))
+        .cloned()
+        .collect();
+    if target.is_empty() {
+        return (false, "qB 里没有目标站 tracker".into());
+    }
+    if infos
+        .iter()
+        .any(|info| tracker_host(&info.url).is_some_and(|host| !is_target_host(&host)))
+    {
+        return (
+            false,
+            "qB 里还挂着异站 tracker，不满足单站点做种口径".into(),
+        );
+    }
+    let note = crate::qbittorrent::tracker_status_note(&target);
+    (target.iter().any(|info| info.status == 2), note)
+}
+
 /// 一轮的运行选项
 #[derive(Debug, Clone, Default)]
 pub struct RoundOptions {
@@ -180,30 +234,47 @@ fn insert_done_cell(
     }
     if let Some(src) = source {
         if let Some(e) = index.contents.get_mut(key) {
-            e.source = Some(src.clone());
+            if src.is_resolved()
+                || e.source
+                    .as_ref()
+                    .is_none_or(|current| !current.is_resolved())
+            {
+                e.source = Some(src.clone());
+            }
         }
     }
     if let Some(e) = index.contents.get_mut(key) {
-        e.coverage.insert(
-            site_id.to_string(),
-            SiteCoverage {
-                status,
-                at: now,
-                url: url.map(|s| s.to_string()),
-                note: if note.is_empty() {
-                    None
-                } else {
-                    Some(note.to_string())
-                },
-                // 目标种 hash 不是一次性凭据：后面每轮做种核验都要靠它在下载器里找回那条种子。
-                // 只要调用方给了就保留；没给（普通扫描结论）就是 None。
-                verify_hash: verify_hash.map(|s| s.to_string()),
-                last_seed_check: None,
-                last_review_check: None,
-                review_fixed_at: None,
-                review_fixed_reason: None,
+        let mut cell = SiteCoverage {
+            status,
+            at: now,
+            url: url.map(|s| s.to_string()),
+            note: if note.is_empty() {
+                None
+            } else {
+                Some(note.to_string())
             },
-        );
+            // 目标种 hash 不是一次性凭据：后面每轮做种核验都要靠它在下载器里找回那条种子。
+            // 只要调用方给了就保留；没给（普通扫描结论）就是 None。
+            verify_hash: verify_hash.map(|s| s.to_string()),
+            last_seed_check: None,
+            last_review_check: None,
+            review_fixed_at: None,
+            review_fixed_reason: None,
+        };
+        if matches!(
+            status,
+            CoverageStatus::Assisted
+                | CoverageStatus::Reseeded
+                | CoverageStatus::Verifying
+                | CoverageStatus::Seeding
+        ) {
+            let posted_here = posted_here_for_cell(&cell);
+            cell.note = cell
+                .note
+                .as_deref()
+                .map(|note| note_with_seed_origin(note, posted_here));
+        }
+        e.coverage.insert(site_id.to_string(), cell);
     }
     Ok(())
 }
@@ -233,8 +304,11 @@ pub fn run_round_locked(
     index: &mut ContentIndex,
     mut emit: impl FnMut(Event),
     opts: RoundOptions,
-    _lock: &crate::lock::CoverageLock,
+    lock: &crate::lock::CoverageLock,
 ) -> Result<RoundReport> {
+    // 必须先验证锁和账本再碰下载器或站点；坏账本的空视图不能用来扫描和排队。
+    lock.ensure_owned()?;
+    index.ensure_loaded()?;
     let mut report = RoundReport::default();
     let t0 = now();
 
@@ -276,46 +350,15 @@ pub fn run_round_locked(
         .filter(|s| opts.site_filter.as_ref().is_none_or(|f| f.contains(&s.id)))
         .collect();
 
-    // ---- 2 已做种标记（tracker hosts ∩ 参与站点 → Seeding，零请求）----
-    for entry in index.contents.values_mut() {
-        for site in &active_sites {
-            if !entry.tracker_hosts.iter().any(|h| site.matches_tracker(h)) {
-                continue;
-            }
-            let cur = entry.coverage.get(&site.id).map(|c| c.status);
-            // 已辅/已转/校验中/否决是更强的结论，别被覆盖。
-            // 站点审核相关的三条同理：qB 里挂着该站 tracker，不代表站上还在审/没删这条种子
-            // （实测熊猫 141276：qB 还挂着 tracker，站上详情页已经报“没有该ID的种子”）。
-            let overwrite = !matches!(
-                cur,
-                Some(CoverageStatus::Assisted)
-                    | Some(CoverageStatus::Reseeded)
-                    | Some(CoverageStatus::Verifying)
-                    | Some(CoverageStatus::Rejected)
-            ) && !cur.is_some_and(|s| s.is_review_related());
-            if overwrite && cur != Some(CoverageStatus::Seeding) {
-                entry.coverage.insert(
-                    site.id.clone(),
-                    SiteCoverage {
-                        status: CoverageStatus::Seeding,
-                        at: t0,
-                        url: None,
-                        note: Some("下载器里这条种子挂着该站 tracker".to_string()),
-                        verify_hash: None,
-                        last_seed_check: None,
-                        last_review_check: None,
-                        review_fixed_at: None,
-                        review_fixed_reason: None,
-                    },
-                );
-            }
-        }
-    }
-
     // ---- 2b 收尾上一轮「校验中」的格子（主线程直查下载器，不花站点预算）----
     if !opts.dry_run {
         for entry in index.contents.values_mut() {
             for site in &active_sites {
+                let target_hosts = adapters
+                    .iter()
+                    .find(|adapter| adapter.site_id == site.id)
+                    .map(|adapter| adapter.announce_hosts.as_slice())
+                    .unwrap_or(&[]);
                 let (vh, backfilled, posted_here) = {
                     let Some(cell) = entry.coverage.get(&site.id) else {
                         continue;
@@ -323,7 +366,7 @@ pub fn run_round_locked(
                     if cell.status != CoverageStatus::Verifying {
                         continue;
                     }
-                    let posted_here = cell.note.as_deref().is_some_and(verifying_was_posted_here);
+                    let posted_here = posted_here_for_cell(cell);
                     match cell.verify_hash.clone().filter(|h| !h.is_empty()) {
                         Some(h) => (h, false, posted_here),
                         // 旧数据兼容：早期“100% 但 tracker 未确认”的格子没有落 verifyHash，
@@ -340,7 +383,8 @@ pub fn run_round_locked(
                         }
                     }
                 };
-                let verdict = collect_verifying(qb.as_ref(), &vh, &cfg.coverage, posted_here);
+                let verdict =
+                    collect_verifying(qb.as_ref(), &vh, &cfg.coverage, posted_here, target_hosts);
                 if backfilled {
                     if let Some(cell) = entry.coverage.get_mut(&site.id) {
                         cell.verify_hash = Some(vh.clone());
@@ -354,9 +398,10 @@ pub fn run_round_locked(
                     let Some(cell) = entry.coverage.get_mut(&site.id) else {
                         continue;
                     };
+                    let persisted_note = note_preserving_seed_origin(cell, &note);
                     cell.status = status;
                     cell.at = t0;
-                    cell.note = Some(note.clone());
+                    cell.note = Some(persisted_note);
                     cell.verify_hash = if status == CoverageStatus::Failed {
                         None
                     } else {
@@ -409,6 +454,13 @@ pub fn run_round_locked(
         };
         let mut uncovered = 0;
         for site in &active_sites {
+            // 下载器列表里的 tracker host 只用于 qB 覆盖/缺口预筛：命中就零请求跳过，
+            // 但不写 Seeding。列表没有暂停态、tracker 回包和站点同伴表证据，写了反而会
+            // 制造无 URL、无 verify_hash、后续无法核验的假终态。既有正面/审核结论保持不动。
+            if entry.tracker_hosts.iter().any(|h| site.matches_tracker(h)) {
+                report.preskipped += 1;
+                continue;
+            }
             let skip = match entry.coverage.get(&site.id).map(|c| c.status) {
                 // 终态（含 verifying——校验中格子由收尾 pass 负责）零请求跳过
                 Some(s) if s.is_settled() => true,
@@ -488,6 +540,7 @@ pub fn run_round_locked(
         .map(|p| p.to_path_buf())
         .unwrap_or_default();
     let pieces = Arc::new(Mutex::new(PiecesApi::load(&pieces_dir, &cfg.cookies)));
+    let lock_guard = lock.guard();
     let mut handles = Vec::new();
     for _ in 0..n_workers {
         let (pool, throttle, fp_cache, source_cache, qb) = (
@@ -500,6 +553,7 @@ pub fn run_round_locked(
         let pieces = pieces.clone();
         let (adapters, tx, cov, dl) = (adapters.clone(), tx.clone(), cov.clone(), dl.clone());
         let dry_run = opts.dry_run;
+        let lock_guard = lock_guard.clone();
         handles.push(thread::spawn(move || {
             worker_loop(
                 pool,
@@ -513,6 +567,7 @@ pub fn run_round_locked(
                 dl,
                 dry_run,
                 pieces,
+                lock_guard,
             )
         }));
     }
@@ -587,6 +642,7 @@ pub fn run_round_locked(
             emit(Event::Log("一个站 worker 异常退出（本轮继续）".to_string()));
         }
     }
+    lock.ensure_owned()?;
     lock_unpoisoned(&pieces).save().ok();
     for kind in [BudgetKind::Search, BudgetKind::Source, BudgetKind::Upload] {
         report.budget.insert(
@@ -595,6 +651,7 @@ pub fn run_round_locked(
         );
     }
     if opts.writes_index() {
+        lock.ensure_owned()?;
         index.save()?;
     }
     Ok(report)
@@ -615,6 +672,7 @@ fn worker_loop(
     dl: Arc<DownloaderSettings>,
     dry_run: bool,
     pieces: Arc<Mutex<PiecesApi>>,
+    lock_guard: crate::lock::LockGuard,
 ) {
     loop {
         // 认领一个站的队列（整站串行，保持本站节奏）
@@ -627,8 +685,22 @@ fn worker_loop(
             )));
             continue;
         };
+        if let Err(error) = lock_guard.ensure_owned() {
+            let _ = tx.send(Event::Log(format!(
+                "[{}] 已失锁，停止站点请求：{error:#}",
+                site_id
+            )));
+            return;
+        }
         let hits = prefetch_pieces(&site_id, adapter, &qb, &pieces, &items, &throttle);
         for item in items {
+            if let Err(error) = lock_guard.ensure_owned() {
+                let _ = tx.send(Event::Log(format!(
+                    "[{}] 已失锁，停止「{}」的下载器/站点操作：{error:#}",
+                    site_id, item.name
+                )));
+                return;
+            }
             let ev = process_item(
                 &item,
                 &site_id,
@@ -643,6 +715,7 @@ fn worker_loop(
                 dry_run,
                 &hits,
                 &pieces,
+                &lock_guard,
             );
             let _ = tx.send(ev);
         }
@@ -708,6 +781,11 @@ fn resolve_source_by_pieces(
             Ok(d) => d,
             Err(_) => continue,
         };
+        // API 命中只是线索：下载回来的种子必须仍带查询时那份 pieces 指纹，
+        // 否则同名/同清单但分片不同的条目会被误当成源种。
+        if bencode::pieces_hash(&data).as_deref() != Some(ph.as_str()) {
+            continue;
+        }
         let (level, note) = matcher::judge(&item.hashes, fp, &data, &page.name);
         match level {
             JudgeLevel::SameHash { .. } | JudgeLevel::SameFiles => {
@@ -946,6 +1024,7 @@ fn process_item(
     dry_run: bool,
     pieces_hits: &std::collections::HashMap<String, (String, String)>,
     pieces: &Arc<Mutex<PiecesApi>>,
+    lock_guard: &crate::lock::LockGuard,
 ) -> Event {
     let done = |status: CoverageStatus, note: String| Event::ItemDone {
         site_id: site_id.to_string(),
@@ -1001,7 +1080,7 @@ fn process_item(
                 let (level, why) = matcher::judge(&item.hashes, &fp, &data, &item.name);
                 return finish_judged(
                     item, site_id, qb, cov, dl, &data, detail_url, &fp, level, why, dry_run, done,
-                    done_url,
+                    done_url, lock_guard,
                 );
             }
         }
@@ -1012,6 +1091,9 @@ fn process_item(
     // 按请求领号（gate），而不是按 search 调用领号——否则 5 个查询会在 1 秒内连发。
     let gate_site = site_id.to_string();
     let mut gate = move || throttle.acquire(&gate_site, BudgetKind::Search);
+    if let Err(error) = lock_guard.ensure_owned() {
+        return skipped(&format!("已失锁，停止站点检索：{error:#}"));
+    }
     let mut found =
         match adapter.search_sized(&item.name, "", false, "", Some(fp.total_size), &mut gate) {
             Ok(SearchOutcome::Hit(h)) => Some(h),
@@ -1120,6 +1202,7 @@ fn process_item(
         dry_run,
         done,
         done_url,
+        lock_guard,
     )
 }
 
@@ -1155,7 +1238,36 @@ fn finish_judged(
     dry_run: bool,
     done: impl Fn(CoverageStatus, String) -> Event,
     done_url: impl Fn(CoverageStatus, String, String) -> Event,
+    lock_guard: &crate::lock::LockGuard,
 ) -> Event {
+    if let Err(error) = lock_guard.ensure_owned() {
+        return Event::ItemSkipped {
+            site_id: site_id.to_string(),
+            key: item.key.clone(),
+            reason: format!("已失锁，停止种子比对和推送：{error:#}"),
+        };
+    }
+    // skipHashCheck 只控制 qB 添加后的校验，不能绕过这里的内容一致性判定。
+    // 同路径同大小但 pieces 不同的种子一旦放行，qB 会按错误分片重下一整份。
+    if matches!(level, JudgeLevel::SameFiles) && cov.auto_accept_same_files {
+        match same_files_pieces_match(qb, &item.rep_hash, data) {
+            Ok(true) => {}
+            Ok(false) => {
+                return done_url(
+                    CoverageStatus::OtherVersion,
+                    "文件清单相同但 pieces 指纹不同，属于其他版本，未加入下载器".into(),
+                    detail_url.to_string(),
+                );
+            }
+            Err(reason) => {
+                return done_url(
+                    CoverageStatus::ReviewPending,
+                    format!("{reason}；不能自动采纳，待人工核对"),
+                    detail_url.to_string(),
+                );
+            }
+        }
+    }
     match level {
         // 名字像但总大小/文件数完全不同：分集 vs 全集、不同分辨率/压制组。
         // 这不是「待人工确认」，补不了，直接落其他版本。
@@ -1191,10 +1303,23 @@ fn finish_judged(
                 // 复用既有内容目录（layout 模块按实时 savePath/文件清单决定）
                 Layout::Same | Layout::RootDiffers => push_tail(
                     item, site_id, qb, cov, dl, data, detail_url, &why, dry_run, done_url,
+                    lock_guard,
                 ),
             }
         }
     }
+}
+
+fn same_files_pieces_match(
+    qb: &QBittorrent,
+    local_hash: &str,
+    site_torrent: &[u8],
+) -> std::result::Result<bool, String> {
+    let local_torrent = qb
+        .export_torrent(local_hash)
+        .map_err(|error| format!("本地种子导出失败，无法核对 pieces（{error:#}）"))?;
+    matcher::same_pieces(&local_torrent, site_torrent)
+        .ok_or_else(|| "本地或站点种子缺少可用 pieces，无法核对真实分片指纹".to_string())
 }
 
 /// 统一推送尾巴（方案第七节）：暂停添加 → 轮询校验 → 满 100% 才启动；不满按设置回滚
@@ -1211,7 +1336,15 @@ fn push_tail(
     why: &str,
     dry_run: bool,
     done_url: impl Fn(CoverageStatus, String, String) -> Event,
+    lock_guard: &crate::lock::LockGuard,
 ) -> Event {
+    if let Err(error) = lock_guard.ensure_owned() {
+        return Event::ItemSkipped {
+            site_id: site_id.to_string(),
+            key: item.key.clone(),
+            reason: format!("已失锁，不往下载器加种子：{error:#}"),
+        };
+    }
     // 限速按辅种这台自己那份逐站表算
     let limit = dl
         .site_up_limits
@@ -1266,12 +1399,14 @@ fn push_tail(
         add.id
     };
     if add.already {
-        // 「已存在于下载器」回执：tracker 补挂结果带进格子备注。
-        // 只有 already 才走终态捷径——新加种的 note（限速未生效/missingFiles）
-        // 不是「已存在」，必须继续 start + 校验，否则会永远暂停不作种。
+        // 409/already 只证明 qB 已有同 hash，不证明原种只挂目标站、正在上传或
+        // tracker 已回包。单 tracker 策略下又不改原种，只能保守跳过并留人工核验。
         return done_url(
-            CoverageStatus::Assisted,
-            format!("{}（{why}）", add.note),
+            CoverageStatus::SameHashSkip,
+            format!(
+                "{}（{why}）；本地已有同 hash，本站做种情况需人工核验",
+                add.note
+            ),
             detail_url.to_string(),
         );
     }
@@ -1290,11 +1425,18 @@ fn push_tail(
             if progress >= 0.999 {
                 // 核对通过：解除兜底限速，种子已经在跑（做种中）
                 let _ = qb.set_download_limit(&site_hash, 0);
-                return done_url(
-                    CoverageStatus::Assisted,
-                    format!("校验到 100%，已在做种（{why}）{add_note_suffix}"),
-                    detail_url.to_string(),
-                );
+                // 第一次推送只证明本地校验完成；暂停、tracker 未回包、同伴表未见自己
+                // 都还不能算已做种。保留 hash 和详情页，后续统一交给 check_seeding 核验。
+                return Event::ItemDone {
+                    site_id: site_id.to_string(),
+                    key: item.key.clone(),
+                    status: CoverageStatus::Verifying,
+                    url: Some(detail_url.to_string()),
+                    note: format!("补挂种子校验到 100%，等待做种核验（{why}）{add_note_suffix}"),
+                    source: None,
+                    draft: None,
+                    verify_hash: Some(site_hash),
+                };
             }
             // 校验跑完仍不满：文件对不上——先停住再决定去留，别让它开始重下
             if waited > 0 && !is_checking(&state) {
@@ -1331,7 +1473,7 @@ fn push_tail(
         status: CoverageStatus::Verifying,
         url: Some(detail_url.to_string()),
         note: format!(
-            "校验还没跑完（等了 {} 秒），下一轮接着收尾（{why}）",
+            "补挂种子校验还没跑完（等了 {} 秒），下一轮接着收尾（{why}）",
             cov.verify_wait_sec
         ),
         source: None,
@@ -1520,60 +1662,97 @@ fn reseed_arm(
     }
 }
 
+const ASSISTED_ORIGIN_SUFFIX: &str = "\n[做种来源:辅种]";
+const POSTED_ORIGIN_SUFFIX: &str = "\n[做种来源:发种]";
+
+/// 备注末尾的显式来源标记；旧记录没有标记时仍按状态和旧文案兼容。
+pub(crate) fn posted_origin_from_note(note: &str) -> Option<bool> {
+    if note.ends_with(ASSISTED_ORIGIN_SUFFIX) {
+        Some(false)
+    } else if note.ends_with(POSTED_ORIGIN_SUFFIX) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn note_with_seed_origin(note: &str, posted_here: bool) -> String {
+    let note = note
+        .strip_suffix(ASSISTED_ORIGIN_SUFFIX)
+        .or_else(|| note.strip_suffix(POSTED_ORIGIN_SUFFIX))
+        .unwrap_or(note);
+    let suffix = if posted_here {
+        POSTED_ORIGIN_SUFFIX
+    } else {
+        ASSISTED_ORIGIN_SUFFIX
+    };
+    format!("{note}{suffix}")
+}
+
+pub(crate) fn posted_here_for_cell(cell: &SiteCoverage) -> bool {
+    if let Some(posted_here) = cell.note.as_deref().and_then(posted_origin_from_note) {
+        return posted_here;
+    }
+    match cell.status {
+        CoverageStatus::Assisted => false,
+        CoverageStatus::Reseeded => true,
+        CoverageStatus::Verifying => cell
+            .note
+            .as_deref()
+            .is_none_or(|note| verifying_was_posted_here(note) || !note.contains("补挂")),
+        _ => true,
+    }
+}
+
+pub(crate) fn note_preserving_seed_origin(cell: &SiteCoverage, note: &str) -> String {
+    note_with_seed_origin(note, posted_here_for_cell(cell))
+}
+
 /// 判断“校验中”格子是不是本站新发种：新发种推送写“已发布并挂回…”，
 /// 后续复核保留“本站新发种…”；跨站补挂写“补挂种子…”或旧版通用文案。
 pub(crate) fn verifying_was_posted_here(note: &str) -> bool {
+    if let Some(posted_here) = posted_origin_from_note(note) {
+        return posted_here;
+    }
     note.starts_with("已发布并挂回") || note.starts_with("本站新发种")
 }
 
-/// 校验中格子的收尾判定（方案第七节「下一轮收尾」）：满 100% 且目标 tracker
-/// `status=2` → 启动并记为已做种；满 100% 但 tracker 没回包 → 继续留在校验中，
-/// 下一轮再问；校验完仍不满 → 按 removeOnVerifyFail 回滚或保持暂停；还在校验/
-/// 这次查询没通 → None（下轮再看）。qB 查询不过站点预算。
-///
-/// `posted_here` 区分本站新发种和跨站补挂：同样是“校验 100% 且 tracker 已回包”，
-/// 新发种收尾成 `Reseeded`，已有条目补挂收尾成 `Assisted`。
+/// 校验中格子的 qB 收尾：校验不满时按设置回滚；已满时只恢复上传并保留
+/// `Verifying`。这里不访问站点，无法核对同伴表，所以即使目标 tracker 已回包也不能
+/// 直接写 `Reseeded`/`Assisted`；后续 `check_seeding` 必须看到站点同伴表里的自己。
+/// qB 查询不过站点预算；查询失败返回 None，下一轮再看。
 fn collect_verifying(
     qb: &QBittorrent,
     hash: &str,
     cov: &crate::config::CoverageSettings,
     posted_here: bool,
+    target_hosts: &[String],
 ) -> Option<(CoverageStatus, String)> {
     match qb.torrent_progress(hash) {
         Ok(Some((progress, state))) => {
-            if progress >= 0.999 {
+            if progress >= 1.0 {
                 let _ = qb.set_download_limit(hash, 0);
                 let _ = qb.set_paused(&[hash], false);
-                let (confirmed, tracker_note) = match qb.tracker_info(hash) {
-                    Ok(infos) => (
-                        crate::qbittorrent::tracker_confirms_seeding(&infos),
-                        crate::qbittorrent::tracker_status_note(&infos),
-                    ),
-                    Err(e) => (false, format!("tracker 状态读不到：{e}")),
+                let (qb_confirmed, note) = match qb.tracker_info(hash) {
+                    Ok(infos) => qb_seeding_evidence(progress, &state, &infos, target_hosts),
+                    Err(error) => (false, format!("tracker 状态读不到：{error}")),
                 };
-                if confirmed {
-                    Some((
-                        if posted_here {
-                            CoverageStatus::Reseeded
-                        } else {
-                            CoverageStatus::Assisted
-                        },
-                        format!("校验到 100%，已在 qB 做种；{tracker_note}（上一轮推送收尾）"),
-                    ))
+                let evidence = if qb_confirmed {
+                    format!("{note}；qB 条件已满足，还需站点同伴表看到当前账号")
                 } else {
-                    // 本地校验完成不等于站点看见做种；继续留在校验中，下一轮再问 tracker。
-                    Some((
-                        CoverageStatus::Verifying,
-                        format!(
-                            "{}校验到 100%，但{tracker_note}；还没确认站点看见做种，下一轮复核",
-                            if posted_here {
-                                "本站新发种"
-                            } else {
-                                "补挂种子"
-                            }
-                        ),
-                    ))
-                }
+                    note
+                };
+                Some((
+                    CoverageStatus::Verifying,
+                    format!(
+                        "{}校验到 100%，{evidence}；下一轮复核",
+                        if posted_here {
+                            "本站新发种"
+                        } else {
+                            "补挂种子"
+                        }
+                    ),
+                ))
             } else if is_checking(&state) {
                 None
             } else if cov.remove_on_verify_fail {
@@ -1756,6 +1935,30 @@ mod tests {
             "补挂种子校验到 100%，但 tracker 还没回包"
         ));
         assert!(!verifying_was_posted_here("100% 校验完成且 tracker 已回包"));
+    }
+
+    #[test]
+    fn seed_origin_marker_survives_note_replacement_without_guessing() {
+        let mut cell = SiteCoverage {
+            status: CoverageStatus::Assisted,
+            at: 1,
+            url: None,
+            note: Some("补挂种子已挂回".into()),
+            verify_hash: Some("hash".into()),
+            last_seed_check: None,
+            last_review_check: None,
+            review_fixed_at: None,
+            review_fixed_reason: None,
+        };
+        let first = note_preserving_seed_origin(&cell, "校验到 50%，下一轮复核");
+        assert!(!first.contains("补挂"), "新备注本身不能充当来源字段");
+        assert_eq!(posted_origin_from_note(&first), Some(false));
+        cell.status = CoverageStatus::Verifying;
+        cell.note = Some(first);
+        let second = note_preserving_seed_origin(&cell, "校验到 100%，等待同伴表");
+        assert_eq!(posted_origin_from_note(&second), Some(false));
+        assert_eq!(second.matches(ASSISTED_ORIGIN_SUFFIX).count(), 1);
+        assert!(!posted_here_for_cell(&cell));
     }
 
     #[test]
@@ -2347,6 +2550,44 @@ mod tests {
             0,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn insert_done_cell_miss_does_not_overwrite_resolved_source() {
+        let cfg = test_cfg();
+        let mut index = ContentIndex::in_memory();
+        let resolved = SourceRecord {
+            site_id: "cyanbug".into(),
+            detail_url: "https://cyanbug.net/details.php?id=42".into(),
+            resolved_at: 100,
+            miss_at: None,
+        };
+        let mut entry = entry_with_torrents(&[]);
+        entry.source = Some(resolved.clone());
+        index.contents.insert("m:source-priority".into(), entry);
+
+        insert_done_cell(
+            &mut index,
+            &cfg,
+            "agsvpt",
+            "m:source-priority",
+            CoverageStatus::Miss,
+            None,
+            "站内没有",
+            Some(&SourceRecord::miss(200)),
+            None,
+            200,
+        )
+        .unwrap();
+
+        let source = index.contents["m:source-priority"].source.as_ref().unwrap();
+        assert!(
+            source.is_resolved(),
+            "旧 miss 不能覆盖已定位源种：{source:?}"
+        );
+        assert_eq!(source.site_id, resolved.site_id);
+        assert_eq!(source.detail_url, resolved.detail_url);
+        assert_eq!(source.resolved_at, resolved.resolved_at);
     }
 
     #[test]

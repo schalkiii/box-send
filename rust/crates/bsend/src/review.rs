@@ -10,15 +10,16 @@
 
 use anyhow::{Context as _, Result};
 use std::collections::HashSet;
-use url::Url;
 
 use crate::bencode;
 use crate::config::Config;
-use crate::coverage::{now_unix, verify_hash_from_entry, verifying_was_posted_here};
+use crate::coverage::{
+    note_preserving_seed_origin, now_unix, posted_here_for_cell, qb_seeding_evidence,
+    verify_hash_from_entry,
+};
 use crate::index::{ContentIndex, CoverageStatus};
-use crate::qbittorrent::{tracker_is_banned, tracker_status_note, QBittorrent, TrackerInfo};
+use crate::qbittorrent::QBittorrent;
 use crate::reseed::{adapter_for, pull_with_data};
-use crate::sites::host_matches;
 use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, ReviewMark, TorrentPage};
 use crate::throttle::{BudgetKind, SiteThrottle};
 
@@ -230,11 +231,12 @@ fn mark_cell(
     let Some(cell) = entry.coverage.get_mut(site) else {
         return false;
     };
+    let note = note_preserving_seed_origin(cell, note);
     let now = now_unix();
     cell.status = status;
     cell.at = now;
     cell.last_review_check = Some(now);
-    cell.note = Some(note.to_string());
+    cell.note = Some(note);
     // 新的审核结论落地后，旧的“已改完重交”凭据就作废了。
     if status != CoverageStatus::PendingReview {
         cell.review_fixed_at = None;
@@ -282,6 +284,7 @@ fn settle(
     dry_run: bool,
     log: &mut dyn FnMut(&str),
 ) -> Result<SettleKind> {
+    crate::lock::ensure_config_lock_owned(cfg)?;
     // 下载站点种子也是一次站点请求：照该站的间隔排队、占一份额度
     if !throttle.acquire(site, BudgetKind::Search) {
         anyhow::bail!("这一轮没领到请求额度，站点种子没下载，下次再看");
@@ -292,7 +295,7 @@ fn settle(
     let in_qb = qb
         .torrent_progress(&hash)
         .with_context(|| format!("查下载器里有没有站点种子 {hash} 失败"))?;
-    let Some((progress, _state)) = in_qb else {
+    let Some((progress, state)) = in_qb else {
         if dry_run {
             log(&format!(
                 "审核结束·{site}：站点种子下载器里还没有，正式回访时会下回来挂进 qB"
@@ -306,24 +309,36 @@ fn settle(
         ));
         return Ok(SettleKind::Pulled(status));
     };
-    let (status, what) = if progress >= 0.999 {
-        // 本地校验 100% 只说明文件齐了；站点 tracker 回包才算站点看见做种。
-        // 审核结束时 qB 里本来就有这条种子，也要按同一口径判，不能直接写“已在做种”。
-        let tracker_confirmed = qb.tracker_info(&hash).ok().is_some_and(|infos| {
-            target_tracker_infos(&infos, tgt)
-                .iter()
-                .any(|t| t.status == 2)
-        });
-        if tracker_confirmed {
-            (CoverageStatus::Reseeded, "已在做种")
-        } else {
-            (
-                CoverageStatus::Verifying,
-                "下载器里已校验 100%，tracker 还没回包",
-            )
-        }
+    // 审核结束不等于做种确认。qB 层和站点同伴表两层证据缺一不可，
+    // 避免旧种子仅凭 progress+tracker 在审核回访里被直接写成已转种。
+    let (qb_confirmed, qb_note) = match qb.tracker_info(&hash) {
+        Ok(infos) => qb_seeding_evidence(progress, &state, &infos, &tgt.announce_hosts),
+        Err(error) => (false, format!("tracker 状态读不到：{error}")),
+    };
+    let (status, what) = if !qb_confirmed {
+        (CoverageStatus::Verifying, qb_note)
+    } else if page.current_uid.is_none() && page.current_name.is_none() {
+        (
+            CoverageStatus::Verifying,
+            "页面上认不出当前账号，无法核对同伴表".into(),
+        )
+    } else if !throttle.acquire(site, BudgetKind::Search) {
+        anyhow::bail!("这一轮没领到请求额度，站点同伴表没核对，下次再看");
     } else {
-        (CoverageStatus::Verifying, "下载器里正在校验")
+        match tgt.fetch_peerlist(url, page) {
+            Ok(peers) if peers.self_seeding => (
+                CoverageStatus::Reseeded,
+                "qB 做种条件满足，站点同伴表也看到当前账号".into(),
+            ),
+            Ok(_) => (
+                CoverageStatus::Verifying,
+                "qB 做种条件满足，但站点同伴表没看到当前账号".into(),
+            ),
+            Err(error) => (
+                CoverageStatus::Verifying,
+                format!("qB 做种条件满足，但站点同伴表打不开（{error:#}）"),
+            ),
+        }
     };
     log(&format!(
         "审核结束·{site}：这条站点种子下载器里本来就有，{what}"
@@ -331,15 +346,19 @@ fn settle(
     if !dry_run {
         if let Some(entry) = index.contents.get_mut(key) {
             if let Some(cell) = entry.coverage.get_mut(site) {
+                let note = note_preserving_seed_origin(
+                    cell,
+                    &format!(
+                        "站点审核已结束（页面不再有审核标记）；这条站点种子下载器里本来就有，{what}"
+                    ),
+                );
                 let now = now_unix();
                 cell.status = status;
                 cell.at = now;
                 cell.last_review_check = Some(now);
                 // 目标种 hash 后面每轮做种核验都要用，不能因为结论变成“已转种”就丢掉。
                 cell.verify_hash = Some(hash.clone());
-                cell.note = Some(format!(
-                    "站点审核已结束（页面不再有审核标记）；这条站点种子下载器里本来就有，{what}"
-                ));
+                cell.note = Some(note);
             }
         }
     }
@@ -357,6 +376,8 @@ pub fn recheck_reviews(
     opts: &ReviewCheckOptions,
     log: &mut dyn FnMut(&str),
 ) -> Result<ReviewCheckSummary> {
+    index.ensure_loaded()?;
+    crate::lock::ensure_config_lock_owned(cfg)?;
     let mut summary = ReviewCheckSummary::default();
 
     // 选条目：已记审核结论的都看；all_posted 再带上正常做种/已转种的已发布条目。
@@ -443,6 +464,7 @@ pub fn recheck_reviews(
             }
         };
         tgt.log_proxy(log);
+        crate::lock::ensure_config_lock_owned(cfg)?;
         if !throttle.acquire(&site, BudgetKind::Search) {
             log(&format!("{site}：这一轮没领到请求额度，下次再看（{name}）"));
             summary.no_budget += 1;
@@ -594,50 +616,12 @@ fn should_check_seeding_cell(status: CoverageStatus, verify_hash: Option<&str>) 
         || (status == CoverageStatus::Seeding && verify_hash.is_some_and(|hash| !hash.is_empty()))
 }
 
-/// qB 当前状态是不是“正在做种”。`progress=1` 也可能是暂停、排队或重新校验，
-/// 这些状态不能算正在做种；只有真正处于上传/做种态才继续看 tracker 和同伴表。
-fn is_active_seeding_state(state: &str) -> bool {
-    matches!(state, "uploading" | "stalledUP" | "forcedUP")
-}
-
-/// 只保留挂在目标站 tracker 上的条目；qB 里可能还挂着别的 tracker，不能拿别站的
-/// `status=2` 冒充目标站已回包。
-fn target_tracker_infos(infos: &[TrackerInfo], adapter: &NexusPhp) -> Vec<TrackerInfo> {
-    infos
-        .iter()
-        .filter(|t| {
-            Url::parse(&t.url)
-                .ok()
-                .and_then(|u| u.host_str().map(|h| h.to_string()))
-                .is_some_and(|host| {
-                    adapter
-                        .announce_hosts
-                        .iter()
-                        .any(|site_host| host_matches(&host, site_host))
-                })
-        })
-        .cloned()
-        .collect()
-}
-
 /// 已确认做种时回到哪个状态：跨站补挂回「已辅种」，其余（新发种、校验中）回「已转种」。
 fn confirmed_status(current: CoverageStatus, posted_here: bool) -> CoverageStatus {
     if current == CoverageStatus::Assisted || !posted_here {
         CoverageStatus::Assisted
     } else {
         CoverageStatus::Reseeded
-    }
-}
-
-/// 同伴表这一轮没看到自己时用什么状态。
-///
-/// 已经确认过的 `reseeded` / `assisted` 不因为一次统计延迟就降级；
-/// 只有本来就还在校验的格子继续留在 `verifying`。
-fn status_when_peerlist_missing(current: CoverageStatus, posted_here: bool) -> CoverageStatus {
-    match current {
-        CoverageStatus::Reseeded if posted_here => CoverageStatus::Reseeded,
-        CoverageStatus::Assisted => CoverageStatus::Assisted,
-        _ => CoverageStatus::Verifying,
     }
 }
 
@@ -658,23 +642,73 @@ fn write_seed_cell(
     let Some(cell) = entry.coverage.get_mut(site) else {
         return false;
     };
+    let note = note_preserving_seed_origin(cell, note);
     if cell.status != status {
         cell.at = now;
     }
     cell.status = status;
-    cell.note = Some(note.to_string());
+    cell.note = Some(note);
     cell.verify_hash = verify_hash.map(|s| s.to_string());
     cell.last_seed_check = Some(now);
     true
 }
 
+type RecoveredSeedingPage = (String, TorrentPage, Option<(ReviewMark, String)>);
+type SeedingCandidate = (
+    String,
+    String,
+    Option<String>,
+    CoverageStatus,
+    Option<i64>,
+    i64,
+);
+
+/// 对账只留下 tracker host 和 verify_hash 时，按名称+大小找回详情页，
+/// 并下载站点种子精确核对 info hash。名称命中本身不够，不能把其他版本 URL 写进账本。
+fn recover_seeding_url(
+    tgt: &NexusPhp,
+    name: &str,
+    total_size: i64,
+    expected_hash: &str,
+    throttle: &SiteThrottle,
+) -> Result<Option<RecoveredSeedingPage>> {
+    let mut gate = || throttle.acquire(&tgt.site_id, BudgetKind::Search);
+    let hit = match tgt.search_sized(name, "", false, "", Some(total_size), &mut gate)? {
+        crate::sites::nexusphp::SearchOutcome::Hit(hit) => hit,
+        crate::sites::nexusphp::SearchOutcome::Miss
+        | crate::sites::nexusphp::SearchOutcome::BudgetExhausted => return Ok(None),
+    };
+    if !throttle.acquire(&tgt.site_id, BudgetKind::Search) {
+        return Ok(None);
+    }
+    let (page, review) = tgt.fetch_torrent_page_marked(&hit.detail_url)?;
+    if !throttle.acquire(&tgt.site_id, BudgetKind::Search) {
+        return Ok(None);
+    }
+    let data = tgt.download_torrent(&page, &hit.detail_url)?;
+    if bencode::info_hash_v1(&data).as_deref() != Some(expected_hash) {
+        return Ok(None);
+    }
+    Ok(Some((hit.detail_url, page, review)))
+}
+
+fn write_seed_url(index: &mut ContentIndex, key: &str, site: &str, url: &str) -> bool {
+    let Some(entry) = index.contents.get_mut(key) else {
+        return false;
+    };
+    let Some(cell) = entry.coverage.get_mut(site) else {
+        return false;
+    };
+    cell.url = Some(url.to_string());
+    true
+}
+
 /// 回访一遍：逐条核对“已转种 / 已辅种 / 校验中”的种子，看看现在还在不在做种。
 ///
-/// 证据顺序：先看 qB 里那条挂回种子的 progress 和目标站 tracker；
-/// tracker 明确禁用当前客户端时直接停在“校验中”；其余情况都打开站点详情页和
-/// `viewpeerlist.php`，以站点同伴表看到当前账号为最终证据。qB 5.3 的 tracker
-/// `status=1` 有时只是没刷新，不能因此把已经做种的格子永远卡住。
-/// 同伴表打不开、认不出当前账号、或只看到别人，都不能写成已做种。
+/// 证据顺序：先看 qB 里那条挂回种子的 progress、活动上传态、唯一目标站 tracker
+/// 和 `status=2`；qB 证据不足时直接留在“校验中”，不再用异站回包或同伴表代替。
+/// qB 条件满足后再打开站点详情页和 `viewpeerlist.php`，只有同伴表看到当前账号
+/// 才能确认。同伴表打不开、认不出当前账号、或只看到别人，都不能写成已做种。
 pub fn check_seeding(
     cfg: &Config,
     qb: &QBittorrent,
@@ -682,20 +716,32 @@ pub fn check_seeding(
     opts: &SeedingCheckOptions,
     log: &mut dyn FnMut(&str),
 ) -> Result<SeedingCheckSummary> {
+    index.ensure_loaded()?;
+    crate::lock::ensure_config_lock_owned(cfg)?;
     let mut summary = SeedingCheckSummary::default();
     let limit = opts.limit.unwrap_or(20);
     if limit == 0 {
         return Ok(summary);
     }
-    let mut items: Vec<(String, String, String, CoverageStatus, Option<i64>, i64)> = Vec::new();
+    let mut items: Vec<SeedingCandidate> = Vec::new();
     for (key, entry) in &index.contents {
         for (site, cell) in &entry.coverage {
             if !should_check_seeding_cell(cell.status, cell.verify_hash.as_deref()) {
                 continue;
             }
-            let Some(url) = cell.url.as_deref().filter(|u| !u.is_empty()) else {
+            let url = cell
+                .url
+                .as_deref()
+                .filter(|u| !u.is_empty())
+                .map(str::to_string);
+            let can_recover = cell.status == CoverageStatus::Verifying
+                && cell
+                    .verify_hash
+                    .as_deref()
+                    .is_some_and(|hash| !hash.is_empty());
+            if url.is_none() && !can_recover {
                 continue;
-            };
+            }
             if opts
                 .sites
                 .as_ref()
@@ -706,7 +752,7 @@ pub fn check_seeding(
             items.push((
                 key.clone(),
                 site.clone(),
-                url.to_string(),
+                url,
                 cell.status,
                 cell.last_seed_check,
                 cell.at,
@@ -724,8 +770,8 @@ pub fn check_seeding(
     }
 
     let throttle = SiteThrottle::from_coverage(&cfg.coverage);
-    // 每条最多详情页 + 同伴表两次站点请求
-    throttle.add_budget(BudgetKind::Search, items.len() as i32 * 2 + 8);
+    // 常规每条详情页 + 同伴表两次请求；缺 URL 的对账格子还要检索、详情页和下载种子。
+    throttle.add_budget(BudgetKind::Search, items.len() as i32 * 6 + 8);
     let known: HashSet<&str> = cfg.sites.iter().map(|s| s.id.as_str()).collect();
     let mut dirty = false;
 
@@ -749,14 +795,64 @@ pub fn check_seeding(
             }
         };
         tgt.log_proxy(log);
-        if !throttle.acquire(&site, BudgetKind::Search) {
-            log(&format!(
-                "{site}：这一轮没领到请求额度，做种核验下次再看（{name}）"
-            ));
-            summary.no_budget += 1;
-            continue;
-        }
-        let fetched = tgt.fetch_torrent_page_marked(&url);
+        crate::lock::ensure_config_lock_owned(cfg)?;
+        let (url, fetched) = if let Some(url) = url {
+            if !throttle.acquire(&site, BudgetKind::Search) {
+                log(&format!(
+                    "{site}：这一轮没领到请求额度，做种核验下次再看（{name}）"
+                ));
+                summary.no_budget += 1;
+                continue;
+            }
+            (url.clone(), tgt.fetch_torrent_page_marked(&url))
+        } else {
+            let expected_hash = index
+                .contents
+                .get(&key)
+                .and_then(|entry| entry.coverage.get(&site))
+                .and_then(|cell| cell.verify_hash.clone())
+                .filter(|hash| !hash.is_empty());
+            let total_size = index
+                .contents
+                .get(&key)
+                .map(|entry| entry.total_size)
+                .unwrap_or_default();
+            let Some(expected_hash) = expected_hash else {
+                continue;
+            };
+            match recover_seeding_url(&tgt, &name, total_size, &expected_hash, &throttle) {
+                Ok(Some((recovered_url, page, review))) => {
+                    if let Err(error) = cfg.validate_coverage_url(&site, &recovered_url) {
+                        log(&format!(
+                            "找回的详情 URL 不属于目标站，拒绝保存（{name} → {site}）：{error:#}"
+                        ));
+                        summary.errors += 1;
+                        continue;
+                    }
+                    log(&format!(
+                        "已按 verify_hash 找回详情页（{name} → {site}）：{recovered_url}"
+                    ));
+                    if !opts.dry_run {
+                        dirty |= write_seed_url(index, &key, &site, &recovered_url);
+                    }
+                    (recovered_url, Ok((page, review)))
+                }
+                Ok(None) => {
+                    log(&format!(
+                        "还没能按名称+大小和 verify_hash 找回详情页，保留 Verifying 下轮再试（{name} → {site}）"
+                    ));
+                    summary.pending += 1;
+                    continue;
+                }
+                Err(error) => {
+                    log(&format!(
+                        "找回详情页失败，保留 Verifying（{name} → {site}）：{error:#}"
+                    ));
+                    summary.errors += 1;
+                    continue;
+                }
+            }
+        };
         summary.checked += 1;
         let (page, review) = match fetched {
             Ok(v) => v,
@@ -832,20 +928,14 @@ pub fn check_seeding(
             }
         }
 
+        crate::lock::ensure_config_lock_owned(cfg)?;
         let (hash, posted_here) = {
             let Some(entry) = index.contents.get(&key) else {
                 summary.errors += 1;
                 continue;
             };
             let cell = entry.coverage.get(&site);
-            let posted_here = match current {
-                CoverageStatus::Reseeded => true,
-                CoverageStatus::Verifying => cell
-                    .and_then(|c| c.note.as_deref())
-                    .is_none_or(|n| verifying_was_posted_here(n) || !n.contains("补挂")),
-                CoverageStatus::Assisted => false,
-                _ => true,
-            };
+            let posted_here = cell.map(posted_here_for_cell).unwrap_or(true);
             let hash = cell
                 .and_then(|c| c.verify_hash.clone())
                 .filter(|h| !h.is_empty())
@@ -900,7 +990,7 @@ pub fn check_seeding(
             }
         };
         let (progress, state) = progress;
-        if progress < 0.999 {
+        if progress < 1.0 {
             let note = format!(
                 "本地校验到 {:.0}%，还没确认站点看见做种；下一轮复核（下载器状态：{state}）",
                 progress * 100.0
@@ -920,42 +1010,13 @@ pub fn check_seeding(
             summary.pending += 1;
             continue;
         }
-        if !is_active_seeding_state(&state) {
-            let note = format!("本地校验到 100%，但下载器状态是 {state}，不是正在做种；下一轮复核");
-            log(&format!("没在做种（{name} → {site}）：{note}"));
-            if !opts.dry_run {
-                dirty |= write_seed_cell(
-                    index,
-                    &key,
-                    &site,
-                    CoverageStatus::Verifying,
-                    &note,
-                    Some(&hash),
-                    now_unix(),
-                );
-            }
-            summary.pending += 1;
-            continue;
-        }
-
-        let (has_target_tracker, tracker_note, tracker_banned) = match qb.tracker_info(&hash) {
-            Ok(infos) => {
-                let target = target_tracker_infos(&infos, &tgt);
-                (
-                    !target.is_empty(),
-                    if target.is_empty() {
-                        "qB 里没有该站 tracker".to_string()
-                    } else {
-                        tracker_status_note(&target)
-                    },
-                    tracker_is_banned(&target),
-                )
-            }
-            Err(e) => (false, format!("tracker 状态读不到：{e}"), false),
+        let (qb_confirmed, tracker_note) = match qb.tracker_info(&hash) {
+            Ok(infos) => qb_seeding_evidence(progress, &state, &infos, &tgt.announce_hosts),
+            Err(error) => (false, format!("tracker 状态读不到：{error}")),
         };
-        if !has_target_tracker {
+        if !qb_confirmed {
             let note = format!("校验到 100%，{tracker_note}；不能算站点看见做种，下一轮复核");
-            log(&format!("没有目标站 tracker（{name} → {site}）：{note}"));
+            log(&format!("qB 证据不足（{name} → {site}）：{note}"));
             if !opts.dry_run {
                 dirty |= write_seed_cell(
                     index,
@@ -969,56 +1030,27 @@ pub fn check_seeding(
             }
             summary.pending += 1;
             continue;
-        }
-        if tracker_banned {
-            let note = format!(
-                "校验到 100%，{tracker_note}；当前客户端被站点禁用，不能算做种，下一轮复核"
-            );
-            log(&format!("客户端被禁用（{name} → {site}）：{note}"));
-            if !opts.dry_run {
-                dirty |= write_seed_cell(
-                    index,
-                    &key,
-                    &site,
-                    CoverageStatus::Verifying,
-                    &note,
-                    Some(&hash),
-                    now_unix(),
-                );
-            }
-            summary.pending += 1;
-            continue;
-        }
-        // tracker 状态 1 在 qB 5.3 上经常停在“没联系上”，但站点同伴表可能已经看到
-        // 自己在做种。以站点页面为最终证据，先继续查同伴表；只有明确被 tracker
-        // 拒绝的客户端才在上面提前退出。
-        if !tracker_note.contains("tracker 已回包") {
-            log(&format!(
-                "tracker 没回包，继续查站点同伴表（{name} → {site}）：{tracker_note}"
-            ));
         }
 
         if page.current_uid.is_none() && page.current_name.is_none() {
-            let status = status_when_peerlist_missing(current, posted_here);
-            let note = if status == CoverageStatus::Verifying {
-                format!(
-                    "校验到 100%，{tracker_note}；但页面上认不出当前账号，没法核对站点同伴表，下一轮复核"
-                )
-            } else {
-                format!(
-                    "校验到 100%，{tracker_note}；页面上认不出当前账号，本轮没法核对同伴表，保持{}，下一轮复核",
-                    status.label()
-                )
-            };
+            let note = "校验到 100%，tracker 已回包；但页面上认不出当前账号，没法核对站点同伴表，下一轮复核".to_string();
             log(&format!("认不出当前账号（{name} → {site}）：{note}"));
             if !opts.dry_run {
-                dirty |=
-                    write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
+                dirty |= write_seed_cell(
+                    index,
+                    &key,
+                    &site,
+                    CoverageStatus::Verifying,
+                    &note,
+                    Some(&hash),
+                    now_unix(),
+                );
             }
             summary.pending += 1;
             continue;
         }
 
+        crate::lock::ensure_config_lock_owned(cfg)?;
         if !throttle.acquire(&site, BudgetKind::Search) {
             log(&format!(
                 "{site}：同伴表没领到请求额度，做种核验下次再看（{name}）"
@@ -1029,19 +1061,19 @@ pub fn check_seeding(
         let peers = match tgt.fetch_peerlist(&url, &page) {
             Ok(p) => p,
             Err(e) => {
-                let status = status_when_peerlist_missing(current, posted_here);
-                let note = if status == CoverageStatus::Verifying {
-                    format!("校验到 100%，{tracker_note}；但站点同伴表打不开（{e:#}），下一轮复核")
-                } else {
-                    format!(
-                        "校验到 100%，{tracker_note}；站点同伴表打不开（{e:#}），保持{}，下一轮复核",
-                        status.label()
-                    )
-                };
+                let note =
+                    format!("校验到 100%，{tracker_note}；但站点同伴表打不开（{e:#}），下一轮复核");
                 log(&format!("同伴表打不开（{name} → {site}）：{note}"));
                 if !opts.dry_run {
-                    dirty |=
-                        write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
+                    dirty |= write_seed_cell(
+                        index,
+                        &key,
+                        &site,
+                        CoverageStatus::Verifying,
+                        &note,
+                        Some(&hash),
+                        now_unix(),
+                    );
                 }
                 summary.pending += 1;
                 summary.errors += 1;
@@ -1061,23 +1093,21 @@ pub fn check_seeding(
             }
             summary.confirmed += 1;
         } else {
-            let status = status_when_peerlist_missing(current, posted_here);
-            let note = if status == CoverageStatus::Verifying {
-                format!(
-                    "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{} 个做种者），可能统计延迟，下一轮复核",
-                    peers.seeders.unwrap_or(0)
-                )
-            } else {
-                format!(
-                    "校验到 100%，{tracker_note}；上一轮已确认做种，本轮同伴表暂时没看到当前账号（{} 个做种者），可能统计延迟，保持{}，下一轮复核",
-                    peers.seeders.unwrap_or(0),
-                    status.label()
-                )
-            };
+            let note = format!(
+                "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{} 个做种者），不能确认做种，下一轮复核",
+                peers.seeders.unwrap_or(0)
+            );
             log(&format!("同伴表未见自己（{name} → {site}）：{note}"));
             if !opts.dry_run {
-                dirty |=
-                    write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
+                dirty |= write_seed_cell(
+                    index,
+                    &key,
+                    &site,
+                    CoverageStatus::Verifying,
+                    &note,
+                    Some(&hash),
+                    now_unix(),
+                );
             }
             summary.pending += 1;
         }
@@ -1091,6 +1121,7 @@ pub fn check_seeding(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coverage::is_active_seeding_state;
 
     #[test]
     fn seeding_scope_is_only_our_posted_statuses() {
@@ -1165,18 +1196,73 @@ mod tests {
     }
 
     #[test]
-    fn peerlist_miss_does_not_downgrade_confirmed_seed() {
-        assert_eq!(
-            status_when_peerlist_missing(CoverageStatus::Reseeded, true),
-            CoverageStatus::Reseeded
+    fn strict_seeding_evidence_requires_every_qb_condition() {
+        use crate::qbittorrent::TrackerInfo;
+
+        let tracker = |url: &str, status| TrackerInfo {
+            url: url.into(),
+            status,
+            message: String::new(),
+            num_seeds: 1,
+            num_leeches: 0,
+            num_downloaded: 1,
+        };
+        let hosts = vec!["target.example".to_string()];
+        let target = tracker("https://target.example/announce", 2);
+        assert!(qb_seeding_evidence(1.0, "uploading", std::slice::from_ref(&target), &hosts).0);
+        assert!(!qb_seeding_evidence(0.999, "uploading", std::slice::from_ref(&target), &hosts).0);
+        assert!(!qb_seeding_evidence(1.0, "pausedUP", std::slice::from_ref(&target), &hosts).0);
+        for status in [1, 4] {
+            assert!(
+                !qb_seeding_evidence(
+                    1.0,
+                    "stalledUP",
+                    &[tracker("https://target.example/announce", status)],
+                    &hosts,
+                )
+                .0
+            );
+        }
+        let foreign = tracker("https://foreign.example/announce", 2);
+        assert!(
+            !qb_seeding_evidence(1.0, "forcedUP", &[target.clone(), foreign.clone()], &hosts,).0,
+            "异站回包不能冒充目标站，且同种不能挂异站"
         );
-        assert_eq!(
-            status_when_peerlist_missing(CoverageStatus::Assisted, false),
-            CoverageStatus::Assisted
+        assert!(!qb_seeding_evidence(1.0, "uploading", std::slice::from_ref(&foreign), &hosts).0);
+
+        let mut with_pseudo = vec![target.clone()];
+        with_pseudo.extend([
+            tracker("** [DHT] **", 2),
+            tracker("** [PeX] **", 2),
+            tracker("** [LSD] **", 2),
+        ]);
+        assert!(
+            qb_seeding_evidence(1.0, "uploading", &with_pseudo, &hosts).0,
+            "伪 tracker 无法解析成 URL，不能当成异站"
         );
-        assert_eq!(
-            status_when_peerlist_missing(CoverageStatus::Verifying, true),
-            CoverageStatus::Verifying
+        assert!(
+            !qb_seeding_evidence(
+                1.0,
+                "uploading",
+                &[
+                    with_pseudo[1].clone(),
+                    with_pseudo[2].clone(),
+                    with_pseudo[3].clone()
+                ],
+                &hosts,
+            )
+            .0,
+            "只有伪 tracker 时仍然没有目标站证据"
+        );
+        assert!(
+            !qb_seeding_evidence(
+                1.0,
+                "uploading",
+                &[target.clone(), foreign.clone(), with_pseudo[1].clone()],
+                &hosts,
+            )
+            .0,
+            "忽略伪 tracker 不能放过真正的异站"
         );
     }
 

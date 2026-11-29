@@ -13,15 +13,19 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+use bsend::autopost::{run_autopost, run_autopost_with, AutopostOptions};
 use bsend::bencode;
 use bsend::config::{Config, CoverageSettings, DownloaderSettings, SiteConf};
-use bsend::coverage::{run_round, RoundOptions};
+use bsend::coverage::{run_round, run_round_locked, RoundOptions};
 use bsend::index::{
     ContentEntry, ContentIndex, CoverageStatus, SiteCoverage, SourceRecord, TorrentMeta,
 };
+use bsend::models::LocalTorrent;
 use bsend::qbittorrent::QBittorrent;
 use bsend::reseed::{review_reseed, run_reseed, run_reseed_reviewed, ReseedOutcome, ReseedRequest};
-use bsend::review::{check_seeding, recheck_reviews, ReviewCheckOptions, SeedingCheckOptions};
+use bsend::review::{
+    check_seeding, recheck_reviews, ReviewCheckOptions, SeedingCheckOptions, SeedingCheckSummary,
+};
 use bsend::sites::nexusphp::NexusPhp;
 use bsend::sites::Framework;
 
@@ -140,6 +144,10 @@ fn t_int(out: &mut Vec<u8>, i: i64) {
 
 /// 造一个多文件 .torrent
 fn torrent_bytes(root: &str, files: &[(&str, i64)]) -> Vec<u8> {
+    torrent_bytes_with_pieces(root, files, "pppppppppppppppppppp")
+}
+
+fn torrent_bytes_with_pieces(root: &str, files: &[(&str, i64)], pieces: &str) -> Vec<u8> {
     let mut info = Vec::new();
     t_str(&mut info, "files");
     info.push(b'l');
@@ -161,7 +169,7 @@ fn torrent_bytes(root: &str, files: &[(&str, i64)]) -> Vec<u8> {
     t_str(&mut info, "piece length");
     t_int(&mut info, 262144);
     t_str(&mut info, "pieces");
-    t_str(&mut info, "pppppppppppppppppppp");
+    t_str(&mut info, pieces);
     let mut out = Vec::new();
     out.push(b'd');
     t_str(&mut out, "announce");
@@ -471,6 +479,231 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
+fn write_corrupt_index(cfg: &Config) {
+    let path = cfg.coverage_state_path();
+    std::fs::write(&path, b"{broken json").unwrap();
+    let loaded = ContentIndex::load(&path);
+    assert!(loaded.load_error().is_some(), "坏账本必须留下读取错误");
+    let backup = std::fs::read_to_string(path.with_extension("json.corrupt")).unwrap();
+    assert_eq!(backup, "{broken json");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken json");
+}
+
+#[test]
+fn e2e_corrupt_index_blocks_round_before_qb_or_site_requests() {
+    let dir = temp_dir("corrupt-round");
+    let t = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t).unwrap();
+    let qb = qb_server(hash, Vec::new());
+    let pter = nexus_site_server("hit", t.clone());
+    let hdsky = nexus_site_server("miss", t);
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let index = ContentIndex::load(&cfg.coverage_state_path());
+    index.save().unwrap();
+    let lock = bsend::lock::coverage_lock(&cfg).unwrap();
+    write_corrupt_index(&cfg);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    let err = run_round_locked(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |_| {},
+        RoundOptions {
+            persist: true,
+            ..Default::default()
+        },
+        &lock,
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("拒绝"), "{err:#}");
+    assert!(qb.requests("/api/v2/").is_empty(), "坏账本不得读取 qB");
+    assert!(pter.requests("GET ").is_empty(), "坏账本不得请求站点");
+    assert!(hdsky.requests("GET ").is_empty(), "坏账本不得请求站点");
+    assert_eq!(
+        std::fs::read_to_string(cfg.coverage_state_path()).unwrap(),
+        "{broken json"
+    );
+}
+
+#[test]
+fn e2e_corrupt_index_blocks_autopost_before_qb_or_site_requests() {
+    let dir = temp_dir("corrupt-autopost");
+    let t = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t).unwrap();
+    let qb = qb_server(hash, Vec::new());
+    let pter = nexus_site_server("hit", t.clone());
+    let hdsky = nexus_site_server("miss", t);
+    let mut cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    cfg.coverage.reseed_publish_enabled = true;
+    let index = ContentIndex::load(&cfg.coverage_state_path());
+    index.save().unwrap();
+    write_corrupt_index(&cfg);
+    let err = run_autopost(&cfg, &AutopostOptions::default(), &mut |_| {}).unwrap_err();
+    assert!(format!("{err:#}").contains("拒绝"), "{err:#}");
+    assert!(qb.requests("/api/v2/").is_empty(), "坏账本不得连接 qB");
+    assert!(pter.requests("GET ").is_empty(), "坏账本不得请求站点");
+    assert!(hdsky.requests("GET ").is_empty(), "坏账本不得请求站点");
+}
+
+#[test]
+fn e2e_lost_lock_blocks_round_before_qb_or_site_requests() {
+    let dir = temp_dir("lost-lock-round");
+    let t = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t).unwrap();
+    let qb = qb_server(hash, Vec::new());
+    let pter = nexus_site_server("hit", t.clone());
+    let hdsky = nexus_site_server("miss", t);
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    index.save().unwrap();
+    let lock = bsend::lock::coverage_lock(&cfg).unwrap();
+    std::fs::write(lock.path(), "pid=999\ntoken=new-owner\n").unwrap();
+    let err = run_round_locked(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |_| {},
+        RoundOptions {
+            persist: true,
+            ..Default::default()
+        },
+        &lock,
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("失去运行锁"), "{err:#}");
+    assert!(qb.requests("/api/v2/").is_empty(), "失锁后不得读取 qB");
+    assert!(pter.requests("GET ").is_empty(), "失锁后不得请求站点");
+    assert!(hdsky.requests("GET ").is_empty(), "失锁后不得请求站点");
+}
+
+#[test]
+fn e2e_lock_lost_after_scan_stops_workers_before_site_or_add() {
+    let dir = temp_dir("lost-lock-worker");
+    let t = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t).unwrap();
+    let qb = qb_server(hash, Vec::new());
+    let pter = nexus_site_server("hit", t.clone());
+    let hdsky = nexus_site_server("miss", t);
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    index.save().unwrap();
+    let lock = bsend::lock::coverage_lock(&cfg).unwrap();
+    let lock_path = lock.path().to_path_buf();
+    let mut replaced = false;
+    let err = run_round_locked(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |event| {
+            if !replaced {
+                if let bsend::coverage::Event::Log(line) = event {
+                    if line.starts_with("扫描 ") {
+                        std::fs::write(&lock_path, "pid=999\ntoken=new-owner\n").unwrap();
+                        replaced = true;
+                    }
+                }
+            }
+        },
+        RoundOptions {
+            persist: true,
+            ..Default::default()
+        },
+        &lock,
+    )
+    .unwrap_err();
+    assert!(replaced, "测试必须在扫描后、worker 启动前替换 token");
+    assert!(format!("{err:#}").contains("失去运行锁"), "{err:#}");
+    assert!(
+        pter.requests("GET ").is_empty(),
+        "worker 失锁后不得请求站点"
+    );
+    assert!(
+        hdsky.requests("GET ").is_empty(),
+        "worker 失锁后不得请求站点"
+    );
+    assert!(
+        qb.requests("POST /api/v2/torrents/add").is_empty(),
+        "worker 失锁后不得添加种子"
+    );
+}
+
+#[test]
+fn e2e_lost_lock_blocks_review_and_seeding_checks_before_requests() {
+    let dir = temp_dir("lost-lock-review");
+    let t = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t).unwrap();
+    let qb = qb_server(hash, Vec::new());
+    let pter = nexus_site_server("hit", t.clone());
+    let hdsky = nexus_site_server("miss", t);
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    index.save().unwrap();
+    let lock = bsend::lock::RunLock::acquire(&dir, "state").unwrap();
+    std::fs::write(lock.path(), "pid=999\ntoken=new-owner\n").unwrap();
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let review = recheck_reviews(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &ReviewCheckOptions::default(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    let seeding = check_seeding(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &SeedingCheckOptions::default(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(format!("{review:#}").contains("失去运行锁"), "{review:#}");
+    assert!(format!("{seeding:#}").contains("失去运行锁"), "{seeding:#}");
+    assert!(qb.requests("/api/v2/").is_empty(), "失锁后不得读取 qB");
+    assert!(pter.requests("GET ").is_empty(), "失锁后不得请求站点");
+    assert!(hdsky.requests("GET ").is_empty(), "失锁后不得请求站点");
+}
+
+#[test]
+fn e2e_corrupt_index_blocks_review_and_seeding_checks_before_requests() {
+    let dir = temp_dir("corrupt-review");
+    let t = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t).unwrap();
+    let qb = qb_server(hash, Vec::new());
+    let pter = nexus_site_server("hit", t.clone());
+    let hdsky = nexus_site_server("miss", t);
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let index = ContentIndex::load(&cfg.coverage_state_path());
+    index.save().unwrap();
+    write_corrupt_index(&cfg);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let review = recheck_reviews(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &ReviewCheckOptions::default(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    let seeding = check_seeding(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &SeedingCheckOptions::default(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(format!("{review:#}").contains("拒绝"), "{review:#}");
+    assert!(format!("{seeding:#}").contains("拒绝"), "{seeding:#}");
+    assert!(qb.requests("/api/v2/").is_empty(), "坏账本不得读取 qB");
+    assert!(pter.requests("GET ").is_empty(), "坏账本不得请求站点");
+    assert!(hdsky.requests("GET ").is_empty(), "坏账本不得请求站点");
+}
+
 /// 场景一：pter 站内有同 hash 种子（辅种臂全流程），hdsky 站内没有（转种草稿臂 +
 /// 源种定位回到 pter）。
 #[test]
@@ -509,8 +742,20 @@ fn e2e_assist_and_reseed_draft() {
     assert_eq!(entry.torrents.len(), 1);
     assert_eq!(
         entry.coverage["pter"].status,
-        CoverageStatus::Assisted,
-        "pter 辅种成功"
+        CoverageStatus::Verifying,
+        "首次校验满不等于已确认做种，必须等站点同伴表核验"
+    );
+    assert_eq!(
+        entry.coverage["pter"].verify_hash.as_deref(),
+        Some(hash.as_str()),
+        "首次校验满也要留下后续核验凭据"
+    );
+    assert!(
+        entry.coverage["pter"]
+            .note
+            .as_deref()
+            .is_some_and(|note| note.starts_with("补挂种子")),
+        "补挂来源要保留，后续同伴表确认后才能落 Assisted"
     );
     assert!(entry.coverage["pter"]
         .url
@@ -531,7 +776,7 @@ fn e2e_assist_and_reseed_draft() {
     assert_eq!(report.reseed_drafts.len(), 1);
     assert_eq!(report.reseed_drafts[0].target_site, "hdsky");
     assert_eq!(report.reseed_drafts[0].source_site, "pter");
-    assert_eq!(report.by_status[&CoverageStatus::Assisted], 1);
+    assert_eq!(report.by_status[&CoverageStatus::Verifying], 1);
     assert_eq!(report.by_status[&CoverageStatus::ReseedDraft], 1);
 
     // ---- 对下载器的副作用 ----
@@ -560,20 +805,123 @@ fn e2e_assist_and_reseed_draft() {
     let idx2 = ContentIndex::load(&cfg.coverage_state_path());
     assert_eq!(idx2.contents.len(), 1);
     let e2 = idx2.contents.values().next().unwrap();
-    assert_eq!(e2.coverage["pter"].status, CoverageStatus::Assisted);
+    assert_eq!(e2.coverage["pter"].status, CoverageStatus::Verifying);
+    assert_eq!(
+        e2.coverage["pter"].verify_hash.as_deref(),
+        Some(hash.as_str())
+    );
     assert_eq!(e2.source.as_ref().unwrap().site_id, "pter");
 }
 
-/// 场景二：已在做种的站零请求预筛（那格直接 Seeding，绝不推下载器）；
-/// 站内没有的站走转种臂，源种定位优先回到「已在做种的那个源站」。
+#[test]
+fn e2e_same_files_different_pieces_never_pushes_even_when_hash_check_skipped() {
+    let dir = temp_dir("same-files-different-pieces");
+    let local = Arc::new(torrent_bytes_with_pieces(
+        "Pack",
+        FILES,
+        "pppppppppppppppppppp",
+    ));
+    let site = Arc::new(torrent_bytes_with_pieces(
+        "SitePack",
+        FILES,
+        "qqqqqqqqqqqqqqqqqqqq",
+    ));
+    let local_hash = bencode::info_hash_v1(&local).unwrap();
+    let site_hash = bencode::info_hash_v1(&site).unwrap();
+    let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
+    let qb = qb_server_for_reseed(
+        local_hash,
+        local.as_ref().clone(),
+        site_hash,
+        false,
+        captured.clone(),
+    );
+    let pter = nexus_site_server("hit", site.clone());
+    let hdsky = nexus_site_server("miss", local);
+    let mut cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    cfg.coverage.skip_hash_check = true;
+
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    run_round(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |_| {},
+        RoundOptions {
+            persist: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let entry = index.contents.values().next().unwrap();
+    assert_eq!(entry.coverage["pter"].status, CoverageStatus::OtherVersion);
+    assert!(entry.coverage["pter"]
+        .note
+        .as_deref()
+        .unwrap()
+        .contains("pieces 指纹不同"));
+    assert!(
+        captured.lock().unwrap().is_empty(),
+        "pieces 不同绝不能调用 torrents/add"
+    );
+}
+
+#[test]
+fn e2e_same_files_without_local_pieces_stays_review_pending() {
+    let dir = temp_dir("same-files-no-local-pieces");
+    let local = Arc::new(torrent_bytes("Pack", FILES));
+    let site = Arc::new(torrent_bytes("SitePack", FILES));
+    let local_hash = bencode::info_hash_v1(&local).unwrap();
+    let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
+    // 这个 mock 不提供有效 export 回包，用于模拟本地 pieces 取不到。
+    let qb = qb_server_ex(local_hash, Vec::new(), None, Some(captured.clone()));
+    let pter = nexus_site_server("miss", local);
+    let hdsky = nexus_site_server("hit", site);
+    let mut cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    cfg.coverage.skip_hash_check = true;
+
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    run_round(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |_| {},
+        RoundOptions {
+            persist: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let entry = index.contents.values().next().unwrap();
+    assert_eq!(
+        entry.coverage["hdsky"].status,
+        CoverageStatus::ReviewPending
+    );
+    assert!(entry.coverage["hdsky"]
+        .note
+        .as_deref()
+        .unwrap()
+        .contains("无法核对 pieces"));
+    assert!(
+        captured.lock().unwrap().is_empty(),
+        "核对不了 pieces 不能推送"
+    );
+}
+
+/// 场景二：下载器列表里有目标站 tracker 的站零请求预筛，但不凭列表写做种终态；
+/// 站内没有的站走转种臂，源种定位优先回到「下载器已挂该站 tracker 的源站」。
 #[test]
 fn e2e_seeding_preskip_and_priority_source() {
     let dir = temp_dir("preskip");
     let t = Arc::new(torrent_bytes("Pack", FILES));
     let hash = bencode::info_hash_v1(&t).unwrap();
 
-    // 本地种挂在 hdsky（localhost）做种；hdsky 站内其实有这条种子
-    // （若预筛失效，目标站检索会命中并推下载器——add 计数就能抓到）
+    // 本地种列表带 hdsky（localhost）tracker；列表只够判断 qB 覆盖/缺口，
+    // 不够确认暂停、tracker 回包和站点同伴表，因此不能落 Seeding 终态。
     let qb = qb_server(hash, vec!["localhost".to_string()]);
     let pter = nexus_site_server("miss", t.clone());
     let hdsky = nexus_site_server("hit", t.clone());
@@ -596,10 +944,9 @@ fn e2e_seeding_preskip_and_priority_source() {
     .unwrap();
 
     let entry = index.contents.values().next().unwrap();
-    assert_eq!(
-        entry.coverage["hdsky"].status,
-        CoverageStatus::Seeding,
-        "tracker 命中 → 已做种"
+    assert!(
+        !entry.coverage.contains_key("hdsky"),
+        "列表 tracker host 只能用于 qB 覆盖/缺口，不能制造无 URL、无核验凭据的 Seeding"
     );
     assert_eq!(
         entry.coverage["pter"].status,
@@ -619,7 +966,7 @@ fn e2e_seeding_preskip_and_priority_source() {
     assert_eq!(report.reseed_drafts.len(), 1);
     assert_eq!(report.reseed_drafts[0].source_site, "hdsky");
 
-    // 重跑：Seeding 和 ReseedDraft 都是终态 → 零请求、零新结论
+    // 重跑：qB tracker 预筛和 ReseedDraft 都跳过 → 零请求、零新结论
     let qb2 = Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap());
     let mut index2 = ContentIndex::load(&cfg.coverage_state_path());
     let before = pter.requests("GET /torrents.php").len();
@@ -835,7 +1182,7 @@ fn e2e_size_diff_goes_to_other_version() {
 }
 
 /// 场景五：add 回 409（同 hash 种子已在下载器）→ 不算失败；单 tracker 策略下
-/// 不改动原种子、不补挂任何 tracker，只记「已存在、已由外部工具覆盖」。
+/// 不改动原种子、不补挂任何 tracker，也不能把“本地已有”冒充“本站已辅种”。
 #[test]
 fn e2e_already_exists_does_not_touch_original_torrent() {
     let dir = temp_dir("exists409");
@@ -867,11 +1214,12 @@ fn e2e_already_exists_does_not_touch_original_torrent() {
     let entry = index.contents.values().next().unwrap();
     assert_eq!(
         entry.coverage["pter"].status,
-        CoverageStatus::Assisted,
-        "已存在也算辅种落地"
+        CoverageStatus::SameHashSkip,
+        "本地已有同 hash 不等于目标站已经做种"
     );
     let note = entry.coverage["pter"].note.as_deref().unwrap();
     assert!(note.contains("已存在"), "note = {note}");
+    assert!(note.contains("人工核验"), "note = {note}");
     assert!(note.contains("单 tracker"), "note = {note}");
     // 单 tracker 策略：不补挂、不改标签，原种子保持原样
     let adds = captured.lock().unwrap();
@@ -891,15 +1239,15 @@ fn e2e_already_exists_does_not_touch_original_torrent() {
     );
 }
 
-/// 本站新发种的校验格收尾必须落「已转种」，不能和跨站补挂混成「已辅种」。
+/// 本站新发种即使 qB 校验完成且 tracker 回包，也必须等站点同伴表确认后才能终态。
 #[test]
-fn e2e_verifying_collect_reseeded_for_new_post() {
+fn e2e_verifying_collect_new_post_waits_for_site_peerlist() {
     let dir = temp_dir("verify-new-post");
     let t = Arc::new(torrent_bytes("Pack", FILES));
     let hash = bencode::info_hash_v1(&t).unwrap();
-    let progress = Arc::new(Mutex::new((1.0f64, "pausedUP".to_string())));
+    let progress = Arc::new(Mutex::new((1.0f64, "stalledUP".to_string())));
     let qb = qb_server_ex(hash.clone(), Vec::new(), Some(progress), None);
-    let src = nexus_site_server("hit", t.clone());
+    let src = nexus_site_server("miss", t.clone());
     let tgt = nexus_site_server("miss", t.clone());
     let cfg = test_config(qb.port, src.port, tgt.port, &dir);
 
@@ -960,9 +1308,10 @@ fn e2e_verifying_collect_reseeded_for_new_post() {
         },
     )
     .unwrap();
-    assert_eq!(report.by_status[&CoverageStatus::Reseeded], 1);
+    assert_eq!(report.by_status[&CoverageStatus::Verifying], 1);
     let cell = &index.contents[key].coverage["hdsky"];
-    assert_eq!(cell.status, CoverageStatus::Reseeded, "{cell:?}");
+    assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+    assert!(cell.note.as_deref().unwrap().contains("站点同伴表"));
     assert_eq!(
         cell.verify_hash.as_deref(),
         Some(hash.as_str()),
@@ -971,9 +1320,9 @@ fn e2e_verifying_collect_reseeded_for_new_post() {
 }
 
 /// 场景六：校验迟迟不结束 → 落「校验中」+ verify_hash 持久化；
-/// 下一轮收尾 pass 直查下载器（零站点请求）：校验满 → 启动 → 已辅。
+/// 下一轮收尾 pass 直查下载器（零站点请求）：校验满 → 启动，但仍等同伴表确认。
 #[test]
-fn e2e_verifying_collect_assisted() {
+fn e2e_verifying_collect_keeps_verifying_until_peerlist() {
     let dir = temp_dir("verify-ok");
     let t = Arc::new(torrent_bytes("Pack", FILES));
     let hash = bencode::info_hash_v1(&t).unwrap();
@@ -1006,6 +1355,13 @@ fn e2e_verifying_collect_assisted() {
     let entry = index.contents.values().next().unwrap();
     assert_eq!(entry.coverage["pter"].status, CoverageStatus::Verifying);
     assert!(
+        entry.coverage["pter"]
+            .note
+            .as_deref()
+            .is_some_and(|note| note.starts_with("补挂种子")),
+        "超时校验中也要保留补挂来源"
+    );
+    assert!(
         entry.coverage["pter"].verify_hash.is_some(),
         "verify_hash 是下一轮收尾的凭据"
     );
@@ -1017,7 +1373,7 @@ fn e2e_verifying_collect_assisted() {
         "磁盘上也要有凭据"
     );
 
-    // 第二轮：翻成校验完成 → 收尾 pass 启动它 → 已辅；全程零站点请求
+    // 第二轮：翻成校验完成 → 收尾 pass 启动它，但仍保留 Verifying；全程零站点请求
     *progress.lock().unwrap() = (1.0, "pausedUP".to_string());
     let site_before =
         pter.requests("GET /torrents.php").len() + hdsky.requests("GET /torrents.php").len();
@@ -1037,20 +1393,20 @@ fn e2e_verifying_collect_assisted() {
     let site_after =
         pter.requests("GET /torrents.php").len() + hdsky.requests("GET /torrents.php").len();
     assert_eq!(site_after, site_before, "收尾不花站点请求");
-    assert_eq!(report2.by_status[&CoverageStatus::Assisted], 1);
+    assert_eq!(report2.by_status[&CoverageStatus::Verifying], 1);
     assert_eq!(
         qb.requests("POST /api/v2/torrents/resume").len(),
         2,
         "推送时 start 一次触发校验 + 收尾时再 start 一次"
     );
     let e3 = index2.contents.values().next().unwrap();
-    assert_eq!(e3.coverage["pter"].status, CoverageStatus::Assisted);
+    assert_eq!(e3.coverage["pter"].status, CoverageStatus::Verifying);
     assert!(
         e3.coverage["pter"]
             .note
             .as_deref()
             .unwrap()
-            .contains("收尾"),
+            .contains("下一轮复核"),
         "note = {:?}",
         e3.coverage["pter"].note
     );
@@ -1060,6 +1416,187 @@ fn e2e_verifying_collect_assisted() {
             .as_deref()
             .is_some_and(|h| !h.is_empty()),
         "收尾后保留目标种 hash，下一轮做种核验还能凭它找到 qB 种子"
+    );
+}
+
+fn run_collect_verifying_scenario(
+    name: &str,
+    state: &'static str,
+    tracker_status: i64,
+) -> ContentIndex {
+    let dir = temp_dir(name);
+    let local = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&local).unwrap();
+    let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
+    let qb = qb_server_for_reseed_with_progress(
+        hash.clone(),
+        local.as_ref().clone(),
+        hash.clone(),
+        true,
+        1.0,
+        state,
+        tracker_status,
+        captured,
+    );
+    let pter = nexus_site_server("miss", local);
+    let hdsky = nexus_site_server("miss", Arc::new(torrent_bytes("Pack", FILES)));
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    let key = "m:collect-verifying";
+    insert_review_cell(&mut index, key, String::new(), CoverageStatus::Verifying);
+    let entry = index.contents.get_mut(key).unwrap();
+    entry.torrents.insert(
+        hash.clone(),
+        TorrentMeta {
+            save_path: "/data".into(),
+            category: None,
+            last_seen: 0,
+            tracker_hosts: Vec::new(),
+            hash_v2: None,
+            added_on: 0,
+        },
+    );
+    let cell = entry.coverage.get_mut("hdsky").unwrap();
+    cell.verify_hash = Some(hash);
+    cell.note = Some("本站新发种等待收尾".into());
+    index.save().unwrap();
+    run_round(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |_| {},
+        RoundOptions {
+            persist: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    index
+}
+
+fn run_scan_tracker_only_scenario(
+    name: &str,
+    state: &'static str,
+    tracker_status: i64,
+    existing: Option<CoverageStatus>,
+) -> (ContentIndex, usize, usize) {
+    let dir = temp_dir(name);
+    let local = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&local).unwrap();
+    let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
+    let qb = qb_server_for_reseed_with_progress(
+        hash.clone(),
+        local.as_ref().clone(),
+        hash.clone(),
+        true,
+        1.0,
+        state,
+        tracker_status,
+        captured.clone(),
+    );
+    let pter = nexus_site_server("miss", local);
+    let hdsky = nexus_site_server("miss", Arc::new(torrent_bytes("Pack", FILES)));
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    if let Some(status) = existing {
+        insert_review_cell(
+            &mut index,
+            "m:scan-tracker-only",
+            format!("http://localhost:{}/details.php?id=2001", hdsky.port),
+            status,
+        );
+        let entry = index.contents.get_mut("m:scan-tracker-only").unwrap();
+        entry.torrents.insert(
+            hash.clone(),
+            TorrentMeta {
+                save_path: "/data".into(),
+                category: None,
+                last_seen: 0,
+                tracker_hosts: Vec::new(),
+                hash_v2: None,
+                added_on: 0,
+            },
+        );
+        let cell = entry.coverage.get_mut("hdsky").unwrap();
+        cell.verify_hash = Some(hash.clone());
+        cell.note = Some("既有正面结论".into());
+        index.save().unwrap();
+    }
+    run_round(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |_| {},
+        RoundOptions {
+            site_filter: Some(["hdsky".to_string()].into_iter().collect()),
+            persist: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let site_requests = pter.requests("GET ").len() + hdsky.requests("GET ").len();
+    let qb_adds = captured.lock().unwrap().len();
+    let tracker_reads = qb.requests("GET /api/v2/torrents/trackers").len();
+    (index, site_requests, qb_adds + tracker_reads)
+}
+
+#[test]
+fn e2e_scan_tracker_only_paused_does_not_create_seeding() {
+    let (index, site_requests, qb_actions) =
+        run_scan_tracker_only_scenario("scan-paused", "pausedUP", 2, None);
+    let entry = index.contents.values().next().unwrap();
+    assert!(!entry.coverage.contains_key("hdsky"), "{entry:?}");
+    assert_eq!(site_requests, 0, "列表 tracker 命中必须零站点请求");
+    assert_eq!(qb_actions, 0, "扫描不能把列表 host 当作终态证据");
+}
+
+#[test]
+fn e2e_scan_tracker_only_error_does_not_create_seeding() {
+    let (index, site_requests, qb_actions) =
+        run_scan_tracker_only_scenario("scan-tracker-error", "stalledUP", 4, None);
+    let entry = index.contents.values().next().unwrap();
+    assert!(!entry.coverage.contains_key("hdsky"), "{entry:?}");
+    assert_eq!(site_requests, 0, "列表 tracker 命中必须零站点请求");
+    assert_eq!(qb_actions, 0, "tracker 报错不能从扫描升级成终态");
+}
+
+#[test]
+fn e2e_scan_tracker_only_preserves_existing_positive_status() {
+    let (index, site_requests, qb_actions) = run_scan_tracker_only_scenario(
+        "scan-preserve-assisted",
+        "pausedUP",
+        2,
+        Some(CoverageStatus::Assisted),
+    );
+    let cell = &index.contents["m:scan-tracker-only"].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Assisted, "{cell:?}");
+    assert_eq!(cell.note.as_deref(), Some("既有正面结论"));
+    assert!(cell.verify_hash.is_some());
+    assert_eq!(site_requests, 0);
+    assert_eq!(qb_actions, 0);
+}
+
+#[test]
+fn e2e_collect_verifying_paused_up_stays_verifying() {
+    let index = run_collect_verifying_scenario("collect-paused-up", "pausedUP", 2);
+    let cell = &index.contents["m:collect-verifying"].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+    assert!(
+        cell.note.as_deref().unwrap().contains("不是正在做种"),
+        "{cell:?}"
+    );
+}
+
+#[test]
+fn e2e_collect_verifying_tracker_status_4_stays_verifying() {
+    let index = run_collect_verifying_scenario("collect-tracker-status-4", "stalledUP", 4);
+    let cell = &index.contents["m:collect-verifying"].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+    assert!(
+        cell.note.as_deref().unwrap().contains("tracker 报错"),
+        "{cell:?}"
     );
 }
 
@@ -1330,10 +1867,9 @@ fn e2e_single_tracker_field_and_plain_version() {
     .unwrap();
 
     let entry = index.contents.values().next().unwrap();
-    assert_eq!(
-        entry.coverage["hdsky"].status,
-        CoverageStatus::Seeding,
-        "只有 tracker 字段也要认出「已在做种」"
+    assert!(
+        !entry.coverage.contains_key("hdsky"),
+        "只有 tracker 字段也只能用于 qB 预筛，不能写成已确认做种终态"
     );
     // 预筛生效的硬证据：hdsky 站内其实有这条种子，若预筛失效会被当目标站 A 级推送。
     // （hdsky 上仍会有请求——那是 pter 的转种臂把它当源站检索了一轮，属正常）
@@ -1525,7 +2061,8 @@ fn e2e_qb5_start_stop_endpoints() {
     .unwrap();
 
     let entry = index.contents.values().next().unwrap();
-    assert_eq!(entry.coverage["pter"].status, CoverageStatus::Assisted);
+    assert_eq!(entry.coverage["pter"].status, CoverageStatus::Verifying);
+    assert!(entry.coverage["pter"].verify_hash.is_some());
     assert_eq!(
         qb.requests("POST /api/v2/torrents/start").len(),
         1,
@@ -1545,9 +2082,17 @@ fn e2e_root_differs_remaps_with_no_subfolder() {
     let dir = temp_dir("rootdiff");
     // 站点种子根名 Other，本地（qB）是 Pack，内层文件一致
     let t_site = Arc::new(torrent_bytes("Other", FILES));
-    let hash = bencode::info_hash_v1(&torrent_bytes("Pack", FILES)).unwrap();
+    let t_local = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t_local).unwrap();
+    let site_hash = bencode::info_hash_v1(&t_site).unwrap();
     let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
-    let qb = qb_server_ex(hash, Vec::new(), None, Some(captured.clone()));
+    let qb = qb_server_for_reseed(
+        hash,
+        t_local.as_ref().clone(),
+        site_hash,
+        false,
+        captured.clone(),
+    );
     let pter = nexus_site_server("hit", t_site.clone());
     let hdsky = nexus_site_server("miss", t_site.clone());
     let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
@@ -1571,10 +2116,11 @@ fn e2e_root_differs_remaps_with_no_subfolder() {
     let entry = index.contents.values().next().unwrap();
     assert_eq!(
         entry.coverage["pter"].status,
-        CoverageStatus::Assisted,
-        "根名不同但内层一致：应复用目录推种（note: {:?}）",
+        CoverageStatus::Verifying,
+        "根名不同但内层一致：应复用目录推种，首次满进度仍待核验（note: {:?}）",
         entry.coverage["pter"].note
     );
+    assert!(entry.coverage["pter"].verify_hash.is_some());
     let reqs = captured.lock().unwrap();
     let body = reqs
         .iter()
@@ -1640,10 +2186,11 @@ fn e2e_pieces_hash_fast_path_skips_search() {
     let entry = index.contents.values().next().unwrap();
     assert_eq!(
         entry.coverage["pter"].status,
-        CoverageStatus::Assisted,
+        CoverageStatus::Verifying,
         "{:?}",
         entry.coverage["pter"]
     );
+    assert!(entry.coverage["pter"].verify_hash.is_some());
     assert_eq!(
         site.requests("GET /torrents.php").len(),
         0,
@@ -1688,7 +2235,8 @@ fn e2e_assist_new_add_with_limit_note_still_verifies() {
 
     let entry = index.contents.values().next().unwrap();
     let cell = &entry.coverage["pter"];
-    assert_eq!(cell.status, CoverageStatus::Assisted, "{cell:?}");
+    assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+    assert!(cell.verify_hash.is_some(), "首次满进度必须留下核验凭据");
     let note = cell.note.as_deref().unwrap_or("");
     assert!(
         note.contains("校验到 100%"),
@@ -1822,7 +2370,7 @@ fn qb_server_for_reseed_with_progress(
                 }
                 if path.contains(th.as_str()) {
                     let json = format!(
-                        r#"[{{"hash":"{th}","progress":1.0,"state":"pausedUP","up_limit":-1,"name":"Pack","save_path":"/data/"}}]"#
+                        r#"[{{"hash":"{th}","progress":1.0,"state":"{added_state}","up_limit":-1,"name":"Pack","save_path":"/data/"}}]"#
                     );
                     return (200, "application/json", json.into_bytes());
                 }
@@ -1835,7 +2383,7 @@ fn qb_server_for_reseed_with_progress(
                 return (200, "application/json", b"[]".to_vec());
             }
             let json = format!(
-                r#"[{{"hash":"{lh}","infohash_v2":"","name":"Pack","save_path":"/data/","category":"","tags":"","size":105,"progress":1.0,"tracker":"http://localhost/announce?passkey=ZZZ","tracker_hosts":[]}}]"#
+                r#"[{{"hash":"{lh}","infohash_v2":"","name":"{NAME}","save_path":"/data/","category":"","tags":"","size":105,"progress":1.0,"tracker":"http://localhost/announce?passkey=ZZZ","tracker_hosts":[]}}]"#
             );
             return (200, "application/json", json.into_bytes());
         }
@@ -2888,8 +3436,7 @@ fn review_settle_server(torrent: Arc<Vec<u8>>) -> MockServer {
     }))
 }
 
-/// 做种核验 mock：详情页认得出当前账号，同伴表也列出当前账号正在做种。
-fn seeding_peerlist_server() -> MockServer {
+fn seeding_peerlist_server_with_self(include_self: bool) -> MockServer {
     MockServer::start(Arc::new(move |_method, path, _body| {
         if path.starts_with("/details.php?id=2001") {
             let html = format!(
@@ -2902,23 +3449,34 @@ fn seeding_peerlist_server() -> MockServer {
             return (200, "text/html", html.into_bytes());
         }
         if path.starts_with("/viewpeerlist.php") {
-            let html = r#"<html><body>
+            let row = if include_self {
+                r#"<tr><td><a href="userdetails.php?id=10265"><b>Schalkiii</b></a></td><td>是</td><td>qBittorrent/5.3.0</td></tr>"#
+            } else {
+                r#"<tr><td><a href="userdetails.php?id=999"><b>SomeoneElse</b></a></td><td>是</td><td>qBittorrent/5.3.0</td></tr>"#
+            };
+            let html = format!(
+                r#"<html><body>
 <div>欢迎回来, <a href="userdetails.php?id=10265"><b>Schalkiii</b></a></div>
 <b>1 做种者</b>
 <table>
 <tr><td class="colhead">用户</td><td class="colhead">可连接</td><td class="colhead">客户端</td></tr>
-<tr><td><a href="userdetails.php?id=10265"><b>Schalkiii</b></a></td><td>是</td><td>qBittorrent/5.3.0</td></tr>
+{row}
 </table>
 <b>0 下载者</b>
-</body></html>"#;
-            return (200, "text/html", html.as_bytes().to_vec());
+</body></html>"#
+            );
+            return (200, "text/html", html.into_bytes());
         }
         (404, "text/plain", Vec::new())
     }))
 }
 
-/// qB mock：目标种校验 100%、正在做种，但 tracker 顶层状态停在 1。
-fn qb_tracker_not_contacted_server(hash: String) -> MockServer {
+fn qb_seeding_server(
+    hash: String,
+    state: &'static str,
+    trackers: &[(&'static str, i32)],
+) -> MockServer {
+    let trackers = trackers.to_vec();
     MockServer::start(Arc::new(move |_method, path, _body| {
         if path.starts_with("/api/v2/auth/login") {
             return (200, "text/plain", b"Ok.".to_vec());
@@ -2928,12 +3486,19 @@ fn qb_tracker_not_contacted_server(hash: String) -> MockServer {
         }
         if path.starts_with("/api/v2/torrents/info") {
             let json = format!(
-                r#"[{{"hash":"{hash}","progress":1.0,"state":"stalledUP","name":"Pack","save_path":"/data/"}}]"#
+                r#"[{{"hash":"{hash}","progress":1.0,"state":"{state}","name":"Pack","save_path":"/data/"}}]"#
             );
             return (200, "application/json", json.into_bytes());
         }
         if path.starts_with("/api/v2/torrents/trackers") {
-            let json = r#"[{"url":"http://localhost/announce?passkey=ZZZ","status":1,"msg":"","num_seeds":-1,"num_leeches":-1}]"#.to_string();
+            let entries = trackers
+                .iter()
+                .map(|(url, status)| {
+                    format!(r#"{{"url":"{url}","status":{status},"num_seeds":1}}"#)
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            let json = format!("[{entries}]");
             return (200, "application/json", json.into_bytes());
         }
         (404, "text/plain", Vec::new())
@@ -3209,7 +3774,7 @@ fn e2e_review_approved_pulls_target_torrent_into_qb() {
 }
 
 #[test]
-fn e2e_review_settle_already_seeded_keeps_verify_hash() {
+fn e2e_review_settle_already_paused_stays_verifying_and_keeps_hash() {
     let dir = temp_dir("review-settle-keep-hash");
     let t_src = Arc::new(torrent_bytes("Pack", FILES));
     let t_tgt = Arc::new(torrent_bytes("Pack2", FILES));
@@ -3250,11 +3815,11 @@ fn e2e_review_settle_already_seeded_keeps_verify_hash() {
 
     assert_eq!(summary.settled, 1, "日志：{logs:?}");
     let cell = &index.contents[key].coverage["hdsky"];
-    assert_eq!(cell.status, CoverageStatus::Reseeded);
+    assert_eq!(cell.status, CoverageStatus::Verifying);
     assert_eq!(
         cell.verify_hash.as_deref(),
         Some(target_hash.as_str()),
-        "审核结束时 qB 里已有目标种，也要保留 hash 供后面做种核验"
+        "审核结束时 qB 里已有目标种但处于暂停态，仍要保留 hash 等后面核验"
     );
 }
 
@@ -3322,25 +3887,23 @@ fn e2e_review_settle_unconfirmed_tracker_stays_verifying() {
     );
 }
 
-#[test]
-fn e2e_tracker_status_1_confirms_from_site_peerlist() {
-    let dir = temp_dir("tracker-status-1-peerlist");
+fn run_seeding_check_scenario(
+    name: &str,
+    state: &'static str,
+    trackers: &[(&'static str, i32)],
+    include_self: bool,
+) -> (ContentIndex, SeedingCheckSummary, Vec<String>) {
+    let dir = temp_dir(name);
     let target_hash = "a".repeat(40);
-    let qb = qb_tracker_not_contacted_server(target_hash.clone());
-    let site = seeding_peerlist_server();
+    let qb = qb_seeding_server(target_hash.clone(), state, trackers);
+    let site = seeding_peerlist_server_with_self(include_self);
     let mut cfg = test_config(qb.port, site.port, site.port, &dir);
     cfg.coverage.per_site_interval_sec = 0.0;
     let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
-
-    let key = "m:trackerstatus1peer";
+    let key = "m:seeding-evidence";
     let detail_url = format!("http://localhost:{}/details.php?id=2001", site.port);
-    insert_review_cell(
-        &mut index,
-        key,
-        detail_url.clone(),
-        CoverageStatus::Verifying,
-    );
+    insert_review_cell(&mut index, key, detail_url, CoverageStatus::Verifying);
     let cell = index
         .contents
         .get_mut(key)
@@ -3348,8 +3911,8 @@ fn e2e_tracker_status_1_confirms_from_site_peerlist() {
         .coverage
         .get_mut("hdsky")
         .unwrap();
-    cell.verify_hash = Some(target_hash.clone());
-    cell.note = Some("校验到 100%，tracker 还没回包；还没确认站点看见做种".into());
+    cell.verify_hash = Some(target_hash);
+    cell.note = Some("校验到 100%，等待严格做种核验".into());
     index.save().unwrap();
 
     let mut logs = Vec::new();
@@ -3364,22 +3927,279 @@ fn e2e_tracker_status_1_confirms_from_site_peerlist() {
         &mut |line| logs.push(line.to_string()),
     )
     .unwrap();
+    (index, summary, logs)
+}
 
+fn assert_seeding_pending(
+    result: (ContentIndex, SeedingCheckSummary, Vec<String>),
+    expected_note: &str,
+) {
+    let (index, summary, logs) = result;
+    assert_eq!(summary.confirmed, 0, "日志：{logs:?}");
+    assert_eq!(summary.pending, 1, "日志：{logs:?}");
+    let cell = &index.contents["m:seeding-evidence"].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+    assert!(
+        cell.note.as_deref().unwrap().contains(expected_note),
+        "{cell:?}"
+    );
+}
+
+#[test]
+fn e2e_seeding_origin_survives_verifying_round_trip() {
+    let dir = temp_dir("seeding-origin-round-trip");
+    let target_hash = "b".repeat(40);
+    let progress = Arc::new(Mutex::new((0.5f64, "checkingFiles".to_string())));
+    let qb = qb_server_ex(
+        target_hash.clone(),
+        Vec::new(),
+        Some(progress.clone()),
+        None,
+    );
+    let site = seeding_peerlist_server_with_self(true);
+    let cfg = test_config(qb.port, site.port, site.port, &dir);
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let detail_url = format!("http://localhost:{}/details.php?id=2001", site.port);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    for (key, status, note) in [
+        (
+            "m:origin-assisted",
+            CoverageStatus::Assisted,
+            "补挂种子已挂回 qB",
+        ),
+        (
+            "m:origin-reseeded",
+            CoverageStatus::Reseeded,
+            "本站新发种已挂回 qB",
+        ),
+    ] {
+        insert_review_cell(&mut index, key, detail_url.clone(), status);
+        let cell = index
+            .contents
+            .get_mut(key)
+            .unwrap()
+            .coverage
+            .get_mut("hdsky")
+            .unwrap();
+        cell.verify_hash = Some(target_hash.clone());
+        cell.note = Some(note.into());
+    }
+    index.save().unwrap();
+
+    let opts = SeedingCheckOptions {
+        limit: Some(2),
+        ..Default::default()
+    };
+    let first = check_seeding(&cfg, &qb_client, &mut index, &opts, &mut |_| {}).unwrap();
+    assert_eq!(first.pending, 2, "第一轮都因校验未完成降为 Verifying");
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    for key in ["m:origin-assisted", "m:origin-reseeded"] {
+        let cell = &index.contents[key].coverage["hdsky"];
+        assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+        assert!(
+            !cell.note.as_deref().unwrap().contains("补挂"),
+            "新备注本身不再包含来源线索：{cell:?}"
+        );
+    }
+
+    *progress.lock().unwrap() = (1.0, "uploading".to_string());
+    let second = check_seeding(&cfg, &qb_client, &mut index, &opts, &mut |_| {}).unwrap();
+    assert_eq!(second.confirmed, 2, "第二轮两条都应确认做种");
+    assert_eq!(
+        index.contents["m:origin-assisted"].coverage["hdsky"].status,
+        CoverageStatus::Assisted,
+        "跨站补挂不能因临时 Verifying 变成 Reseeded"
+    );
+    assert_eq!(
+        index.contents["m:origin-reseeded"].coverage["hdsky"].status,
+        CoverageStatus::Reseeded
+    );
+}
+
+fn seeding_recovery_server(torrent: Arc<Vec<u8>>) -> MockServer {
+    MockServer::start(Arc::new(move |_method, path, _body| {
+        if path.starts_with("/torrents.php") {
+            let html = format!(r#"<a href="details.php?id=2001">{NAME}</a>"#);
+            return (200, "text/html", html.into_bytes());
+        }
+        if path.starts_with("/details.php?id=2001") {
+            let html = format!(
+                r#"<html><body>
+<div>欢迎回来, <a href="userdetails.php?id=10265"><b>Schalkiii</b></a></div>
+<h1 id="top">{NAME}</h1>
+<a href="download.php?id=2001">下载种子</a>
+</body></html>"#
+            );
+            return (200, "text/html", html.into_bytes());
+        }
+        if path.starts_with("/download.php") {
+            return (200, "application/x-bittorrent", torrent.as_ref().clone());
+        }
+        if path.starts_with("/viewpeerlist.php") {
+            let html = r#"<html><body>
+<div>欢迎回来, <a href="userdetails.php?id=10265"><b>Schalkiii</b></a></div>
+<b>1 做种者</b>
+<table><tr><td><a href="userdetails.php?id=10265"><b>Schalkiii</b></a></td><td>是</td><td>qBittorrent/5.3.0</td></tr></table>
+<b>0 下载者</b></body></html>"#;
+            return (200, "text/html", html.as_bytes().to_vec());
+        }
+        (404, "text/plain", Vec::new())
+    }))
+}
+
+#[test]
+fn e2e_reconciled_verifying_without_url_recovers_and_confirms() {
+    let dir = temp_dir("reconcile-recover-url");
+    let target = Arc::new(torrent_bytes("TargetPack", FILES));
+    let target_hash = bencode::info_hash_v1(&target).unwrap();
+    let qb = qb_seeding_server(
+        target_hash.clone(),
+        "uploading",
+        &[("http://localhost/announce?passkey=ZZZ", 2)],
+    );
+    let site = seeding_recovery_server(target);
+    let mut cfg = test_config(qb.port, site.port, site.port, &dir);
+    cfg.coverage.per_site_interval_sec = 0.0;
+    cfg.coverage.auto_reseed_sites = vec!["hdsky".into()];
+    let key = "m:reconcile-recover";
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    insert_review_cell(&mut index, key, String::new(), CoverageStatus::ReseedDraft);
+    let entry = index.contents.get_mut(key).unwrap();
+    entry.source = Some(SourceRecord {
+        site_id: "pter".into(),
+        detail_url: format!("http://127.0.0.1:{}/details.php?id=1", site.port),
+        resolved_at: 0,
+        miss_at: None,
+    });
+    index.save().unwrap();
+    let torrents = vec![LocalTorrent::new(
+        &target_hash,
+        None,
+        NAME,
+        "",
+        None,
+        vec![],
+        105,
+        1.0,
+        vec!["localhost".to_string()],
+        0,
+    )];
+    let summary = run_autopost_with(
+        &cfg,
+        &AutopostOptions::default(),
+        Some(&torrents),
+        &mut |_| {},
+        &mut |_, _, _, _| panic!("对账后不应再审阅或发布"),
+        &mut |_, _, _, _, _, _| panic!("对账后不应再上传"),
+    )
+    .unwrap();
+    assert_eq!(summary.posted, 0);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    let cell = &index.contents[key].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+    assert!(
+        cell.url.is_none(),
+        "对账只有 tracker host，不能伪造详情 URL"
+    );
+    assert_eq!(cell.verify_hash.as_deref(), Some(target_hash.as_str()));
+
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let mut logs = Vec::new();
+    let checked = check_seeding(
+        &cfg,
+        &qb_client,
+        &mut index,
+        &SeedingCheckOptions {
+            limit: Some(1),
+            ..Default::default()
+        },
+        &mut |line| logs.push(line.to_string()),
+    )
+    .unwrap();
+    assert_eq!(checked.confirmed, 1, "日志：{logs:?}");
+    let cell = &index.contents[key].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Reseeded, "{cell:?}");
+    assert_eq!(
+        cell.url.as_deref(),
+        Some(format!("http://localhost:{}/details.php?id=2001", site.port).as_str()),
+        "找回的详情 URL 必须精确匹配 verify_hash 后保存"
+    );
+    assert!(!site.requests("GET /torrents.php").is_empty());
+    assert!(!site.requests("GET /download.php").is_empty());
+}
+
+#[test]
+fn e2e_tracker_status_1_stays_verifying_despite_site_peerlist() {
+    assert_seeding_pending(
+        run_seeding_check_scenario(
+            "tracker-status-1-peerlist",
+            "stalledUP",
+            &[("http://localhost/announce?passkey=ZZZ", 1)],
+            true,
+        ),
+        "tracker 还没回包",
+    );
+}
+
+#[test]
+fn e2e_foreign_tracker_status_2_does_not_confirm_seeding() {
+    assert_seeding_pending(
+        run_seeding_check_scenario(
+            "foreign-tracker-status-2",
+            "uploading",
+            &[
+                ("http://localhost/announce?passkey=ZZZ", 2),
+                ("http://foreign.example/announce", 2),
+            ],
+            true,
+        ),
+        "异站 tracker",
+    );
+}
+
+#[test]
+fn e2e_paused_up_does_not_confirm_seeding() {
+    assert_seeding_pending(
+        run_seeding_check_scenario(
+            "paused-up-peerlist",
+            "pausedUP",
+            &[("http://localhost/announce?passkey=ZZZ", 2)],
+            true,
+        ),
+        "不是正在做种",
+    );
+}
+
+#[test]
+fn e2e_peerlist_without_self_does_not_confirm_seeding() {
+    assert_seeding_pending(
+        run_seeding_check_scenario(
+            "peerlist-without-self",
+            "forcedUP",
+            &[("http://localhost/announce?passkey=ZZZ", 2)],
+            false,
+        ),
+        "没看到当前账号",
+    );
+}
+
+#[test]
+fn e2e_all_seeding_evidence_confirms() {
+    let (index, summary, logs) = run_seeding_check_scenario(
+        "all-seeding-evidence",
+        "uploading",
+        &[("http://localhost/announce?passkey=ZZZ", 2)],
+        true,
+    );
     assert_eq!(summary.confirmed, 1, "日志：{logs:?}");
     assert_eq!(summary.pending, 0, "日志：{logs:?}");
-    let cell = &index.contents[key].coverage["hdsky"];
-    assert_eq!(
-        cell.status,
-        CoverageStatus::Reseeded,
-        "tracker 状态 1 但站点同伴表看到自己，应确认做种；日志：{logs:?}"
-    );
-    assert!(
-        cell.note
-            .as_deref()
-            .is_some_and(|note| note.contains("站点同伴表看到当前账号")),
-        "{:?}",
-        cell.note
-    );
+    let cell = &index.contents["m:seeding-evidence"].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Reseeded, "{cell:?}");
+    assert!(cell
+        .note
+        .as_deref()
+        .unwrap()
+        .contains("站点同伴表看到当前账号"));
 }
 
 #[test]

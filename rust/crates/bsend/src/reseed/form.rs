@@ -545,8 +545,9 @@ pub(super) fn form_has(page: &str, name: &str) -> bool {
     false
 }
 
-/// 从简介里按出现顺序抽图片 URL：HTML `<img src>` 与 BBCode `[img]…[/img]` 都认。
-/// 只接受绝对 http(s) 地址；重复图只留第一处，避免海报和截图字段重复提交。
+/// 从简介里按出现顺序抽图片 URL：HTML `<img src>`、BBCode `[img]…[/img]`
+/// 与带尺寸的 `[img=宽x高]…[/img]` 都认。只接受绝对 http(s) 地址；重复图只留
+/// 第一处，避免海报和截图字段重复提交。
 pub(crate) fn image_urls_from_descr(descr: &str) -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
     let mut push = |u: &str| {
@@ -556,23 +557,56 @@ pub(crate) fn image_urls_from_descr(descr: &str) -> Vec<String> {
         }
     };
     let lower = descr.to_ascii_lowercase();
-    let mut i = 0;
-    while let Some(p) = lower[i..].find("<img") {
-        let start = i + p;
-        let end = lower[start..]
-            .find('>')
-            .map(|j| start + j + 1)
-            .unwrap_or(descr.len());
-        if let Some(src) = attr(&descr[start..end], "src") {
-            push(&src);
-        }
-        i = end;
-    }
     let mut pos = 0;
-    while let Some(rel) = lower[pos..].find("[img]") {
-        let content_start = pos + rel + "[img]".len();
-        let Some(end) = lower[content_start..].find("[/img]") else {
-            break;
+    while pos < lower.len() {
+        let html_at = lower[pos..].find("<img");
+        let bbcode_at = lower[pos..].find("[img");
+        let (relative, is_html) = match (html_at, bbcode_at) {
+            (Some(html), Some(bbcode)) if html <= bbcode => (html, true),
+            (Some(_), Some(bbcode)) => (bbcode, false),
+            (Some(html), None) => (html, true),
+            (None, Some(bbcode)) => (bbcode, false),
+            (None, None) => break,
+        };
+        let start = pos + relative;
+        if is_html {
+            let end = lower[start..]
+                .find('>')
+                .map(|offset| start + offset + 1)
+                .unwrap_or(descr.len());
+            if let Some(src) = attr(&descr[start..end], "src") {
+                push(&src);
+            }
+            pos = end.max(start + 4);
+            continue;
+        }
+
+        let Some(open_end) = lower[start..].find(']') else {
+            pos = start + 4;
+            continue;
+        };
+        let open_end = start + open_end;
+        let open = &lower[start..=open_end];
+        if open != "[img]" && !open.starts_with("[img=") {
+            pos = start + 4;
+            continue;
+        }
+        let content_start = open_end + 1;
+        let tail = &lower[content_start..];
+        let end = tail.find("[/img]");
+        let next_opener = ["<img", "[img"]
+            .iter()
+            .filter_map(|marker| tail.find(marker))
+            .min();
+        // 当前 opener 没有闭合，或闭合前又出现新的图片 opener：放弃当前片段，
+        // 从内容起点继续扫，不能把后一张图一起吞掉。
+        if next_opener.is_some_and(|next| end.is_none_or(|close| next < close)) {
+            pos = content_start;
+            continue;
+        }
+        let Some(end) = end else {
+            pos = content_start;
+            continue;
         };
         push(&descr[content_start..content_start + end]);
         pos = content_start + end + "[/img]".len();
@@ -2045,8 +2079,8 @@ pub(super) const NON_UPLOAD_ENDPOINTS: &[&str] = &[
     "faq.php",
 ];
 
-/// action 是否落在明显非上传端点上。站外绝对地址照收（城市类站点把种子 POST 到
-/// 独立域名）。返回命中的 basename 写进错误提示。
+/// action 是否落在明显非上传端点上。站外地址由 `form_action` 提前拒绝；这里只判断
+/// 本站端点。返回命中的 basename 写进错误提示。
 pub(super) fn non_upload_endpoint(action: &str, base: &Url) -> Option<&'static str> {
     let url = Url::parse(action).ok()?;
     if url.host_str() != base.host_str() {
@@ -2059,24 +2093,33 @@ pub(super) fn non_upload_endpoint(action: &str, base: &Url) -> Option<&'static s
         .copied()
 }
 
-/// 表单 action 绝对地址（站外绝对地址照收：城市等站把种子 POST 到独立域名；
-/// 相对路径按站点根解析成 takeupload.php 一类的提交地址）。
-/// 只在上传表单块内取 action：导航条的搜索/登录表单排在前面，整页取第一个
-/// 会把提交地址误配成 search.php / bonusrain.php 一类。
-pub(super) fn form_action(page: &str, base: &Url) -> Option<String> {
-    let scope = upload_form_block(page)?;
+/// 上传表单的绝对提交地址。相对路径以当前上传页为基准；空 action、`?`、`#`
+/// 都保留当前页，站外地址明确拒绝。只在上传表单块内取 action，避免误配导航表单。
+pub(super) fn form_action(page: &str, base: &Url) -> Result<Option<String>> {
+    let Some(scope) = upload_form_block(page) else {
+        return Ok(None);
+    };
     let lower = scope.to_ascii_lowercase();
-    let p = lower.find("<form")?;
+    let p = lower
+        .find("<form")
+        .context("上传表单块缺少 form 开始标签")?;
     let end = lower[p..]
         .find('>')
         .map(|j| p + j + 1)
         .unwrap_or(scope.len());
     let tag = &scope[p..end];
-    let action = attr(tag, "action")?;
-    if action.is_empty() {
-        return None;
+    let action = attr(tag, "action").unwrap_or_default();
+    let action = action.trim();
+    if action.is_empty() || action == "?" || action == "#" {
+        return Ok(Some(base.to_string()));
     }
-    Some(resolve_url(&action, base))
+    let resolved = base
+        .join(action)
+        .with_context(|| format!("上传表单 action 无法解析：{action}（当前页 {base}）"))?;
+    if resolved.origin() != base.origin() {
+        bail!("上传表单 action 指向站外地址：{resolved}（当前页 {base}），已拒绝提交");
+    }
+    Ok(Some(resolved.to_string()))
 }
 
 /// 把切片下标回退到最近的 UTF-8 字符边界（`end+80` 一类定长窗口可能切在汉字中间）
