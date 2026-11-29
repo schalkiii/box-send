@@ -7,7 +7,9 @@
 
 ### Fixed
 
-- **覆盖记录读取失败不再被空索引覆盖（2026-11-29）**：`ContentIndex::load` 旧逻辑把所有 `read_to_string` 错误都当成“文件不存在”，文件明明在、只是权限/磁盘暂时读不了时返回空索引，下一次 `save` 会把 23 MB 的 `coverage.json` 整份写成空。现在只把 `NotFound` 当初次运行；其他错误把原文记进 `load_error`，`save` 见到它直接拒绝覆盖，路径是目录或不可读时也不会被空文件替换。解析失败时仍先把坏文件改名成 `.corrupt` 留证；如果改名和复制都失败，也记 `load_error` 并拒绝覆盖，坏文件原样保留。新增两条单测：`unreadable_index_is_not_overwritten_by_empty_save` 用目录冒充索引文件，`corrupt_index_without_backup_is_not_overwritten` 让 `.corrupt` 备份目标变成目录，确认两种情况下保存都被拒绝。全量 **619 条**测试、fmt、clippy 全绿。
+- **陈旧锁接管不再抢走刚建的新锁（2026-11-29）**：旧接管逻辑是“看到锁陈旧 → 改名 → 重建”，但这两步之间不是原子的。A 进程把旧锁改名、建好新锁后，B 进程仍可能拿着刚才的陈旧判断去改名，把 A 刚建的新锁抢走，结果两个进程都返回成功。现在每次接管先抢同一目录下的 `.takeover` 边车锁，拿到后再确认一次主锁仍然陈旧才改名；边车锁用 RAII 删除，超过 60 秒的残留边车会在下一次接管时清掉。新增确定性单测 `takeover_rechecks_staleness_and_keeps_fresh_lock`：确认陈旧后把同一路径换成新锁，再调用接管，新锁必须原样保留；原有的双线程竞态测试连跑 30 次 0 失败。全量 **620 条**测试、fmt、clippy 全绿。
+
+- **覆盖记录读取失败不再被空索引覆盖（2026-11-29）**：`ContentIndex::load` 旧逻辑把所有 `read_to_string` 错误都当成“文件不存在”，文件明明在、只是权限/磁盘暂时读不了时返回空索引，下一次 `save` 会把 23 MB 的 `coverage.json` 整份写成空。现在只把 `NotFound` 当初次运行；其他错误把原文记进 `load_error`，`save` 见到它直接拒绝覆盖，路径是目录或不可读时也不会被空文件替换。解析失败时仍先把坏文件改名成 `.corrupt` 留证；如果改名和复制都失败，也记 `load_error` 并拒绝覆盖，坏文件原样保留。新增两条单测：`unreadable_index_is_not_overwritten_by_empty_save` 用目录冒充索引文件，`corrupt_index_without_backup_is_not_overwritten` 让 `.corrupt` 备份目标变成目录，确认两种情况下保存都被拒绝。只读的 `status`、`report`、`layoutcheck` 加载失败时会先打警告，避免把空覆盖当成真实统计。全量 **619 条**测试、fmt、clippy 全绿。
 
 ### Changed
 
