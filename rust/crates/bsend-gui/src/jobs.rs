@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result};
 use bsend::autopost::{run_autopost, AutopostEvent, AutopostOptions};
 use bsend::config::Config;
 use bsend::cookiecloud::CookieCloud;
-use bsend::coverage::{now_unix, prefetch_files, run_round, Event, RoundOptions};
+use bsend::coverage::{now_unix, prefetch_files, run_round_locked, Event, RoundOptions};
 use bsend::index::ContentIndex;
 use bsend::index::CoverageStatus;
 use bsend::lock::coverage_lock;
@@ -108,7 +108,8 @@ pub(crate) fn run_scan(cfg: &Config, tx: &Sender<GuiEvent>) -> Result<()> {
 }
 
 pub(crate) fn run_round_job(cfg: &Config, opts: RoundOptions, tx: &Sender<GuiEvent>) -> Result<()> {
-    // `run_round` 内部已经拿 `state` 锁，这里不重复拿。
+    // 先拿锁再读索引：读在锁外、写在锁内会拿旧快照盖掉别的进程刚写下的结论。
+    let _coverage_lock = coverage_lock(cfg)?;
     let qb = Arc::new(QBittorrent::new(
         &cfg.downloader.url,
         &cfg.downloader.username,
@@ -128,7 +129,7 @@ pub(crate) fn run_round_job(cfg: &Config, opts: RoundOptions, tx: &Sender<GuiEve
     }
 
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
-    let report = run_round(
+    let report = run_round_locked(
         cfg,
         qb,
         &adapters,
@@ -159,6 +160,7 @@ pub(crate) fn run_round_job(cfg: &Config, opts: RoundOptions, tx: &Sender<GuiEve
             }
         },
         opts,
+        &_coverage_lock,
     )?;
     let _ = tx.send(GuiEvent::Log(format!(
         "本轮：{:?}；检索预算 {}/{}",

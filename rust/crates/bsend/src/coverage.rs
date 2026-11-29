@@ -209,21 +209,31 @@ fn insert_done_cell(
 
 /// 跑一整轮：扫描 → 合并索引 → 预筛 → 站点 worker 池 → 应用结论 → 落盘。
 /// `adapters` 按（过滤后的）`cfg.sites` 顺序给每个站一个适配器（同 id 一一对应）。
+///
+/// 这个入口自己取锁；调用方已经先取锁并读好索引时用 `run_round_locked`，
+/// 避免“读索引在锁外、写索引在锁内”被别的进程插进来覆盖。
 pub fn run_round(
+    cfg: &Config,
+    qb: Arc<QBittorrent>,
+    adapters: &[Arc<NexusPhp>],
+    index: &mut ContentIndex,
+    emit: impl FnMut(Event),
+    opts: RoundOptions,
+) -> Result<RoundReport> {
+    let lock = crate::lock::coverage_lock(cfg)?;
+    run_round_locked(cfg, qb, adapters, index, emit, opts, &lock)
+}
+
+/// 已经持有覆盖记录锁时跑一整轮。`_lock` 是凭据，保证调用方在锁内读过索引。
+pub fn run_round_locked(
     cfg: &Config,
     qb: Arc<QBittorrent>,
     adapters: &[Arc<NexusPhp>],
     index: &mut ContentIndex,
     mut emit: impl FnMut(Event),
     opts: RoundOptions,
+    _lock: &crate::lock::CoverageLock,
 ) -> Result<RoundReport> {
-    // 跨进程互斥：GUI 与 CLI 同时跑轮会互相覆盖 coverage.json（后写覆盖先写）
-    let data_dir = cfg
-        .coverage_state_path()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_default();
-    let _lock = crate::lock::RunLock::acquire(&data_dir, "state")?;
     let mut report = RoundReport::default();
     let t0 = now();
 
