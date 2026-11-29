@@ -212,11 +212,17 @@ pub fn parse_messages(html: &str, base: &str, limit: usize) -> Vec<InboxMessage>
             .map(|r| collapse(r.text().collect::<Vec<_>>().join(" ")))
             .unwrap_or_else(|| title.clone());
         let sender = cells.get(2).cloned().unwrap_or_default();
+        // 发件人等级也常写成 `<span title="种审员">`；不能拿行内第一个
+        // `span[title]` 当时间，否则 dubhe 这类主题会把“种审员”写进 at。
+        // 只认日期样式的 title，找不到再退到单元格里的日期，最后才用第 4 列。
         let at = row
             .and_then(|r| {
                 r.select(&span_sel)
-                    .find_map(|s| s.value().attr("title").map(str::to_string))
+                    .filter_map(|s| s.value().attr("title"))
+                    .find(|t| looks_like_date(t))
+                    .map(str::to_string)
             })
+            .or_else(|| cells.iter().rev().find(|c| looks_like_date(c)).cloned())
             .or_else(|| cells.get(3).cloned())
             .unwrap_or_default();
         let unread = row.is_some_and(|r| {
@@ -274,6 +280,17 @@ fn collapse(s: String) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// 站内信时间列常见 `2026-11-28 10:00:00` / `2026/11/28`；发件人等级、
+/// “1小时前”这类相对时间都不算，避免拿错列。
+fn looks_like_date(s: &str) -> bool {
+    let s = s.trim();
+    let b = s.as_bytes();
+    b.len() >= 8
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && (b[4] == b'-' || b[4] == b'/')
+        && b[5..7].iter().all(u8::is_ascii_digit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,6 +345,22 @@ mod tests {
         assert_eq!(classify("候选超时，种子已删除"), InboxKind::TorrentRemoved);
         assert_eq!(classify("管理员警告：简介违规"), InboxKind::Warning);
         assert_eq!(classify("认领结算"), InboxKind::Other);
+    }
+
+    #[test]
+    fn sender_rank_span_is_not_used_as_time() {
+        // dubhe 实机：发件人等级先出现 `<span title="种审员">`，真正的日期在后面。
+        let html = r#"
+<html><body><table><tr>
+  <td><img class="readpm" src="pic/trans.gif" alt="Read" /></td>
+  <td><a href="messages.php?action=viewmessage&amp;id=7445">赠送三枚临邀名额</a></td>
+  <td><span title="种审员">种审员</span></td>
+  <td><span title="2025-01-12 09:30:00">很久以前</span></td>
+</tr></table></body></html>"#;
+        let rows = parse_messages(html, "https://dubhe.site/", 10);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].at, "2025-01-12 09:30:00");
+        assert_eq!(rows[0].sender, "种审员");
     }
 
     #[test]
