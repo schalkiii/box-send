@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **覆盖记录读取失败不再被空索引覆盖（2026-11-29）**：`ContentIndex::load` 旧逻辑把所有 `read_to_string` 错误都当成“文件不存在”，文件明明在、只是权限/磁盘暂时读不了时返回空索引，下一次 `save` 会把 23 MB 的 `coverage.json` 整份写成空。现在只把 `NotFound` 当初次运行；其他错误把原文记进 `load_error`，`save` 见到它直接拒绝覆盖，路径是目录或不可读时也不会被空文件替换。新增单测 `index::tests::unreadable_index_is_not_overwritten_by_empty_save`：用目录冒充索引文件，确认读取错误被保留、保存被拒绝、原路径仍是目录。全量 **618 条**测试、fmt、clippy 全绿。
+
 ### Changed
 
 - **待审种子回访按时间轮转（2026-11-29）**：`bsend followup --limit` 旧排序只看“等审核优先 + 内容键”，结论没变（仍在审、详情页打不开）不写任何回访时间，54 条 `pending_review` 的 `lastSeedCheck` 全是 0，每次 `--limit 20` 都重新看队首同一批，后面的条目永远轮不到。覆盖记录新增 `lastReviewCheck` 单独记审核回访时间，选条目改成 `(lastReviewCheck, 状态优先级, at, key, site)`；结论没变、站点配置错误、详情页打不开也写回访时间，`no_budget` 不写。`mark_cell`、`settle` 同步写这个字段；做种核验继续用 `lastSeedCheck`，`followup --all` 不会把审核回访冒充成做种核验。真实分三批、每批 20 条覆盖全部 54 条待审种子，每条都有了独立回访时间；muxuege [59990](https://pt.muxuege.org/details.php?id=59990) HTTP 500、haoxue [23943](https://www.hxpt.org/torrent/23943) 解析不出标题/下载链接，仍按“打不开不算结论”，不写成站点没有。新增 e2e `e2e_review_followup_limit_rotates_pending_cells`：两条待审格子、`limit=1` 连跑两次，第二次轮到第二条，且审核回访不写 `lastSeedCheck`。全量 **617 条**测试、fmt、clippy 全绿。

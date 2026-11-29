@@ -164,11 +164,11 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 拆分只移动代码，不改行为；拆分时全量 565 条、`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过。
 
-### 4.8 后续优化（r3 审计给出；P1 已完成，其余待做）
+### 4.8 后续优化（r3 审计给出；P1、P2 已完成，P3 待做）
 
 - **P1 qB 种子列表分页（已完成）**：`qbittorrent.rs` 新增 `all_torrents()`，按 `limit=50000&offset=` 满页继续取，`list_torrents`、`existing_hashes`、`announce_for_hosts`、`all_tracker_urls` 全部改走分页；新增假服务端 50,001 条用例 `existing_hashes_pages_past_the_50000_item_limit`。当前 42,470 条真实 `bsend status` 已跑通，全量 536 条、fmt/clippy 绿，见 `artifacts/status-20261127-final32.txt`。
-- **P2 真站只读巡检脚本**：新增 `scripts/live-smoke.ps1`，只读查 city13/hdvideo/pthome 的详情页、tracker、上传量、审核标记，不发布、不挂种；配合 `doc/OPERATIONS.md`。详见 r3 S2。
-- **P2 覆盖率落盘基准**：先测 23 MB `coverage.json` 的加载/保存耗时和峰值内存，再决定是否分片或增量写；涉及 `coverage.rs`、`index.rs`、`config.rs`。详见 r3 S3。
+- **P2 真站只读巡检脚本（已完成）**：新增 `scripts/live-smoke.ps1`，只读查 city13/hdvideo/pthome 的详情页、tracker、上传量、审核标记，不发布、不挂种；配合 `doc/OPERATIONS.md`。详见 r3 S2。
+- **P2 覆盖率落盘基准（已完成，2026-11-29 复测）**：用 `rust/crates/bsend/examples/coverage-bench.rs` 测真实 `coverage.json`。2026-11-29 文件 23,032,563 bytes、3,388 段内容，三次测得 `load_ms` 64–77、`save_ms` 61–77，峰值仍按 11-27 实测约 81.2 MB 量级；加载加保存远低于一轮总时长的 5%，**不分片、不改增量写**。初测数据、再分片阈值和 `artifacts/coverage-bench-20261129.txt` 证据见 `doc/COVERAGE-BENCH-2026-11-27.md`。
 - **P3 剩余生产路径 `unwrap/expect`**：按 r3 S5 的逐处判断清理，先改一处跑一处测试。
 - **P3 清场与分支**：`artifacts/` 的 40.87 MB 证据、8 个含 passkey 的 torrent、三个 `reseed.rs` 备份、根目录 47 个一次性 ignored 文件（`.workbuddy/`、`artifacts/`、`rust/target/` 不删），以及已合并的 `main`/`rust/coverage` 分支，等用户看完 r3 与洁癖汇报后明确确认再删。
 

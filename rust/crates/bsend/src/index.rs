@@ -280,6 +280,9 @@ struct IndexFileRef<'a> {
 pub struct ContentIndex {
     path: PathBuf,
     pub contents: BTreeMap<String, ContentEntry>,
+    /// 读取索引时的非“文件不存在”错误（权限、磁盘 I/O 等）。
+    /// 这种时候内存里只能是空索引，save 必须拒绝，不能用空文件盖掉原记录。
+    load_error: Option<String>,
 }
 
 impl ContentIndex {
@@ -288,15 +291,21 @@ impl ContentIndex {
         Self {
             path: PathBuf::new(),
             contents: BTreeMap::new(),
+            load_error: None,
         }
     }
 
     pub fn load(path: &Path) -> Self {
-        let contents = match std::fs::read_to_string(path) {
+        let (contents, load_error) = match std::fs::read_to_string(path) {
             // 没有文件 = 初次运行，正常给空索引
-            Err(_) => BTreeMap::new(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (BTreeMap::new(), None),
+            // 权限/磁盘错误不是“没有记录”；先空着，但 save 要拒绝覆盖
+            Err(e) => (
+                BTreeMap::new(),
+                Some(format!("读取覆盖记录失败（{}）：{e}", path.display())),
+            ),
             Ok(text) => match serde_json::from_str::<IndexFile>(&text) {
-                Ok(f) => f.contents,
+                Ok(f) => (f.contents, None),
                 // 损坏（半截写入一类）：把原文件挪开留证，别让下一次 save 无声覆盖掉——
                 // 「已辅/已转」的记录还能从备份里捞回来
                 Err(_) => {
@@ -304,18 +313,27 @@ impl ContentIndex {
                     if std::fs::rename(path, &backup).is_err() {
                         let _ = std::fs::copy(path, &backup);
                     }
-                    BTreeMap::new()
+                    (BTreeMap::new(), None)
                 }
             },
         };
         Self {
             path: path.to_path_buf(),
             contents,
+            load_error,
         }
+    }
+
+    /// 上一次 load 是否因为权限/磁盘错误没读到索引。
+    pub fn load_error(&self) -> Option<&str> {
+        self.load_error.as_deref()
     }
 
     /// 原子落盘（先写 tmp 再 rename）
     pub fn save(&self) -> Result<()> {
+        if let Some(err) = &self.load_error {
+            anyhow::bail!("{err}；拒绝用空索引覆盖原文件，先修好权限或磁盘再重试");
+        }
         let body = serde_json::to_string_pretty(&IndexFileRef {
             contents: &self.contents,
         })
@@ -552,6 +570,7 @@ mod tests {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
+            load_error: None,
         };
         // 两条种子：hash 不同（站点重新打包），manifest 全等 → 同一段内容
         let files = vec![
@@ -583,6 +602,7 @@ mod tests {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
+            load_error: None,
         };
         // 一条 v1/v2 混合、一条 v2 相同（qB 换了代表种子）→ 并查集合上
         let d = idx.merge_scan(
@@ -605,6 +625,7 @@ mod tests {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
+            load_error: None,
         };
         let d = idx.merge_scan(
             &[
@@ -629,6 +650,7 @@ mod tests {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
+            load_error: None,
         };
         let files = vec![("Pack/a.mkv".to_string(), 100)];
         idx.merge_scan(
@@ -667,6 +689,7 @@ mod tests {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
+            load_error: None,
         };
         // 第一轮拿不到文件清单：hash-only 条目
         idx.merge_scan(&[torrent("aaaa", None, 100, &[])], |_| None, 1000, 30);
@@ -700,12 +723,40 @@ mod tests {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
+            load_error: None,
         };
         let mut t = torrent("aaaa", None, 100, &[]);
         t.progress = 0.5;
         let d = idx.merge_scan(&[t], files_of(vec![]), 1000, 30);
         assert_eq!(d.skipped_incomplete, 1);
         assert!(idx.contents.is_empty());
+    }
+
+    #[test]
+    fn unreadable_index_is_not_overwritten_by_empty_save() {
+        let dir = std::env::temp_dir().join(format!("bsend-idx-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 用目录冒充索引文件：读会报“拒绝访问/是目录”，但不是 NotFound。
+        let path = dir.join("coverage.json");
+        std::fs::create_dir_all(&path).unwrap();
+
+        let idx = ContentIndex::load(&path);
+        assert!(idx.contents.is_empty());
+        assert!(
+            idx.load_error()
+                .is_some_and(|e| e.contains("读取覆盖记录失败")),
+            "读失败要留下错误，不能当成初次运行：{:?}",
+            idx.load_error()
+        );
+        let err = idx.save().unwrap_err().to_string();
+        assert!(
+            err.contains("拒绝用空索引覆盖"),
+            "读失败后 save 必须拒绝：{err}"
+        );
+        assert!(path.is_dir(), "原路径不能被空索引替换成文件");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -772,6 +823,7 @@ mod tests {
         let mut idx = ContentIndex {
             path: PathBuf::from("/dev/null"),
             contents: BTreeMap::new(),
+            load_error: None,
         };
         // 下载器 API 出问题（拿不到文件清单）：同一次扫描里对同一条种子只许问一次
         let mut calls = 0;
