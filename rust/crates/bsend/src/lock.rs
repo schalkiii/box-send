@@ -10,6 +10,8 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{bail, Context as _, Result};
@@ -19,9 +21,14 @@ use crate::config::Config;
 /// 陈旧锁判定：锁文件超过该时长未更新即视为进程已崩溃
 const STALE_SECS: u64 = 2 * 3600;
 
+/// 持锁期间每隔这么久刷新一次锁文件时间，避免超过 `STALE_SECS` 的长任务被当成崩溃残留
+const HEARTBEAT_SECS: u64 = 60;
+
 #[derive(Debug)]
 pub struct RunLock {
     path: PathBuf,
+    stop: Option<mpsc::Sender<()>>,
+    heartbeat: Option<JoinHandle<()>>,
 }
 
 /// 覆盖记录（coverage.json）专用锁：所有会写它的命令共用 `state` 这把锁，
@@ -39,6 +46,10 @@ impl RunLock {
     /// 取锁。`name` 用固定词（如 `state`），同一 dataDir 下同名互斥。
     /// 拿不到时给出**可操作**的错误：谁在跑、锁在哪、确认无进程后怎么清。
     pub fn acquire(dir: &Path, name: &str) -> Result<Self> {
+        Self::acquire_with_heartbeat(dir, name, Duration::from_secs(HEARTBEAT_SECS))
+    }
+
+    fn acquire_with_heartbeat(dir: &Path, name: &str, heartbeat_every: Duration) -> Result<Self> {
         std::fs::create_dir_all(dir).ok();
         let path = dir.join(format!("bsend-{name}.lock"));
         for attempt in 0..2 {
@@ -49,7 +60,25 @@ impl RunLock {
             {
                 Ok(mut f) => {
                     let _ = writeln!(f, "pid={}", std::process::id());
-                    return Ok(Self { path });
+                    drop(f);
+                    let (stop, rx) = mpsc::channel();
+                    let hb_path = path.clone();
+                    let heartbeat = std::thread::spawn(move || loop {
+                        match rx.recv_timeout(heartbeat_every) {
+                            Err(RecvTimeoutError::Timeout) => {
+                                if touch(&hb_path).is_err() {
+                                    return;
+                                }
+                            }
+                            // Drop 主动断开，或发送端异常结束
+                            _ => return,
+                        }
+                    });
+                    return Ok(Self {
+                        path,
+                        stop: Some(stop),
+                        heartbeat: Some(heartbeat),
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     if attempt == 0 && is_stale(&path) {
@@ -84,8 +113,18 @@ impl RunLock {
 
 impl Drop for RunLock {
     fn drop(&mut self) {
+        // 先断开心跳线程再删文件，避免它在线程结束前把时间又刷回来
+        drop(self.stop.take());
+        if let Some(h) = self.heartbeat.take() {
+            let _ = h.join();
+        }
         let _ = std::fs::remove_file(&self.path);
     }
+}
+
+fn touch(path: &Path) -> std::io::Result<()> {
+    let file = std::fs::OpenOptions::new().append(true).open(path)?;
+    file.set_modified(SystemTime::now())
 }
 
 fn is_stale(path: &Path) -> bool {
@@ -132,6 +171,41 @@ mod tests {
         let d = dir("names");
         let _a = RunLock::acquire(&d, "round").unwrap();
         let _b = RunLock::acquire(&d, "autopost").unwrap();
+    }
+
+    #[test]
+    fn heartbeat_refreshes_lock_file_while_held() {
+        let d = dir("heartbeat");
+        let lock = RunLock::acquire_with_heartbeat(&d, "state", Duration::from_millis(30)).unwrap();
+        let path = lock.path().to_path_buf();
+        let old = SystemTime::now() - Duration::from_secs(3 * 3600);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(
+            modified.duration_since(old).unwrap() > Duration::from_secs(60),
+            "持锁期间必须刷新锁文件时间：{modified:?}"
+        );
+    }
+
+    #[test]
+    fn stale_lock_is_taken_over() {
+        let d = dir("stale");
+        let path = d.join("bsend-state.lock");
+        std::fs::write(&path, "pid=1\n").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3 * 3600))
+            .unwrap();
+        let lock = RunLock::acquire(&d, "state").unwrap();
+        assert_eq!(lock.path(), path);
     }
 
     #[test]

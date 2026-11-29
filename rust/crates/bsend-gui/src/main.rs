@@ -213,7 +213,8 @@ impl BsendGui {
                         Some(self.round_sites.iter().cloned().collect())
                     },
                     dry_run: self.round_dry,
-                    persist: true,
+                    // 预演不落盘；run_round 里还有一道兜底，防止调用方再写错
+                    persist: !self.round_dry,
                     content_filter: None,
                 }
             }
