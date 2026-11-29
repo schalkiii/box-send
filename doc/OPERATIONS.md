@@ -344,7 +344,7 @@ GUI 的 exe 用 `cargo build --profile gui-release -p bsend-gui` 出，路径是
 
 `--dry-run` 是试运行：会连站点做审阅和发布检查，但不上传、不写覆盖记录。
 
-会写 `coverage.json` 的命令（`scan`、`run`、`prime`、`reseed --yes`、`pull`、`followup`、`autopost`）共用数据目录下的 `bsend-state.lock`。所有流程都是先拿锁、再读覆盖记录；同一时刻只允许一个进程写，第二个进程会直接报“已有长任务在跑”，不会拿启动时的旧快照把前一个进程写下的结论覆盖掉。GUI 的扫描、跑一轮、转种也走同一把锁；`scripts/set-cell-status.py`、`scripts/set-cell-note.py` 这两个手工改格子的脚本也会先拿同一把锁。bsend 和 GUI 持锁期间锁文件每分钟刷新一次，超过 2 小时没有刷新才视为进程已崩溃、自动接管；手工脚本拿锁通常只有几秒，不做心跳。确认没有 bsend/GUI 进程时也可以手动删除锁文件再重试。预演（`run --dry-run`、GUI 的预演）一律不写覆盖记录，即使调用方误传了“要落盘”。
+会写 `coverage.json` 的命令（`scan`、`run`、`prime`、`reseed --yes`、`pull`、`followup`、`autopost`）共用数据目录下的 `bsend-state.lock`。所有流程都是先拿锁、再读覆盖记录；同一时刻只允许一个进程写，第二个进程会直接报“已有长任务在跑”，不会拿启动时的旧快照把前一个进程写下的结论覆盖掉。GUI 的扫描、跑一轮、转种也走同一把锁；`scripts/set-cell-status.py`、`scripts/set-cell-note.py` 这两个手工改格子的脚本也会先拿同一把锁。bsend 和 GUI 持锁期间锁文件每分钟刷新一次，超过 2 小时没有刷新才视为进程已崩溃、自动接管；锁文件里写 `pid` 和一次性 `token`，释放时只删自己 token 的那把，旧进程不会误删接管者的新锁。手工脚本拿锁通常只有几秒，不做心跳。确认没有 bsend/GUI 进程时也可以手动删除锁文件再重试。预演（`run --dry-run`、GUI 的预演）一律不写覆盖记录，即使调用方误传了“要落盘”。
 
 站上已经发了、qB 里还没有的记录，用 `bsend pull` 挂回来（不重发、不占发布额度）。原理是把站点详情页上的种子下回来，按分片（pieces）认出本地内容，再挂进 qB：
 

@@ -12,7 +12,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context as _, Result};
 
@@ -27,6 +27,7 @@ const HEARTBEAT_SECS: u64 = 60;
 #[derive(Debug)]
 pub struct RunLock {
     path: PathBuf,
+    token: String,
     stop: Option<mpsc::Sender<()>>,
     heartbeat: Option<JoinHandle<()>>,
 }
@@ -75,7 +76,8 @@ impl RunLock {
                 .open(&path)
             {
                 Ok(mut f) => {
-                    let _ = writeln!(f, "pid={}", std::process::id());
+                    let token = new_token();
+                    let _ = writeln!(f, "pid={}\ntoken={}", std::process::id(), token);
                     drop(f);
                     let (stop, rx) = mpsc::channel();
                     let hb_path = path.clone();
@@ -92,6 +94,7 @@ impl RunLock {
                     });
                     return Ok(Self {
                         path,
+                        token,
                         stop: Some(stop),
                         heartbeat: Some(heartbeat),
                     });
@@ -104,8 +107,12 @@ impl RunLock {
                     }
                     let holder = std::fs::read_to_string(&path)
                         .ok()
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
+                        .and_then(|s| {
+                            s.lines()
+                                .map(str::trim)
+                                .find(|l| !l.is_empty())
+                                .map(str::to_string)
+                        })
                         .map(|s| format!("，持有者 {s}"))
                         .unwrap_or_default();
                     bail!(
@@ -134,8 +141,29 @@ impl Drop for RunLock {
         if let Some(h) = self.heartbeat.take() {
             let _ = h.join();
         }
-        let _ = std::fs::remove_file(&self.path);
+        // 锁可能已经被当成残留接管、换成了别人的锁；只删自己 token 的那把
+        if self.owns_lock() {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
+}
+
+impl RunLock {
+    fn owns_lock(&self) -> bool {
+        let Ok(content) = std::fs::read_to_string(&self.path) else {
+            return false;
+        };
+        let want = format!("token={}", self.token);
+        content.lines().any(|l| l.trim() == want)
+    }
+}
+
+fn new_token() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{}-{nanos}", std::process::id())
 }
 
 fn touch(path: &Path) -> std::io::Result<()> {
@@ -222,6 +250,18 @@ mod tests {
             .unwrap();
         let lock = RunLock::acquire(&d, "state").unwrap();
         assert_eq!(lock.path(), path);
+    }
+
+    #[test]
+    fn drop_does_not_remove_a_lock_replaced_by_another_owner() {
+        let d = dir("ownership");
+        let lock = RunLock::acquire(&d, "state").unwrap();
+        let path = lock.path().to_path_buf();
+        // 模拟旧锁被当残留接管：文件换成另一个持有者的 token
+        std::fs::write(&path, "pid=999\ntoken=other-owner\n").unwrap();
+        drop(lock);
+        assert!(path.exists(), "旧持有者不能删掉接管者的新锁");
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
