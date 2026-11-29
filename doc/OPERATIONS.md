@@ -232,7 +232,8 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/replay-reseed.py`：按草稿号跑一次 `bsend reseed --draft <N>`（不提交），用 `--expect` 断言必须出现的字段/图片数，用 `--reject` 断言旧问题不能回来；修完问题先跑这个，再谈上线。
 - `scripts/fetch-descr.py`：读已发布种子的编辑页，把简介字段原样落到 `%TEMP%\bsend-review\`，给换图/改简介做准备；只读，不提交。
 - `scripts/swap-descr-images.py`：按出现顺序把简介里的图片链接 1:1 换成新直链；BBCode 与 HTML 都支持，张数对不上直接报错不写文件。
-- `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），改完自动备份并复核。
+- `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明，先拿 `bsend-state.lock`、再备份和写回，避免和回访/发种并发覆盖。
+- `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿 `bsend-state.lock`，改完自动备份并复核。
 - `healthcheck.ps1`：看运行健不健康。
 
 ### 5.4 修复回放（2026-11-26 起）
@@ -341,6 +342,8 @@ cargo build --release -p bsend-cli
 GUI 的 exe 用 `cargo build --profile gui-release -p bsend-gui` 出，路径是 `rust/target/gui-release/bsend-gui.exe`。这个 profile 打开 debug-assertions，走 GPUI 的运行时着色器编译，不依赖 Windows SDK 的 `fxc.exe`；普通 `cargo build --release -p bsend-gui` 仍需要 `fxc.exe`，本机没装 Windows SDK 时不要用那个 profile。GUI 工具栏第 2 个 Tab「发种统计」和 `bsend stats` 用同一份本地日志、同一口径；表格和 `bsend stats` 文本输出应当一致。
 
 `--dry-run` 是试运行：会连站点做审阅和发布检查，但不上传、不写覆盖记录。
+
+会写 `coverage.json` 的命令（`scan`、`run`、`prime`、`reseed --yes`、`pull`、`followup`、`autopost`）共用数据目录下的 `bsend-state.lock`。同一时刻只允许一个进程写；第二个进程会直接报“已有长任务在跑”，不会拿启动时的旧快照把前一个进程写下的结论覆盖掉。GUI 的扫描、跑一轮、转种也走同一把锁；`scripts/set-cell-status.py`、`scripts/set-cell-note.py` 这两个手工改格子的脚本也会先拿同一把锁。锁超过 2 小时未更新视为进程已崩溃，会自动接管；确认没有 bsend/GUI 进程时也可以手动删除锁文件再重试。
 
 站上已经发了、qB 里还没有的记录，用 `bsend pull` 挂回来（不重发、不占发布额度）。原理是把站点详情页上的种子下回来，按分片（pieces）认出本地内容，再挂进 qB：
 

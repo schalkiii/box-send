@@ -11,6 +11,7 @@ use bsend::cookiecloud::CookieCloud;
 use bsend::coverage::{now_unix, prefetch_files, run_round, Event, RoundOptions};
 use bsend::index::ContentIndex;
 use bsend::index::CoverageStatus;
+use bsend::lock::coverage_lock;
 use bsend::qbittorrent::QBittorrent;
 use bsend::report::CoverageReport;
 
@@ -67,6 +68,7 @@ pub(crate) fn snapshot(cfg: &Config) -> Result<Snapshot> {
 }
 
 pub(crate) fn run_scan(cfg: &Config, tx: &Sender<GuiEvent>) -> Result<()> {
+    let _coverage_lock = coverage_lock(cfg)?;
     let qb = Arc::new(QBittorrent::new(
         &cfg.downloader.url,
         &cfg.downloader.username,
@@ -106,6 +108,7 @@ pub(crate) fn run_scan(cfg: &Config, tx: &Sender<GuiEvent>) -> Result<()> {
 }
 
 pub(crate) fn run_round_job(cfg: &Config, opts: RoundOptions, tx: &Sender<GuiEvent>) -> Result<()> {
+    // `run_round` 内部已经拿 `state` 锁，这里不重复拿。
     let qb = Arc::new(QBittorrent::new(
         &cfg.downloader.url,
         &cfg.downloader.username,

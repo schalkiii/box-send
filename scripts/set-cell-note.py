@@ -13,6 +13,8 @@ import sys
 import time
 from pathlib import Path
 
+from coverage_lock import acquire_coverage_lock
+
 P = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "coverage.json"
 
 
@@ -65,4 +67,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    acquire_coverage_lock(P)
     sys.exit(main())

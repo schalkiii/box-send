@@ -14,12 +14,25 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{bail, Context as _, Result};
 
+use crate::config::Config;
+
 /// 陈旧锁判定：锁文件超过该时长未更新即视为进程已崩溃
 const STALE_SECS: u64 = 2 * 3600;
 
 #[derive(Debug)]
 pub struct RunLock {
     path: PathBuf,
+}
+
+/// 覆盖记录（coverage.json）专用锁：所有会写它的命令共用 `state` 这把锁，
+/// 和自动发种、扫描、回访、补挂互斥，避免后结束的进程用启动时快照覆盖先写结论。
+pub fn coverage_lock(cfg: &Config) -> Result<RunLock> {
+    let path = cfg.coverage_state_path();
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    RunLock::acquire(dir, "state")
 }
 
 impl RunLock {
@@ -44,9 +57,16 @@ impl RunLock {
                         let _ = std::fs::remove_file(&path);
                         continue;
                     }
+                    let holder = std::fs::read_to_string(&path)
+                        .ok()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| format!("，持有者 {s}"))
+                        .unwrap_or_default();
                     bail!(
-                        "已有长任务在跑（锁文件 {}）。若确认没有 bsend/GUI 进程，删除该文件后重试",
-                        path.display()
+                        "已有长任务在跑（锁文件 {}{}）。若确认没有 bsend/GUI 进程，删除该文件后重试",
+                        path.display(),
+                        holder
                     );
                 }
                 Err(e) => {
@@ -98,6 +118,10 @@ mod tests {
         let first = RunLock::acquire(&d, "state").unwrap();
         let err = RunLock::acquire(&d, "state").unwrap_err();
         assert!(format!("{err:#}").contains("已有长任务在跑"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("pid="),
+            "错误里要带锁持有者：{err:#}"
+        );
         drop(first);
         // 释放后可再取
         let _again = RunLock::acquire(&d, "state").unwrap();
@@ -108,5 +132,35 @@ mod tests {
         let d = dir("names");
         let _a = RunLock::acquire(&d, "round").unwrap();
         let _b = RunLock::acquire(&d, "autopost").unwrap();
+    }
+
+    #[test]
+    fn coverage_lock_uses_state_lock_in_data_dir() {
+        use crate::config::{CoverageSettings, DownloaderSettings};
+
+        let d = dir("coverage");
+        let cfg = Config {
+            config_path: d.join("boxsend.json"),
+            data_dir: Some(d.clone()),
+            downloader: DownloaderSettings {
+                url: String::new(),
+                username: String::new(),
+                password: String::new(),
+                save_path: None,
+                category: None,
+                default_up_limit: 0,
+                site_up_limits: std::collections::HashMap::new(),
+            },
+            sites: Vec::new(),
+            coverage: CoverageSettings::default(),
+            user_agent: "test".into(),
+            cookies: std::collections::HashMap::new(),
+            cookie_cloud: None,
+            skipped_sites: Vec::new(),
+        };
+        let lock = coverage_lock(&cfg).unwrap();
+        assert_eq!(lock.path(), d.join("bsend-state.lock"));
+        let err = RunLock::acquire(&d, "state").unwrap_err();
+        assert!(format!("{err:#}").contains("已有长任务在跑"), "{err:#}");
     }
 }

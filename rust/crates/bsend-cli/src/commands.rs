@@ -3,6 +3,8 @@
 use super::*;
 
 pub(super) fn cmd_scan(cfg: &Config) -> Result<()> {
+    // 扫描会整份重写 coverage.json；和自动发种、回访共用同一把跨进程锁。
+    let _coverage_lock = bsend::lock::coverage_lock(cfg)?;
     let qb = connect_qb(cfg)?;
     let started = std::time::Instant::now();
     let torrents = qb.list_torrents()?;
@@ -72,17 +74,19 @@ pub(super) fn cmd_round(
             .map(|v| v.join("、"))
             .unwrap_or_else(|| "全部启用站".to_string())
     );
+    // `run --dry-run` 也是试运行：扫描结果只在内存里用，不写覆盖记录。
+    let write_index = persist && !dry_run;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let opts = RoundOptions {
         limit,
         site_filter: sites.map(|v| v.into_iter().collect()),
         dry_run,
-        persist,
+        persist: write_index,
         content_filter: only,
     };
     let report = run_round(cfg, qb, &adapters, &mut index, print_event, opts)?;
     print_report(&report);
-    if persist {
+    if write_index {
         println!("索引已更新：{}", cfg.coverage_state_path().display());
     } else {
         println!("（预演模式：结论不落盘）");
@@ -500,6 +504,12 @@ pub(super) fn cmd_reseed(
     if yes {
         bsend::config::ensure_publish_enabled(cfg)?;
     }
+    // 只有真提交会写覆盖记录；审阅路径不拿锁，避免看草稿也卡住后台任务。
+    let _coverage_lock = if yes {
+        Some(bsend::lock::coverage_lock(cfg)?)
+    } else {
+        None
+    };
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let path_text = cfg.coverage_state_path().display().to_string();
     let mut report = CoverageReport::build(
@@ -603,6 +613,7 @@ pub(super) fn cmd_pull(
     key: Option<&str>,
     file: Option<&std::path::Path>,
 ) -> Result<()> {
+    let _coverage_lock = bsend::lock::coverage_lock(cfg)?;
     let qb = connect_qb(cfg)?;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let mut log = |line: &str| println!("  {line}");
@@ -771,6 +782,9 @@ pub(super) fn cmd_followup(
     seeding_limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    // 回访会改格子、挂回 qB；和自动发种/扫描/补挂共用同一把锁。
+    // 演练也拿锁：避免两个演练同时读、或和真写进程交错。
+    let _coverage_lock = bsend::lock::coverage_lock(cfg)?;
     let qb = connect_qb(cfg)?;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let site_set: Option<HashSet<String>> = sites.map(|v| v.into_iter().collect());
