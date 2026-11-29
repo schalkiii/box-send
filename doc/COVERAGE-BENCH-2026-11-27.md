@@ -1,8 +1,18 @@
-# `coverage.json` 落盘基准（2026-11-27）
+# `coverage.json` 落盘基准（2026-11-27 初测，2026-11-29 复测）
 
 ## 结论
 
 当前不需要分片或改增量落盘。23.7 MB 索引的 Rust 加载约 **67 ms**、整文件保存约 **64 ms**，一次进程峰值工作集约 **81.2 MB**；两项耗时加起来约 **131 ms**，只要一轮任务超过 2.6 秒，落盘占比就低于审计设定的 5% 阈值。现有单文件 `coverage.json` 保持不动。
+
+2026-11-29 复测结论不变：真实文件 23,032,563 bytes、3,388 段内容，三次测得 `load_ms` 64–77、`save_ms` 61–77；没有出现接近 500 ms 的保存卡顿，也没有必要为了性能改存储格式。
+
+## 2026-11-29 复测
+
+- 数据：`C:\Users\Schal\AppData\Local\BoxSend\coverage.json`，23,032,563 bytes，3,388 段内容。
+- 命令：同下，`cargo run --release -p bsend --example coverage-bench -- "$env:LOCALAPPDATA\BoxSend\coverage.json"`。
+- 输出：最近一次保存的证据是 `src_bytes=23032563 out_bytes=23032563 contents=3388 load_ms=77 save_ms=75`；同一天另两次为 `load_ms=64/68`、`save_ms=61/77`。
+- 峰值：仍按 2026-11-27 的 81.2 MB 量级；本次数据略小，没有重新做峰值采样，也没有观察到内存压力。
+- 证据：`artifacts/coverage-bench-20261129.txt`。
 
 ## 测法
 
