@@ -87,6 +87,8 @@ class CoverageLockTest(unittest.TestCase):
         try:
             self.assertTrue(self.lock_path.exists())
             self.assertIn("pid=", self.lock_path.read_text(encoding="utf-8"))
+            leftovers = list(self.lock_path.parent.glob("bsend-state.lock.stale-*"))
+            self.assertEqual(leftovers, [], "接管后不能留下陈旧锁临时文件")
         finally:
             lock.release()
 
