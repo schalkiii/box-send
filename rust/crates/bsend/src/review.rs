@@ -481,6 +481,13 @@ pub fn should_check_seeding(status: CoverageStatus) -> bool {
     )
 }
 
+/// `Seeding` 通常是扫描按下载器 tracker 写的，量很大，不走逐条站点核验；
+/// 但人工 `pull` 的同 hash 格子会留下 `verify_hash`，这种要补一次站点同伴表确认。
+fn should_check_seeding_cell(status: CoverageStatus, verify_hash: Option<&str>) -> bool {
+    should_check_seeding(status)
+        || (status == CoverageStatus::Seeding && verify_hash.is_some_and(|hash| !hash.is_empty()))
+}
+
 /// qB 当前状态是不是“正在做种”。`progress=1` 也可能是暂停、排队或重新校验，
 /// 这些状态不能算正在做种；只有真正处于上传/做种态才继续看 tracker 和同伴表。
 fn is_active_seeding_state(state: &str) -> bool {
@@ -564,7 +571,7 @@ pub fn check_seeding(
     let mut items: Vec<(String, String, String, CoverageStatus, Option<i64>, i64)> = Vec::new();
     for (key, entry) in &index.contents {
         for (site, cell) in &entry.coverage {
-            if !should_check_seeding(cell.status) {
+            if !should_check_seeding_cell(cell.status, cell.verify_hash.as_deref()) {
                 continue;
             }
             let Some(url) = cell.url.as_deref().filter(|u| !u.is_empty()) else {
@@ -933,6 +940,20 @@ mod tests {
         ] {
             assert!(!should_check_seeding(st), "{st:?}");
         }
+    }
+
+    #[test]
+    fn manual_pull_seeding_cell_gets_one_site_check() {
+        assert!(should_check_seeding_cell(
+            CoverageStatus::Seeding,
+            Some("c70ce0e00c0b97102381ab3ce014d4269489543f")
+        ));
+        assert!(!should_check_seeding_cell(CoverageStatus::Seeding, None));
+        assert!(!should_check_seeding_cell(
+            CoverageStatus::Seeding,
+            Some("")
+        ));
+        assert!(should_check_seeding_cell(CoverageStatus::Reseeded, None));
     }
 
     #[test]
