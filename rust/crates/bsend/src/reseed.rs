@@ -1996,6 +1996,36 @@ fn compact_mediainfo(media: &str) -> String {
         .join(" / ")
 }
 
+/// 段标题必须独占一行；允许前置 `[b]`、`[color=…]` 这类 BBCode 格式标记。
+/// 正文句子中间的“见【info】”不是段标题，不能拿它截断简介。
+fn is_section_header_at(text: &str, idx: usize) -> bool {
+    let line_start = text[..idx].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let mut prefix = text[line_start..idx].trim();
+    while !prefix.is_empty() {
+        let Some(rest) = prefix.strip_prefix('[') else {
+            return false;
+        };
+        let Some(end) = rest.find(']') else {
+            return false;
+        };
+        let name = rest[..end]
+            .trim_start_matches('/')
+            .split('=')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if !matches!(
+            name.as_str(),
+            "b" | "i" | "u" | "s" | "center" | "left" | "right" | "color" | "size" | "font"
+        ) {
+            return false;
+        }
+        prefix = rest[end + 1..].trim();
+    }
+    true
+}
+
 /// 取简介纯文本：去掉图片（HTML `<img>` / BBCode `[img]`），只保留【简介】
 /// 段的正文和所有段标题之外的自由文本；【转载出处】【制作说明】【info】
 /// 【截图】等段的正文不能再拼进简介，否则源站已有部分分段时会重复。
@@ -2036,7 +2066,11 @@ fn descr_plain_text(descr: &str, order: &[String]) -> String {
         let mut from = 0;
         while let Some(p) = text[from..].find(label.as_str()) {
             let idx = from + p;
-            hits.push((idx, label.as_str()));
+            // 只认行首的段标题（允许前置 BBCode 格式标记），正文里顺口提到
+            // 【info】这类字样不能把后面的简介截掉。
+            if is_section_header_at(&text, idx) {
+                hits.push((idx, label.as_str()));
+            }
             from = idx + label.len();
         }
     }
