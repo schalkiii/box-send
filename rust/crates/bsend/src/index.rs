@@ -310,10 +310,16 @@ impl ContentIndex {
                 // 「已辅/已转」的记录还能从备份里捞回来
                 Err(_) => {
                     let backup = path.with_extension("json.corrupt");
-                    if std::fs::rename(path, &backup).is_err() {
-                        let _ = std::fs::copy(path, &backup);
+                    let mut backup_error = None;
+                    if let Err(rename_err) = std::fs::rename(path, &backup) {
+                        if let Err(copy_err) = std::fs::copy(path, &backup) {
+                            backup_error = Some(format!(
+                                "覆盖记录解析失败，备份到 {} 也失败（改名：{rename_err}；复制：{copy_err}）",
+                                backup.display()
+                            ));
+                        }
                     }
-                    (BTreeMap::new(), None)
+                    (BTreeMap::new(), backup_error)
                 }
             },
         };
@@ -816,6 +822,34 @@ mod tests {
         assert!(ContentIndex::load(&path).contents.is_empty());
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&backup);
+    }
+
+    #[test]
+    fn corrupt_index_without_backup_is_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("bsend-idx-corrupt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("coverage.json");
+        std::fs::write(&path, b"not json").unwrap();
+        // 让 .corrupt 备份目标本身是目录：改名和复制都会失败，坏文件没法留证。
+        std::fs::create_dir_all(dir.join("coverage.json.corrupt")).unwrap();
+
+        let idx = ContentIndex::load(&path);
+        assert!(idx.contents.is_empty());
+        assert!(
+            idx.load_error()
+                .is_some_and(|e| e.contains("备份到") && e.contains("也失败")),
+            "备份失败要留下错误：{:?}",
+            idx.load_error()
+        );
+        let err = idx.save().unwrap_err().to_string();
+        assert!(
+            err.contains("拒绝用空索引覆盖"),
+            "坏文件没备份成功时不能覆盖：{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

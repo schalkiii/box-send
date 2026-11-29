@@ -7,7 +7,7 @@
 
 ### Fixed
 
-- **覆盖记录读取失败不再被空索引覆盖（2026-11-29）**：`ContentIndex::load` 旧逻辑把所有 `read_to_string` 错误都当成“文件不存在”，文件明明在、只是权限/磁盘暂时读不了时返回空索引，下一次 `save` 会把 23 MB 的 `coverage.json` 整份写成空。现在只把 `NotFound` 当初次运行；其他错误把原文记进 `load_error`，`save` 见到它直接拒绝覆盖，路径是目录或不可读时也不会被空文件替换。新增单测 `index::tests::unreadable_index_is_not_overwritten_by_empty_save`：用目录冒充索引文件，确认读取错误被保留、保存被拒绝、原路径仍是目录。全量 **618 条**测试、fmt、clippy 全绿。
+- **覆盖记录读取失败不再被空索引覆盖（2026-11-29）**：`ContentIndex::load` 旧逻辑把所有 `read_to_string` 错误都当成“文件不存在”，文件明明在、只是权限/磁盘暂时读不了时返回空索引，下一次 `save` 会把 23 MB 的 `coverage.json` 整份写成空。现在只把 `NotFound` 当初次运行；其他错误把原文记进 `load_error`，`save` 见到它直接拒绝覆盖，路径是目录或不可读时也不会被空文件替换。解析失败时仍先把坏文件改名成 `.corrupt` 留证；如果改名和复制都失败，也记 `load_error` 并拒绝覆盖，坏文件原样保留。新增两条单测：`unreadable_index_is_not_overwritten_by_empty_save` 用目录冒充索引文件，`corrupt_index_without_backup_is_not_overwritten` 让 `.corrupt` 备份目标变成目录，确认两种情况下保存都被拒绝。全量 **619 条**测试、fmt、clippy 全绿。
 
 ### Changed
 
