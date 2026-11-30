@@ -610,20 +610,126 @@ impl Config {
         })
     }
 
+    /// cookies.json 的候选路径：配置同目录优先，其次 dataDir；同一路径只留一份。
+    fn cookie_candidates(config_path: &Path, data_dir: Option<&Path>) -> Vec<PathBuf> {
+        let mut out = vec![config_path
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join("cookies.json")];
+        if let Some(dir) = data_dir {
+            let path = dir.join("cookies.json");
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+        out
+    }
+
+    /// 从 `cookies.json.bak` 恢复一份可解析的 cookie 文件。
+    ///
+    /// 只在当前 `cookies.json` 缺失或已损坏时动手；当前文件还能解析时明确拒绝，
+    /// 避免把用户刚更新过的 cookie 用旧备份盖回去。损坏文件不删除，改名为
+    /// `cookies.json.corrupt-<时间戳>` 留证。
+    pub fn restore_cookies_from_backup(config_path: &Path) -> Result<(PathBuf, Option<PathBuf>)> {
+        let text = std::fs::read_to_string(config_path)
+            .with_context(|| format!("读不到配置 {}", config_path.display()))?;
+        let root: Value = serde_json::from_str(&text)
+            .with_context(|| format!("{} 不是合法 JSON", config_path.display()))?;
+        let data_dir = v_str(&root, "dataDir")
+            .or_else(|| v_str(&root, "data_dir"))
+            .map(PathBuf::from);
+
+        let mut problems: Vec<String> = Vec::new();
+        for main in Self::cookie_candidates(config_path, data_dir.as_deref()) {
+            let backup = main.with_extension("json.bak");
+            if !backup.is_file() {
+                continue;
+            }
+            let backup_text = match std::fs::read_to_string(&backup) {
+                Ok(text) => text,
+                Err(error) => {
+                    problems.push(format!("{} 读不出来：{error}", backup.display()));
+                    continue;
+                }
+            };
+            if let Err(error) = Self::parse_cookies_text(&backup_text, &backup) {
+                problems.push(format!("{} 不能解析：{error:#}", backup.display()));
+                continue;
+            }
+            if main.exists() && main.is_dir() {
+                anyhow::bail!("{} 是目录，不能当作 cookie 文件恢复", main.display());
+            }
+            let current_ok = std::fs::read_to_string(&main)
+                .ok()
+                .and_then(|text| Self::parse_cookies_text(&text, &main).ok())
+                .is_some();
+            if current_ok {
+                anyhow::bail!(
+                    "{} 还能正常解析，不需要从备份恢复；如确要覆盖，请手动处理",
+                    main.display()
+                );
+            }
+            if let Some(parent) = main.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("创建 cookie 目录 {} 失败", parent.display()))?;
+            }
+            // 先把备份复制成临时文件，再动当前文件；复制失败时主文件原样保留。
+            let tmp = main.with_extension("json.restore-tmp");
+            if let Err(error) = std::fs::copy(&backup, &tmp) {
+                let _ = std::fs::remove_file(&tmp);
+                anyhow::bail!(
+                    "把备份 {} 复制到 {} 失败：{error}",
+                    backup.display(),
+                    tmp.display()
+                );
+            }
+            let mut quarantined = None;
+            if main.exists() {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                let corrupt = main.with_extension(format!("json.corrupt-{stamp}"));
+                if let Err(error) = std::fs::rename(&main, &corrupt) {
+                    let _ = std::fs::remove_file(&tmp);
+                    anyhow::bail!(
+                        "把损坏的 {} 移到 {} 失败：{error}",
+                        main.display(),
+                        corrupt.display()
+                    );
+                }
+                quarantined = Some(corrupt);
+            }
+            if let Err(error) = std::fs::rename(&tmp, &main) {
+                let _ = std::fs::remove_file(&tmp);
+                // 主文件已经被移走时尽量把它放回去，避免恢复失败后连原文件都不在原位。
+                if let Some(corrupt) = quarantined.as_ref() {
+                    let _ = std::fs::rename(corrupt, &main);
+                }
+                anyhow::bail!(
+                    "把恢复文件 {} 改名为 {} 失败：{error}",
+                    tmp.display(),
+                    main.display()
+                );
+            }
+            return Ok((main, quarantined));
+        }
+        let detail = if problems.is_empty() {
+            "没有找到 cookies.json.bak".to_string()
+        } else {
+            problems.join("；")
+        };
+        anyhow::bail!(
+            "没有可用的 cookie 备份可恢复（{detail}）。配置文件 {}",
+            config_path.display()
+        )
+    }
+
     fn load_cookies(
         config_path: &Path,
         data_dir: Option<&Path>,
     ) -> Result<HashMap<String, Vec<CookieEntry>>> {
-        let candidates = [
-            Some(
-                config_path
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join("cookies.json"),
-            ),
-            data_dir.map(|d| d.join("cookies.json")),
-        ];
-        for path in candidates.into_iter().flatten() {
+        for path in Self::cookie_candidates(config_path, data_dir) {
             let text = match std::fs::read_to_string(&path) {
                 Ok(text) => text,
                 // 只有“文件不存在”才能继续找 dataDir；存在但读不到必须中止。
@@ -1084,6 +1190,51 @@ mod tests {
         assert!(format!("{error:#}").contains("拒绝备份和覆盖"), "{error:#}");
         assert_eq!(std::fs::read(&cookies_path).unwrap(), b"{not json");
         assert_eq!(std::fs::read(&backup).unwrap(), b"good-backup");
+    }
+
+    #[test]
+    fn restore_cookies_recovers_from_backup_and_keeps_corrupt_file() {
+        let path = isolated_config("cookies-restore");
+        let cookies_path = write_temp_isolated("cookies-restore", "cookies.json", "{not json");
+        let backup = cookies_path.with_extension("json.bak");
+        std::fs::write(
+            &backup,
+            br#"{"a.example": [{"name": "c_secure_uid", "value": "1"}]}"#,
+        )
+        .unwrap();
+
+        let (restored, quarantined) = Config::restore_cookies_from_backup(&path).unwrap();
+        assert_eq!(restored, cookies_path);
+        let corrupt = quarantined.expect("损坏文件必须保留");
+        assert_eq!(std::fs::read(&corrupt).unwrap(), b"{not json");
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(
+            cfg.cookie_header_for("a.example").as_deref(),
+            Some("c_secure_uid=1")
+        );
+    }
+
+    #[test]
+    fn restore_cookies_refuses_to_overwrite_a_valid_file() {
+        let path = isolated_config("cookies-restore-valid");
+        let cookies_path = write_temp_isolated(
+            "cookies-restore-valid",
+            "cookies.json",
+            r#"{"a.example": [{"name": "new", "value": "2"}]}"#,
+        );
+        let backup = cookies_path.with_extension("json.bak");
+        std::fs::write(
+            &backup,
+            br#"{"a.example": [{"name": "old", "value": "1"}]}"#,
+        )
+        .unwrap();
+
+        let error = Config::restore_cookies_from_backup(&path)
+            .expect_err("当前文件还能解析时不能拿旧备份覆盖");
+        assert!(format!("{error:#}").contains("还能正常解析"), "{error:#}");
+        let current = std::fs::read_to_string(&cookies_path).unwrap();
+        assert!(current.contains("\"new\""));
+        assert!(!current.contains("\"old\""));
     }
 
     #[test]

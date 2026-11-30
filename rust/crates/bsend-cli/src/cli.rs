@@ -62,6 +62,9 @@ pub(crate) enum Cmd {
         /// 把结果写回 cookies.json（GUI 读同一份；先备份成 cookies.json.bak）
         #[arg(long)]
         write: bool,
+        /// cookies.json 损坏或缺失时，从 cookies.json.bak 恢复；损坏文件保留为 .corrupt-*
+        #[arg(long, conflicts_with = "write")]
+        restore: bool,
         /// 列出全部域名（默认只看参与辅种的站点）
         #[arg(long)]
         all: bool,
@@ -238,6 +241,21 @@ mod tests {
         assert_eq!(cli.config, PathBuf::from("boxsend.json"));
         assert!(!cli.cookiecloud);
         assert!(matches!(cli.cmd, Cmd::Status));
+    }
+
+    #[test]
+    fn cookies_accepts_restore_and_rejects_write_together() {
+        let cli = Cli::try_parse_from(["bsend", "cookies", "--restore"]).unwrap();
+        assert!(matches!(
+            cli.cmd,
+            Cmd::Cookies {
+                restore: true,
+                write: false,
+                ..
+            }
+        ));
+        let error = Cli::try_parse_from(["bsend", "cookies", "--restore", "--write"]).unwrap_err();
+        assert!(error.to_string().contains("cannot be used with"), "{error}");
     }
 
     #[test]
