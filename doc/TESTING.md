@@ -85,8 +85,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-11-30 当前基线**：`cargo test --workspace` 共 **705 条**全绿
-（核心库 592、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+**2026-11-30 当前基线**：`cargo test --workspace` 共 **707 条**全绿
+（核心库 594、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
 CLI 26、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
@@ -96,10 +96,30 @@ CLI 26、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 不自动推送、真实上传结果统一计日限额、qB 409 不误记已辅种、严格做种证据、
 锁 token 丢失后停止 worker、上传最多一次 POST、302/303 与 307/308 分流、
 截断回包按状态码分类、最终上传页 URL 解析、GUI 当前审阅凭据、Cookie
-损坏保护、Python 边车锁失败关闭。维护脚本另有 **9 条** Python 行为测试，
-`scripts.yml` 会先做语法检查再跑 `unittest`。
+损坏保护、上传请求的本地构造错误和 DNS/连接失败明确判失败、Cookie 当前
+文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **9 条**
+Python 行为测试，`scripts.yml` 会先做语法检查再跑 `unittest`。
 
-**MSRV**：`rust/Cargo.toml` 声明 `rust-version = "1.88"`，CI 的 `MSRV 1.88` job 跑 `cargo check -p bsend -p bsend-cli`。本地已用 `cargo +1.88.0-x86_64-pc-windows-gnu check -p bsend` 验证通过；1.88 是当前依赖（`cookie_store`、`icu_*`、`time`）的真实下限，1.82/1.85 已证实不够。
+**MSRV**：`rust/Cargo.toml` 声明 `rust-version = "1.88"`，CI 的 `MSRV 1.88` job 跑 `cargo check -p bsend -p bsend-cli`。本地已用 `cargo +1.88.0-x86_64-pc-windows-gnu check -p bsend -p bsend-cli` 验证通过；1.88 是当前依赖（`cookie_store`、`icu_*`、`time`）的真实下限，1.82/1.85 已证实不够。
+
+## 5.1 Markdown 检查
+
+2026-11-30 起，常驻文档接入 `markdownlint-cli 0.50.0`；CI 的 `scripts.yml`
+新增 `markdown` job，检查 `AGENTS.md`、`CHANGELOG.md`、`README.md`、
+`rust/**/*.md` 和 `doc/*.md`，当前零错误。
+
+`.markdownlint.json` 只关掉与仓库现有写法冲突的规则，每条都有具体原因：
+
+- `MD013`（行长度）：中文段落按整行书写，按 80 列硬折会切碎句子和链接。
+- `MD034`（裸 URL）：站点详情、证据链接需要直接可点，包成 Markdown 链接
+  会让长表格更难读。
+- `MD060`（表格列样式）：现有表格手工对齐，逐列补空格会产生无意义的大 diff。
+- `MD036`（用加粗代替标题）：站点和运维文档用加粗短句做分层标签，改成标题
+  会打乱原有目录层级。
+- `MD024` 设为 `siblings_only`：同一父标题下不重复，跨版本的同名小节允许。
+
+按日期的审计、测试、收尾报告是历史证据，列在 `.markdownlintignore`，不参与
+格式门禁；要改历史报告时先另存新日期文件，不直接重写旧证据。
 
 ## 6. 当前缺口
 
@@ -112,4 +132,3 @@ CLI 26、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 - `scripts/`：已有 9 条锁行为测试；参数解析、坏输入、原子写和 dry-run 的脚本级覆盖仍不完整。
 
 详细缺口和新增用例记录见 `TEST-REPORT-2026-11-27.md`；旧 `TEST-REPORT-2026-11-25.md` 只作历史基线。当前审计结论见 `AUDIT-REPORT-2026-11-30.md`。
-

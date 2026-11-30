@@ -14,7 +14,7 @@
 
 当前白名单（46 站）：
 
-```
+```text
 audiences, baozi, cangbao, dragonhd, hdfans, hdtime, hdvideo, kufei, lajidui,
 lemonhd, longpt, luckpt, ptba, ptcafe, ptfans, pthome, ptlgs, ptsbao, ptzone,
 qingwa, sbpt, shuioudao, tangpt, xdy, city13, crabpt, cspt, cyanbug, dubhe,
@@ -83,7 +83,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | hdfans | 已确认并补挂 | 287791 就是同一条《伪装者》，qB `b1e600a6…` 校验 100% | http://hdfans.org/details.php?id=287791 | 覆盖记录已是 `reseeded`（11-23 23:49 转种成功），qB 里 11-23 23:49 就在上传，无需重发 |
 | tjupt | 已实发 25GB 单条；274GB 合集仍卡后端超时 | 652794 已确认做种（2026-11-29） | https://www.tjupt.org/details.php?id=652794 | announce 地址按站点下载的种子定案为 `tracker-public.tjupt.org`（https、带 passkey，已写进 `overrides.announceURL`）。2026-11-25 真发《我们的父辈》25GB 成功，站上改写 hash/标题，按 pieces + 文件清单核对后挂回 qB，校验 100%；2026-11-29 详情页已无审核标记，同伴表看到当前账号在做种（3 个做种者），覆盖记 `reseeded`。同内容的 274GB《波洛全季》合集上传 5 分钟仍回 HTTP 200、正文 0 字节，站点没有留下条目，重试仍会空回包；要发得先拆小或换内容。站上已有 `416154`（FLAC/DDP5.1）与 `236519`（同名 FRDS 合集、pieces 与本地不同），属实不同内容 |
 | qingwa | 分区：Poirot 不走普通上传；《伪装者》已发并挂回 | Poirot = 站点判定过大，记为待走候选入口；《伪装者》`208575` 校验 100% | https://qingwapt.com/details.php?id=208575 ｜ 构造 `c78e9cb2…`，站上 `d1eeec5c…` | Poirot 回包其实是 `torrent_too_large` 表单（自动 submit 到 `offers.php?add_offer=1`）：站点要求改走候选入口，不是未知回包；程序记 `pending_offers`（待走候选入口），不算失败、不自动重试，`bsend status` 单列“待跟进”等人工去候选页提交（2026-11-24 11:33 真跑复现一次，覆盖记录落 `pending_offers`、审计 result=`pending_offers`、`status` 显示“待走候选入口 1”）。同站《伪装者》发布后自动挂回被 hash 校验拒绝，改用 `bsend pull` 把站点种子下回来挂进 qB，成功 |
-| audiences | 判重已接 Kimi WebBridge，当前卡在验证框不渲染 | — | 程序按“没确认重复就不上传”中止，没有盲发；无头 HTTP 复用不了浏览器会话。2026-11-24 晚可行性实验通过：Kimi WebBridge 驱动本机真实浏览器，audiences 已登录 `Schalkiii`；页面内 `fetch('/torrents.php?search=…')` 返回 200、未跳登录、命中 2 个 `details.php?id=`、无人机验证。2026-11-25 已接入程序，但 Kimi 选中的标签页是后台（`visibilityState=hidden`），Turnstile 不生成 iframe、token 为空；需要把标签页切到前台再试，程序明确报“标签页在后台”，不盲发 |
+| audiences | 判重已接 Kimi WebBridge，当前卡在验证框不渲染 | — | — | 程序按“没确认重复就不上传”中止，没有盲发；无头 HTTP 复用不了浏览器会话。2026-11-24 晚可行性实验通过：Kimi WebBridge 驱动本机真实浏览器，audiences 已登录 `Schalkiii`；页面内 `fetch('/torrents.php?search=…')` 返回 200、未跳登录、命中 2 个 `details.php?id=`、无人机验证。2026-11-25 已接入程序，但 Kimi 选中的标签页是后台（`visibilityState=hidden`），Turnstile 不生成 iframe、token 为空；需要把标签页切到前台再试，程序明确报“标签页在后台”，不盲发 |
 
 **audiences 的后续方案（2026-11-24 更新）**：不再折腾无头 HTTP 复用 cookie，改走 Kimi WebBridge 接管用户已登录的浏览器：判重检索交给人机已经登录的窗口做，拿到结果再回到程序决定发不发。可行性实验已通过（登录态复用 + 站内检索都成功），代码已接入程序。
 
@@ -379,7 +379,6 @@ qB 4 万多条种子重启后 announce 队列拥塞：`max_concurrent_http_annou
 
 qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city13 88467 在 19:52 已转成 `status=2`，上传 71.1 MB、2 个下载者，实际做种已确认；2026-11-27 21:00 复查上传量已增到 227.16 MB。hdvideo 79168 主 announce `status=2`、`tracker.hdvideo.top` `status=4`（stream truncated），0 peers、0 上传，只能算“已挂回、tracker 已确认”，不能把 `progress=1` 当有流量的做种。两条站点页当天都仍标“未审”。旧格子 `verifyHash` 为空的问题已修：新发种会落盘；既有 hdvideo 格由 `run --sites hdvideo --limit 0` 按成员种子的目标 tracker 自动补回；后按“本站新发种落 `reseeded`、补挂才落 `assisted`”的语义人工纠正为 `reseeded`。
 
-
 ### 2.12 2026-11-28 站内信复核、遗留处理与规则收敛
 
 这一节回答三件事：适配文档还在不在维护、站内信里还有哪些没处理的发种问题、规则表和自动化工具还缺什么。
@@ -480,6 +479,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 **站内同片核对**：LongPT 只搜到 2160p WEB-DL、2160p WEB-DL HEVC 两个 Coraline 版本，没有 1080p/Blu-ray；本条是版本缺口，按“站上有同名其他版本照样发”的规则继续。
 
 **发布结果**：
+
 - 详情页：[https://longpt.org/details.php?id=51416](https://longpt.org/details.php?id=51416)
 - 标题：`Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE`
 - 作者：`Schalkiii`；大小 43.71 GB；`[免费]` 剩余 14 天 23 时；简介 5 张图（豆瓣海报 1 张 + pixhost 截图 4 张）
@@ -560,7 +560,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | rousi | 肉丝 | rousi.pro | NexusPHP | 是 | — | 是 | fail | [spa] 站点上传界面是纯前端 SPA/JSON API（https://rousi.pro/upload.php）：表单控件由网页 JS 渲染，纯 HTTP 拿不到字段名与提交接口；自动发种暂不支持。缺：上传表单控件定义、提交接口地址、浏览器会话鉴权。 | unsupported | 1 |  |
 | shadow | 影 | star-space.net | NexusPHP | 是 | 是 | — | fail | 抓目标站上传表单失败: HTTP 404 抓页面 https://star-space.net/upload.php：File not found. | 未测 | 1 |  |
 | siqi | 思齐 | si-qi.xyz | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://si-qi.xyz/upload.php | ok | 1 |  |
-| sunny | 阳光 | sunnypt.top | NexusPHP | 是 | 是 | — | fail | 抓目标站上传表单失败: HTTP 404 抓页面 https://sunnypt.top/upload.php：<!DOCTYPE html><html class="scrollbar-none" lang="zh-CN"><head><meta charSet="utf-8"/><meta name="viewport" content="wid | 未测 | 2 |  |
+| sunny | 阳光 | sunnypt.top | NexusPHP | 是 | 是 | — | fail | 抓目标站上传表单失败: HTTP 404 抓页面 https://sunnypt.top/upload.php：&lt;!DOCTYPE html&gt;&lt;html class="scrollbar-none" lang="zh-CN"&gt;&lt;head&gt;&lt;meta charSet="utf-8"/&gt;&lt;meta name="viewport" content="wid | 未测 | 2 |  |
 | tccf | TCCF | et8.org | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://et8.org/upload.php | unsupported | 5 |  |
 | tokyo | Tokyo | tokyo-manga.top | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://www.tokyo-manga.top/upload.php | 未测 | 1 |  |
 | ttg | 套 | totheglory.im | NexusPHP | 是 | — | 是 | fail | [no-permission] 该账号在 ttg 无发布权限（页面提示含「没有上传种子的权限」）；本站条目自动发种中止，待人工确认权限后再处理：https://totheglory.im/upload.php | unsupported | 6 |  |
@@ -578,10 +578,10 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | aling | 爱玲 | pt.aling.de | NexusPHP | 是 | — | — | fail | 抓目标站上传表单失败: HTTP 500 抓页面 https://pt.aling.de/upload.php： | 未测 | 1 | 2026-11-27 两次真实浏览器复核：首页/登录页/上传页全 HTTP ERROR 500；`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站两百多毫秒就报错，不是边缘排队超时也不是 WAF；已移出白名单，待站点恢复后复测，见 2.9 |
 | audiences | 观众 | audiences.me | NexusPHP | 是 | — | — | ok |  | unsupported | 6 | 2026-11-23 判重检索被人机验证拦住，按“未确认重复不上传”中止，未发布；无头 HTTP 复用不了浏览器会话。2026-11-24 晚 Kimi WebBridge 可行性实验通过：真实 Chrome 已登录 `Schalkiii`，页面内 `fetch('/torrents.php?search=…')` 返回 200、命中 2 个详情页、无验证码；只做只读检索，尚未接进程序，暂仍按只人工发处理（见 2.3 末尾）。**2026-11-26 复核：除 Turnstile 和后台标签页问题外，上传表单结构本身也是缺口——自定义 JS 表单、`type` 为隐藏值 0，当前静态解析交不出可提交字段，此前文档没记这条** |
 | baozi | 包子 | p.t-baozi.cc | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 |  |
-| cangbao | 藏宝阁 | cangbao.ge | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 43994 图片死链已修。两次核对说法不一致，分别记录：2026-11-24 回访时详情页审核图标标 `title="通过"`；2026-11-26 复核页面仍标“未审”，qB 已 100% 做种。当前以 11-26 页面标记为准，11-24 的“通过”不作定论，待下次回访再确认。另：[44189](https://cangbao.ge/details.php?id=44189) 是《知否》本条，11-26 回访判定干净、`reseeded` 已做种，见 2.6；[43994](https://cangbao.ge/details.php?id=43994) 是《Quick Change》本条。**2026-11-28 收件箱**：58106《知否》因“简介图片 1/3 无法访问”拒绝，58117 同标题 1 天 12 时前通过；58042/58048《Quick Change》因缺媒介/分辨率/图片和图片全失效拒绝，58072 同标题 3 天 11 时前通过。两条都是先拒后过，当前无遗留；审核会再查一次图。**2026-11-28 发后自检**：新种详情页抓下来后会再解析简介并逐图探测，打不开的图在发后警告里点名数量；只警告、不改状态、不自动换图，也没有 10 分钟定时器。对应详情：[44189](https://cangbao.ge/details.php?id=44189) 是《知否》本条，[43994](https://cangbao.ge/details.php?id=43994) 是《Quick Change》本条。
+| cangbao | 藏宝阁 | cangbao.ge | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 43994 图片死链已修。两次核对说法不一致，分别记录：2026-11-24 回访时详情页审核图标标 `title="通过"`；2026-11-26 复核页面仍标“未审”，qB 已 100% 做种。当前以 11-26 页面标记为准，11-24 的“通过”不作定论，待下次回访再确认。另：[44189](https://cangbao.ge/details.php?id=44189) 是《知否》本条，11-26 回访判定干净、`reseeded` 已做种，见 2.6；[43994](https://cangbao.ge/details.php?id=43994) 是《Quick Change》本条。**2026-11-28 收件箱**：58106《知否》因“简介图片 1/3 无法访问”拒绝，58117 同标题 1 天 12 时前通过；58042/58048《Quick Change》因缺媒介/分辨率/图片和图片全失效拒绝，58072 同标题 3 天 11 时前通过。两条都是先拒后过，当前无遗留；审核会再查一次图。**2026-11-28 发后自检**：新种详情页抓下来后会再解析简介并逐图探测，打不开的图在发后警告里点名数量；只警告、不改状态、不自动换图，也没有 10 分钟定时器。对应详情：[44189](https://cangbao.ge/details.php?id=44189) 是《知否》本条，[43994](https://cangbao.ge/details.php?id=43994) 是《Quick Change》本条。 |
 | city13 | 13City | 13city.org | NexusPHP | 是 | — | — | ok | processing_sel[4] 未选 | ok | 1 | 2026-11-27 实发 88464（《波洛合集》，源 carpt 532），已发布并挂回 qB 校验 100%；`tracker.13city.org` 先 `status=1`，恢复 qB 诊断配置后变 `status=4`（stream truncated）；17:50 站点页出现自己 1 个做种者、上传 70.08 MB、45 KB/s、连接 30:24，按人工证据判已做种，见 2.10。晚场再发 88467（《伪装者》，源 hdsky 27637），已挂回 100%；19:52 tracker 转为 `status=2`、上传 71.1 MB、2 个下载者，实际做种已确认；站点页 20:00 仍标“未审”，见 2.11 |
 | crabpt | 蟹黄堡 | crabpt.vip | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-23 已实发 240242，`732e…`；此前候选源站 hdfans 502，被失败冷却挡住，改选 hdsky 源后成功；站点改写 hash，已加入白名单，挂回校验 100%；2026-11-24 晚《伪装者》简介 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图） |
-| cspt | 财神 | cspt.top | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 | 2026-11-23 已实发 259870，`cf56…`；tracker 在 `tracker.cspt.cc`，已补别名；站点改写 hash，挂回校验 100%。**2026-11-26 复核：当天 4 条审计都是“该账号无发布权限”**；**2026-11-28 晚复核：收件箱 211299/211298 只是《The Disguiser 1080p HDTV》和《知否》两条种子审核通过，不代表上传权限恢复；带登录态访问 `upload.php` 仍回“你没有发布种子的权限，普通会员请到候选区提交”**。结构门禁已补：MediaInfo 独立栏、简介不带 MediaInfo、图片不包 `[url]`、1 张海报 + 3 张截图。259870 仍是旧重复草稿、页面 `(禁止)`，正确合集 `Mad Men S01-S07` 已另发，不编辑成第二条重复。
+| cspt | 财神 | cspt.top | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 | 2026-11-23 已实发 259870，`cf56…`；tracker 在 `tracker.cspt.cc`，已补别名；站点改写 hash，挂回校验 100%。**2026-11-26 复核：当天 4 条审计都是“该账号无发布权限”**；**2026-11-28 晚复核：收件箱 211299/211298 只是《The Disguiser 1080p HDTV》和《知否》两条种子审核通过，不代表上传权限恢复；带登录态访问 `upload.php` 仍回“你没有发布种子的权限，普通会员请到候选区提交”**。结构门禁已补：MediaInfo 独立栏、简介不带 MediaInfo、图片不包 `[url]`、1 张海报 + 3 张截图。259870 仍是旧重复草稿、页面 `(禁止)`，正确合集 `Mad Men S01-S07` 已另发，不编辑成第二条重复。 |
 | cyanbug | 大青虫 | cyanbug.net | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 |  |
 | dicmusic | 海豚 | dicmusic.com | NexusPHP | 是 | — | — | ok | type 未选 | 未测 | 3 |  |
 | dragonhd | 龙之家 | dragonhd.xyz | NexusPHP | 是 | — | — | ok | team_sel 未选 | unsupported | 5 |  |
@@ -601,7 +601,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | lajidui | 垃圾堆 | pt.lajidui.top | NexusPHP | 是 | — | — | ok | processing_sel[4] 未选 | ok | 1 | 2026-11-26 程序已自动填 MP4/MKV、大陆/日韩/欧美、制作组或 Other；表单检查显示“未选”是检查工具只读原表单，不是发种时留空。**候选范围失守：85084、85085 是安全集（允许转载内容范围）之外误发**，这条此前没记；后续选种要先核对内容是否在安全集内，再谈下拉和图片 |
 | lemonhd | 柠檬不甜 | lemonhd.net | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-23 首次实发 48970（`3c00cbb2…`）并补挂校验 100%；站上改写 hash，已加入白名单；savept.icu 同名 LemonHD（lemonhd.club）标注已关站 2026-03-13，本配置域名 lemonhd.net 实测存活 |
 | longpt | 龙 | longpt.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 2026-11-29 真发 [51416](https://longpt.org/details.php?id=51416)《Coraline 1080p BD50》，作者 `Schalkiii`、43.71 GB、5 图；带登录态的 `upload.php` 有 `takeupload.php` 真表单，旧 `no-form` 结论作废。站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13；08:15 页面无审核标记、同伴表看到 `Schalkiii` 做种、qB 累计上传约 4.75 GB，覆盖 `reseeded`。FAQ 仍写只有授权用户能发布、`User` 仅周六 12:00–周日 23:59 可发；表单没有「原生原盘」复选框 |
-| luckpt | 幸运 | pt.luckpt.de | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 4 | 2026-11-24 晚《伪装者》`61102` 简介 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图），回包 `edited=1&audit_pending=1`；2026-11-25 新发 A Touch of Zen `61704`、绿里奇迹 `61705`、The Intern `61706`、Black `61707`，均已审核结束、qB progress=1、只挂 luckpt tracker。**2026-11-28 收件箱 85608（10 天 1 时前）**：61102 被 LuckAudit 拒绝，原因写“未勾中字标签、简介缺 IMDb/豆瓣/TMDB 链接、MediaInfo 为空”；当前详情页已有 IMDb 链接和 MediaInfo，编辑页也已勾「中字」（值 6，23 是原创），页面无禁止/未审标记、1 个做种者。旧拒绝里的“中字未选”与实际不符，不再记为待修；后续预审仍要查中字、链接和 MediaInfo。
+| luckpt | 幸运 | pt.luckpt.de | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 4 | 2026-11-24 晚《伪装者》`61102` 简介 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图），回包 `edited=1&audit_pending=1`；2026-11-25 新发 A Touch of Zen `61704`、绿里奇迹 `61705`、The Intern `61706`、Black `61707`，均已审核结束、qB progress=1、只挂 luckpt tracker。**2026-11-28 收件箱 85608（10 天 1 时前）**：61102 被 LuckAudit 拒绝，原因写“未勾中字标签、简介缺 IMDb/豆瓣/TMDB 链接、MediaInfo 为空”；当前详情页已有 IMDb 链接和 MediaInfo，编辑页也已勾「中字」（值 6，23 是原创），页面无禁止/未审标记、1 个做种者。旧拒绝里的“中字未选”与实际不符，不再记为待修；后续预审仍要查中字、链接和 MediaInfo。 |
 | nanyang | 南洋 | nanyangpt.com | NexusPHP | 是 | — | — | ok | [nanyang] 表单里没找到「中字/完结/国语」类标签复选框，请发布后手动补 | unsupported | 6 | 2026-11-24 首次实发 `226159`（《知否》，源 soulvoice）；站上 hash 与构造不同（构造 `187d1487…`，站上 `8a9b9ab2…`），已加入 hash 改写白名单，把站点种子下回来挂进 qB，校验 100%、单站 tracker（见 2.3） |
 | nicept | 老师 | nicept.net | NexusPHP | 是 | — | — | ok | type 未选 | ok | 1 |  |
 | novahd | nova | pt.novahd.top | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 2 |  |
