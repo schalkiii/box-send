@@ -51,7 +51,8 @@
 - Cookie 保存前先校验当前文件；当前 `cookies.json` 损坏时拒绝备份和覆盖，上一份 `.bak` 不会被坏字节替换。新增 `bsend cookies --restore`：只在当前文件缺失或损坏时从 `.bak` 恢复，当前文件还能解析会拒绝覆盖，损坏文件改名留证，GUI/CLI 不用再靠手工修。
 - Python 改格子脚本的跨进程锁补上心跳：持锁每 60 秒刷新锁文件时间，超过 2 小时的长任务不会被别的进程当成崩溃残留；刷新前复核 token，锁被接管后旧进程不再续命。
 - 常驻 Markdown 文档接入 `markdownlint-cli 0.50.0`，`.markdownlint.json` / `.markdownlintignore` 把中文长行、历史日期报告等原有写法固定为例外；CI 新增 `markdown` job。
-- 全 workspace 710 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过；`48fe79a` 之后的 `1999ebc` 远端 rust 四个 job 和 scripts 的 syntax + markdown 均 success。
+- `haoxue`（FluxTorrent/Next.js）详情页不再只认 NexusPHP 的 `download.php` 锚点：从 `h1.td-head__name` 取标题，下载地址按 `/api/v1/torrents/<id>/download` 拼；审核角标从详情主体读，不再被 `<script>` 里的转义副本带偏。待审期回访从“打不开”改为“仍在等审核”。
+- 全 workspace 713 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过；`48fe79a` 之后的 `1999ebc` 远端 rust 四个 job 和 scripts 的 syntax + markdown 均 success。
 - 保留并记录的行为：
   - `form_action` 继续拒绝跨 origin 的绝对提交地址；当前 13City、城市等站的表单都在本站域名下，没有实例被破坏。以后真遇到独立上传域名，先加显式白名单，不放宽默认。
   - `resolver.rs` 的名字检索仍把 `SameFiles`（文件清单全等、pieces 未核对）当源种草稿；这条只生成转种草稿，必须人工确认，最终 `push_target_torrent` / `matching_local_member` 还会按 pieces 和文件清单复核，不会自动发布。彻底收紧要另加“无法核对 pieces 就转人工”的结果类型，暂不作为本轮阻断项。
@@ -176,7 +177,7 @@ CLI 侧 `main.rs` 从 2,380 行降到 129 行，只留 `main`、连接 qB、构�
 ```text
 sites/nexusphp/text.rs    文本工具、实体解码、下载提示表单（231 行）
 sites/nexusphp/search.rs  查询词逐级放宽、名称判定、归一化（235 行）
-sites/nexusphp/detail.rs  结果页/详情页解析、大小/上传者/审核标记（710 行）
+sites/nexusphp/detail.rs  结果页/详情页解析、大小/上传者/审核标记（1,127 行）
 sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点提示页（119 行）
 ```
 
@@ -428,7 +429,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 | 2 | hdfans | **2026-11-28 已新发两条**：[288175](http://hdfans.org/details.php?id=288175)《A Touch of Zen》31.24GB、[288180](http://hdfans.org/details.php?id=288180)《Ghajini》18.00GB；详情页作者都是 `Schalkiii`，目标种内嵌源文件名，确认是新发，不是历史补挂 | 两条 tracker 已回包、站点同伴表各有 1 个做种者，已改 `reseeded` | 首次 POST 已建种，旧版因链路中断重投回 `existed=1` 误判；已按新发纠正 |
 | 3 | sbpt | 21785 是 3 天前自己发的 Ghajini，历史漏挂已补回；《Groundhog Day》真发被 0 张图门禁拦下，没发 | 补可达海报/截图或换候选；`The Residence` 标题顺序可疑，先不碰 | 历史补挂完成，新发仍缺 |
 | 4 | xingtan | 不在自动名单；站内只有书籍/PDF 等类目，没有影视；封面图床已自动化，真实上传 id 91773 返回 200 | 若要自动发书籍，需要补 ISBN/出版社/年份/目录等字段抽取和书籍类目判定；影视仍不发 | 封面已完成，书籍自动化另做 |
-| 5 | haoxue | 不在自动名单；Next.js 单页应用，静态表单走不了；2026-11-27 已走 `POST /api/v1/torrents` 真发 23943 待审 | 把 FluxTorrent 接口做成独立适配器，审核通过后由回访挂回 qB | 可做接口适配，不是补静态表单 |
+| 5 | haoxue | 不在自动名单；Next.js 单页应用，静态表单走不了；2026-11-27 已走 `POST /api/v1/torrents` 真发 23943 待审；2026-11-30 详情页和审核角标已能解析，回访不再报“打不开” | 上传仍走站点接口；审核通过后由回访按 `/api/v1/torrents/<id>/download` 下载挂回 qB | 详情页已收口，上传自动化另做 |
 | — | audiences | 已在自动名单，0 条；判重和 Turnstile 走 Kimi WebBridge，上传表单是自定义 JS | 先把浏览器标签页切前台让 Turnstile 渲染；要全自动得找站点 API 或补浏览器提交流程 | 当前不能全自动 |
 | — | longpt | **2026-11-29 已真发** [51416](https://longpt.org/details.php?id=51416)《Coraline 1080p BD50》，43.71 GB、5 图；带登录态 `upload.php` 有 `takeupload.php` 真表单，旧 `no-form` 结论作废；qB 已挂回、校验 100% | 站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13；08:15 页面无审核标记、同伴表看到 `Schalkiii` 做种、qB 累计上传约 4.75 GB，覆盖 `reseeded` | 入口缺口和审核/做种阻塞均已收口 |
 | — | agsvpt | 已在自动名单；546963 2026-11-29 已无 `( 禁止 )`/审核横幅，页面 `2 个做种者 \| 0 个下载者`，`followup --all` 判页面正常并确认做种，覆盖 `reseeded` | 方舟计划入选条件仍未摸清，不自动勾 52；旧“等管理重审”已收口 | 已收口 |
