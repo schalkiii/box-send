@@ -85,6 +85,34 @@ class CoverageLockTest(unittest.TestCase):
         # 重复释放不能报错，atexit 会再调一次
         lock.release()
 
+    def test_heartbeat_refreshes_held_lock_and_stops_after_takeover(self) -> None:
+        lock = coverage_lock.acquire_coverage_lock(
+            self.coverage, wait_secs=0, heartbeat_secs=0.05
+        )
+        try:
+            before = self.lock_path.stat().st_mtime_ns
+            self.assertTrue(
+                wait_for(
+                    lambda: self.lock_path.stat().st_mtime_ns > before,
+                    timeout=2,
+                ),
+                "持锁期间心跳应刷新锁文件时间",
+            )
+            self.lock_path.write_text(
+                "pid=999\ntoken=other-owner\n", encoding="ascii"
+            )
+            # 给正在跑的那一次心跳留出收尾时间，再取稳定后的时间戳。
+            time.sleep(0.2)
+            replaced = self.lock_path.stat().st_mtime_ns
+            time.sleep(0.3)
+            self.assertEqual(
+                self.lock_path.stat().st_mtime_ns,
+                replaced,
+                "锁被接管后，旧持有者的心跳不能给新锁续命",
+            )
+        finally:
+            lock.release()
+
     def test_release_keeps_lock_replaced_by_another_owner(self) -> None:
         lock = coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
         self.lock_path.write_text(
