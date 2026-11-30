@@ -274,6 +274,9 @@ pub fn build_upload_fields_for_site(
     if site_id == "ptzone" {
         fill_ptzone_quality_fields(&mut fields, page);
     }
+    if site_id == "ptlgs" {
+        fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
+    }
     (fields, picked, notes)
 }
 
@@ -286,6 +289,18 @@ pub(super) fn title_for_site(info: &ReleaseInfo, site_id: &str) -> String {
         site_info.name = add_ptzone_release_year(&site_info);
     }
     site_info.name
+}
+
+/// ptlgs 的 `team_sel` 留 0（请选择）会被 takeupload.php 原样打回上传页。
+/// 源组不是站内驻站组时，有 Other 就选 Other，不冒充驻站组。
+fn fill_ptlgs_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按 ptlgs 规则选「Other」（源组不在站内）"));
+        }
+    }
 }
 
 /// ptzone 的标题习惯带发行年份；源标题没有年份时，从副标题/简介/MediaInfo

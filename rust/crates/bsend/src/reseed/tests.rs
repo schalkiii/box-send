@@ -3645,6 +3645,19 @@ fn prep_from_form(form: &str) -> PreparedUpload {
 }
 
 #[test]
+fn ptlgs_selects_other_team_instead_of_zero() {
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><select name="team_sel[4]"><option value="0">请选择</option><option value="5">Other</option></select></form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&drill_release(), form, &[], "ptlgs");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "team_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("5")
+    );
+}
+
+#[test]
 fn picked_tags_use_wanted_label_not_form_value() {
     // luckpt form values are numeric; picked_tags must keep the requested label
     // ("中字"), otherwise enforce_chinese_sub_tag reports a checked tag as missing.
