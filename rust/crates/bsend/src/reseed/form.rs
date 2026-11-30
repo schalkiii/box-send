@@ -216,11 +216,17 @@ pub fn build_upload_fields(
     // 标签：checkbox 组（tags[] 一类）按文案匹配
     let mut picked: Vec<String> = Vec::new();
     for want in tags_wanted {
+        let mut hit = false;
         for (name, value) in match_checkboxes(page, want) {
             if !fields.iter().any(|(n, v)| n == &name && v == &value) {
-                fields.push((name, value.clone()));
-                picked.push(value);
+                fields.push((name, value));
+                hit = true;
             }
+        }
+        // picked_tags stores the requested tag label, not the form value.
+        // luckpt uses numeric values (6/5); checking values for "中字" always fails.
+        if hit && !picked.iter().any(|p| p == want) {
+            picked.push((*want).to_string());
         }
     }
 
