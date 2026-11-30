@@ -3645,6 +3645,15 @@ fn prep_from_form(form: &str) -> PreparedUpload {
 }
 
 #[test]
+fn picked_tags_use_wanted_label_not_form_value() {
+    // luckpt form values are numeric; picked_tags must keep the requested label
+    // ("中字"), otherwise enforce_chinese_sub_tag reports a checked tag as missing.
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="checkbox" name="tags[4][]" value="6">中字</form>"#;
+    let (_, picked, _) = build_upload_fields(&drill_release(), form, &["中字"]);
+    assert_eq!(picked, vec!["中字"]);
+}
+
+#[test]
 fn luckpt_chinese_subs_requires_picked_chinese_tag() {
     // 有中文字幕但表单没勾上「中字」→ 预审硬拦；勾上了就放行。
     let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"></form>"#;
