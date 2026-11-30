@@ -633,30 +633,36 @@ impl Config {
                         .with_context(|| format!("读取 cookie 文件 {} 失败", path.display()));
                 }
             };
-            let value: Value = serde_json::from_str(&text)
-                .with_context(|| format!("解析 cookie 文件 {} 失败", path.display()))?;
-            // 兼容 PT-depiler 备份的外层包裹 { "cookies": { host: [...] } }
-            let body = value.get("cookies").unwrap_or(&value);
-            let map = body.as_object().ok_or_else(|| {
-                anyhow!(
-                    "cookie 文件 {} 顶层必须是 host → cookie 列表的对象",
-                    path.display()
-                )
-            })?;
-            let mut parsed = HashMap::new();
-            for (host, entries) in map {
-                let list = serde_json::from_value::<Vec<CookieEntry>>(entries.clone())
-                    .with_context(|| {
-                        format!(
-                            "cookie 文件 {} 的 {host} 不是合法 cookie 列表",
-                            path.display()
-                        )
-                    })?;
-                parsed.insert(host.clone(), list);
-            }
-            return Ok(parsed);
+            return Self::parse_cookies_text(&text, &path);
         }
         Ok(HashMap::new())
+    }
+
+    /// 校验并解析一份 cookies.json 原文。读入和写回共用同一套规则，避免
+    /// “读的时候拦住损坏文件、保存时却把损坏文件备份覆盖掉上一份好备份”。
+    fn parse_cookies_text(text: &str, path: &Path) -> Result<HashMap<String, Vec<CookieEntry>>> {
+        let value: Value = serde_json::from_str(text)
+            .with_context(|| format!("解析 cookie 文件 {} 失败", path.display()))?;
+        // 兼容 PT-depiler 备份的外层包裹 { "cookies": { host: [...] } }
+        let body = value.get("cookies").unwrap_or(&value);
+        let map = body.as_object().ok_or_else(|| {
+            anyhow!(
+                "cookie 文件 {} 顶层必须是 host → cookie 列表的对象",
+                path.display()
+            )
+        })?;
+        let mut parsed = HashMap::new();
+        for (host, entries) in map {
+            let list =
+                serde_json::from_value::<Vec<CookieEntry>>(entries.clone()).with_context(|| {
+                    format!(
+                        "cookie 文件 {} 的 {host} 不是合法 cookie 列表",
+                        path.display()
+                    )
+                })?;
+            parsed.insert(host.clone(), list);
+        }
+        Ok(parsed)
     }
 
     /// 站点 host 的 Cookie 头（Swift CookieStore.cookieHeader 语义：host 等于 jar 键，
@@ -722,6 +728,12 @@ impl Config {
             std::fs::create_dir_all(dir).context("创建 cookie 目录失败")?;
         }
         if path.exists() {
+            let current = std::fs::read_to_string(&path)
+                .with_context(|| format!("读取 cookie 文件 {} 失败", path.display()))?;
+            // 先确认当前文件还能解析，再拿它覆盖 `.bak`。否则文件在加载后被
+            // 外部改坏时，会把上一份可用备份换成坏字节，等于两份都救不回来。
+            Self::parse_cookies_text(&current, &path)
+                .with_context(|| format!("{} 已损坏，拒绝备份和覆盖", path.display()))?;
             let backup = path.with_extension("json.bak");
             std::fs::copy(&path, &backup)
                 .with_context(|| format!("备份 cookie 文件到 {} 失败", backup.display()))?;
@@ -1050,6 +1062,28 @@ mod tests {
             .expect_err("备份目标不可写时必须中止保存");
         assert!(format!("{error:#}").contains("备份"));
         assert_eq!(std::fs::read(&cookies_path).unwrap(), original);
+    }
+
+    #[test]
+    fn save_cookies_refuses_to_replace_backup_with_corrupt_current_file() {
+        let path = isolated_config("cookies-corrupt-save");
+        let cookies_path = write_temp_isolated(
+            "cookies-corrupt-save",
+            "cookies.json",
+            r#"{"a.example": [{"name": "old", "value": "1"}]}"#,
+        );
+        let cfg = Config::load(&path).unwrap();
+        let backup = cookies_path.with_extension("json.bak");
+        std::fs::write(&backup, b"good-backup").unwrap();
+        // 模拟加载后文件被外部改坏：保存不能把坏文件覆盖到上一份好备份上。
+        std::fs::write(&cookies_path, b"{not json").unwrap();
+
+        let error = cfg
+            .save_cookies()
+            .expect_err("当前 cookie 文件损坏时必须中止保存");
+        assert!(format!("{error:#}").contains("拒绝备份和覆盖"), "{error:#}");
+        assert_eq!(std::fs::read(&cookies_path).unwrap(), b"{not json");
+        assert_eq!(std::fs::read(&backup).unwrap(), b"good-backup");
     }
 
     #[test]
