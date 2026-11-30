@@ -242,6 +242,11 @@ def main() -> int:
     ap.add_argument("--poster-file", help="本机已有海报文件，直接上传，不再下载")
     ap.add_argument("--douban", help="豆瓣条目 id 或 subject URL；自动取条目海报")
     ap.add_argument("--uploader", choices=["pixhost", "imgbox"], default="pixhost")
+    ap.add_argument(
+        "--replace",
+        action="store_true",
+        help="提交时先剪掉源简介全部图片，只用这批图（源图本机能开、目标站打不开时用）",
+    )
     ap.add_argument("--out", default=str(BASE / "screenshot-overrides.json"))
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -343,7 +348,7 @@ def main() -> int:
         except json.JSONDecodeError as e:
             raise SystemExit(f"{out} 不是合法 JSON，拒绝覆盖：{e}")
     for key in targets:
-        old[key] = urls
+        old[key] = {"images": urls, "replace": True} if args.replace else urls
     out.write_text(json.dumps(old, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
         json.dumps(
@@ -352,6 +357,7 @@ def main() -> int:
                 "content": content,
                 "contents": targets,
                 "images": urls,
+                "replace": args.replace,
                 "manifest": str(out),
             },
             ensure_ascii=False,

@@ -19,6 +19,16 @@ pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedU
     let tags_wanted = wanted_tags_for_site(&target.site_id, info);
     let (mut fields, picked_tags, select_notes) =
         build_upload_fields_for_site(info, &form_html, &tags_wanted, &target.site_id);
+    if std::env::var("BSEND_DEBUG_TAGS").is_ok() {
+        eprintln!(
+            "[tags] chinese_subs={} completed={} english_audio={} wanted={:?} picked={:?}",
+            info.has_chinese_subs(),
+            info.is_completed_series(),
+            info.has_english_audio(),
+            tags_wanted,
+            picked_tags
+        );
+    }
     fill_image_fields(
         &mut fields,
         &form_html,
@@ -460,8 +470,12 @@ pub(super) fn redirect_detail_url(final_url: &str, action: &str) -> Option<Strin
     }
     let lower = final_url.to_lowercase();
     if lower.contains("details.php?id=") || lower.contains("torrents.php?id=") {
-        // 不能是登录页/上传页
-        if !lower.contains("upload") && !lower.contains("login") {
+        // 不能是登录页/上传页；`&uploaded=1` 是成功标记（sbpt 实测），
+        // 不能因为查询串里带 upload 就把详情页误判成上传页。
+        let path = Url::parse(final_url)
+            .map(|u| u.path().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !path.contains("upload") && !lower.contains("login") {
             return Some(final_url.to_string());
         }
     }

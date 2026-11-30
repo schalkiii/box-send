@@ -253,9 +253,11 @@ pub fn resolve_source(
             }),
         }
     }
+    if std::env::var_os("BSEND_DEBUG_CURL").is_some() {
+        eprintln!("[resolve] clean={clean} attempts={attempts:?}");
+    }
     ResolveOutcome::Miss { attempts, clean }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

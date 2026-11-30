@@ -4,8 +4,8 @@
 
 ## 1. 当前范围
 
-- 配置里一共 **147** 个站；
-- 参与扫描的 **101** 个（2026-11-27 按配置 `enabled=true` 实测）；
+- 配置里一共 **148** 个站；
+- 参与扫描的 **102** 个（2026-11-30 按配置 `enabled=true` 实测，新增 hdwing）；
 - 允许自动发种的 **46** 个（`assist.autoReseedSites`）。
 
 白名单只是“允许发”，不等于“一定发得出去”。实际发布还要过站点权限、字段检查、当天额度和失败冷却（默认关闭）。**表里写“qB 校验 100%”只表示种子已挂回下载器、本地校验完成，不等于站点 tracker 已回包、更不等于站点页已显示做种**；站点侧真值看详情页做种者数和 qB tracker `status=2`。2026-11-27 city13 [88464](https://13city.org/details.php?id=88464) 先是“已挂回 100%、站点页 0 做种者、tracker 没回包”的反例；17:50 复核站点页已显示 1 个做种者（自己）、上传 70.08 MB，才按人工证据改成已做种，详见 2.10。
@@ -383,7 +383,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 这一节回答三件事：适配文档还在不在维护、站内信里还有哪些没处理的发种问题、规则表和自动化工具还缺什么。
 
-**适配文档的维护状态**：`doc/SITES.md` 就是之前那份“站点规则落盘”的适配文档，不是一次性临时表。它一直在维护：2.5 是逐站门禁总表，2.6 记站内信结论，2.8—2.11 记 11-27 的实发与复核，本节追加 11-28 的结论；第 3 节的 147 站大表由 `scripts/site-matrix.ps1` 从配置和 `formcheck.json` 生成，手改只改“备注”列。`doc/SITE-DEBUG.md` 继续记新站接入和上传失败排查。两份都在用，但它们是“人看的说明书”，不是发布前能直接执行的规则集合；真正会拦住发布的规则在 `crates/bsend/src/gates.rs`、`reseed/` 和站点配置里。
+**适配文档的维护状态**：`doc/SITES.md` 就是之前那份“站点规则落盘”的适配文档，不是一次性临时表。它一直在维护：2.5 是逐站门禁总表，2.6 记站内信结论，2.8—2.11 记 11-27 的实发与复核，本节追加 11-28 的结论；第 3 节的 148 站大表由 `scripts/site-matrix.ps1` 从配置和 `formcheck.json` 生成，手改只改“备注”列。`doc/SITE-DEBUG.md` 继续记新站接入和上传失败排查。两份都在用，但它们是“人看的说明书”，不是发布前能直接执行的规则集合；真正会拦住发布的规则在 `crates/bsend/src/gates.rs`、`reseed/` 和站点配置里。
 
 **站内信复核结果**（只列审核、删种、警告类；普通福利/结算消息不算）。48 个曾发种站点 id 中，本轮读到 **47 个收件箱**；只有 `hdbao` 仍打不开（浏览器 `ERR_CONNECTION_TIMED_OUT`、直连 `messages.php` HTTP 500、代理连接重置），保留错误证据，不能写成“没有消息”。此前被 HTTP 500、TLS 超时、连接重置或 WAF 挡住的 7 个站已全部补读：kufei 直连重试 6 次后 200；ptba、xdy 直连 200；dubhe 用真实浏览器；gtk 走代理 + 解码后的 cookie；fenghuang 直连重试 4 次后 200；ptzone 用真实浏览器打开收件箱，5 条全是系统维护/认领结算，0 未读。
 
@@ -507,7 +507,17 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 **同批复查**：AGSVPT [546963](https://www.agsvpt.com/details.php?id=546963) 仍 `reseeded`；cspt `gatecheck --sites cspt` 仍 error 1、阻断 0（无发布权限），旧种 [259870](https://cspt.top/details.php?id=259870) 仍 `(禁止)`；hdbao 首页、`messages.php`、`torrents.php` 直连和 7890 代理都 HTTP 500、0 字节。LongPT 收件箱只读巡检 7 条未读、0 条审核不通过、1 条 2026-11-24 断种提醒（消息 id 78660），没有给站点管理发 PM。
 
-## 3. 全部站点（147 个）
+### 2.13 2026-11-30 hdwing 源站接入与失败项收口
+
+**hdwing 作为源站可用（2026-11-30）**：站点是 NexusPHP，正常页面自带 Cloudflare Turnstile 小组件，`cf_clearance`、`hdchina`、`PHPSESSID` 三条 cookie 有效期到 2026-12-07。默认全局 Mac Chrome UA 访问会被判 `站点限流（cf-turnstile）`，因此配置了站点级 Windows Chrome 126 UA 和 `overrides.useCurl:true`：搜索、详情页、种子下载都走系统 `curl.exe`，上传仍走原来的 reqwest。修了三处才会真正可用：转种实际走的 `reseed::adapter_for` 要读站点 UA/useCurl；`search_sized`/详情页/下载要有 curl 分支；`block_notice` 不能再把正常页面的 `cf-turnstile` 组件当挑战页。
+
+**详情页大小解析**：hdwing 把类型、媒介、大小写在同一个 `<li>` 里，`大小：6.26 GB` 不在单元格开头；旧解析退到相关种子表格，抓到另一版本 `16.49 GB`，被判“详情页大小对不上”。现在 `li` 也纳入选择器，`after_size_label` 在整段文本里找“大小/体积/Size”，并支持 `6.26 GB制作组：其他` 这种单位后无空格的写法。
+
+**实跑结果**：`m:0be84be0f9a02afc`（Resident.Evil.2026.REPACK.1080p.AMZN.WEB-DL.DDP5.1.Atmos.H.264-Kitsune，6,717,295,795 字节）用 hdwing 源页 `https://hdwing.org/details.php?id=837121&hit=1`，info hash `9987d7d1c882…` 与 qB 一致。luckpt 已落 `reseed_draft`；hdfans 先报连接重置、再报站点自身 HTTP 502，2026-11-30 晚恢复后已落 `reseed_draft`（`https://hdwing.org/details.php?id=837121&hit=1`），因 hdfans 日限额 2 条，暂未出现在 `bsend reseed` 前两条列表里。
+
+**同批失败的图片/简介问题**：草稿 106（绝命律师 S05 → luckpt）已 100/100；草稿 119（An Inspector Calls）空简介已定位为 `strip_mediainfo_block` 把整段技术块（含图）清空，现改为“整段判技术块时只保留图片”；草稿 89（Suffragette）简介里 BDInfo 在 HTML 转 BBCode 后才现形，现转完再剪一次并补回条目链接，已 100/100；草稿 120（The Talented Mr. Ripley）标题组名被插到音频尾段前、`MA5.1` 未拆开，现压制组固定放最后并补 `MA 5.1` 空格，已 100/100。三条都只做了审阅回放，没有提交。
+
+## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
 
@@ -539,6 +549,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | hddolby | 杜比 | uhddolby.com | NexusPHP | 是 | — | 是 | ok | team_sel 未选 | unsupported | 5 |  |
 | hdhome | 家园 | hdhome.org | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://hdhome.org/upload.php | 未测 | 6 |  |
 | hdsky | 天空 | hdsky.me | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://hdsky.me/upload.php | unsupported | 6 |  |
+| hdwing | HDWinG | hdwing.org | NexusPHP | 是 | — | — | 未测 | 只作源站；2026-11-30 带 Windows Chrome UA + 本机 cookie 用系统 curl 抓搜索页/详情页 200，账号 Schalkiii；Cloudflare Turnstile 正常页不能被当成挑战页 | 未测 | 3 | 2026-11-30 接入源站：配置 `overrides.userAgent` 与 `useCurl:true`；`bsend run` 已用 hdwing 源种 `837121`（Resident Evil 2026，6.26 GB）在 luckpt 落草稿，hdfans 草稿也已落盘。详见 2.13 |
 | hhanclub | 憨憨 | hhanclub.net | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布」）：https://hhanclub.net/upload.php | unsupported | 5 |  |
 | hitpt | 百川 | hitpt.com | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://www.hitpt.com/upload.php | ok | 1 |  |
 | hudbt | 蝴蝶 | hudbt.hust.edu.cn | NexusPHP | 是 | 是 | — | fail | 抓目标站上传表单失败: 请求没通：https://hudbt.hust.edu.cn/upload.php: error sending request for url (https://hudbt.hust.edu.cn/upload.php): client error (Connect): tcp connect error: 由于连接方在一段时间后没有正确答复或连接的主机没有反应，连接尝试失败。 (os error 10060) | 未测 | 5 |  |

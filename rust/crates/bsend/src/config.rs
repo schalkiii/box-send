@@ -45,6 +45,12 @@ pub struct SiteConf {
     /// 该站专用代理地址（形如 `http://127.0.0.1:7890`）；不填或留空 = 直连，行为不变。
     /// 只影响这一个站的 HTTP 客户端，不影响 qB、CookieCloud 和其他站。
     pub proxy: Option<String>,
+    /// 该站专用 User-Agent（`overrides.userAgent`）。Cloudflare 的 `cf_clearance`
+    /// 与创建它时的浏览器 UA 绑定；不填时沿用全局 `userAgent`。
+    pub user_agent: Option<String>,
+    /// 该站页面请求改走系统 curl（`overrides.useCurl`）。个别站的 Cloudflare
+    /// 只放行 curl/浏览器指纹，reqwest 的 rustls 指纹会被 Turnstile 拦。
+    pub use_curl: bool,
 }
 
 impl SiteConf {
@@ -568,12 +574,24 @@ impl Config {
                 .and_then(|o| v_str(o, "proxy"))
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty());
+            let user_agent = s
+                .get("overrides")
+                .and_then(|o| v_str(o, "userAgent"))
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty());
+            let use_curl = s
+                .get("overrides")
+                .and_then(|o| o.get("useCurl"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             sites.push(SiteConf {
                 announce_hosts,
                 announce_url,
                 poster_field,
                 screenshot_field,
                 proxy,
+                user_agent,
+                use_curl,
                 id,
                 name: v_str(s, "name").unwrap_or_default(),
                 url,
@@ -1337,6 +1355,33 @@ mod tests {
         // 没配的站保持空，运行时才会回退到从 qB 现有 tracker 里找
         let pter = cfg.sites.iter().find(|s| s.id == "pter").unwrap();
         assert!(pter.announce_url.is_none());
+    }
+
+    #[test]
+    fn per_site_user_agent_overrides_global() {
+        // hdwing 的 cf_clearance 与创建它时的浏览器 UA 绑定；站点级 UA 不能污染全局，
+        // 也不能让没配的站跟着换 UA。
+        let p = write_temp_isolated(
+            "site-user-agent",
+            "boxsend.json",
+            r#"{
+          "userAgent": "global-agent",
+          "sourceSites": [
+            {"id": "hdwing", "name": "HDWinG", "url": "https://hdwing.org/", "framework": "NexusPHP", "enabled": true,
+             "overrides": {"userAgent": "hdwing-browser-agent", "useCurl": true}},
+            {"id": "plain", "name": "普通", "url": "https://plain.example/", "framework": "NexusPHP", "enabled": true}
+          ],
+          "downloader": {"url": "http://x"}
+        }"#,
+        );
+        let cfg = Config::load(&p).unwrap();
+        let hdwing = cfg.sites.iter().find(|s| s.id == "hdwing").unwrap();
+        assert_eq!(hdwing.user_agent.as_deref(), Some("hdwing-browser-agent"));
+        assert!(hdwing.use_curl);
+        let plain = cfg.sites.iter().find(|s| s.id == "plain").unwrap();
+        assert!(plain.user_agent.is_none());
+        assert!(!plain.use_curl);
+        assert_eq!(cfg.user_agent, "global-agent");
     }
 
     #[test]

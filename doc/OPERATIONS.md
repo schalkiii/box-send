@@ -466,6 +466,26 @@ python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?
 - 日志里只会记代理的 `host:port`（如 `本站走代理 127.0.0.1:7890`），不回显带账号口令的代理地址。
 - 代理地址填成不合法的 URL，构造站点客户端时会直接报错，不会静默退回直连。
 
+### 7.1.2 站点要特定 UA 或系统 curl：`overrides.userAgent` / `useCurl`
+
+有的站（2026-11-30 的 hdwing）默认全局 Mac Chrome UA 会落到 Cloudflare 挑战页，但本机 Windows Chrome UA + 已有 cookie 用系统 `curl.exe` 能正常打开。可以只给这个站覆盖：
+
+```json
+{
+  "id": "hdwing",
+  "name": "HDWinG",
+  "url": "https://hdwing.org/",
+  "overrides": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "useCurl": true
+  }
+}
+```
+
+- `userAgent` 只覆盖该站的页面请求，不影响其他站。
+- `useCurl: true` 后搜索页、详情页、种子下载都走系统 `curl.exe`；上传仍走原来的 multipart，不改变“一次任务最多一次 POST”的规则。
+- 两个字段都要能被 `reseed::adapter_for`（转种实际路径）和 `sites::build_adapters`（预演/巡检路径）读到，只改一边会出现“预演通、转种不通”。
+
 ### 7.2 简介格式：BBCode 站要转格式
 
 NexusPHP 的简介框是 BBCode 编辑器。源站简介里的 `<fieldset>`、`<img>` 原样提交，会被站点转义成字面标签，页面只显示 `<fieldset>…`，审核端也会判“简介未包含图片”。

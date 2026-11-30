@@ -109,6 +109,15 @@ fn now() -> i64 {
     now_unix()
 }
 
+/// `--only` 过滤：支持逗号分隔多条，任一命中 contentKey 前缀或名称即可。
+fn content_filter_matches(filter: &str, key: &str, name: &str) -> bool {
+    filter
+        .split(',')
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .any(|x| key.starts_with(x) || name.contains(x))
+}
+
 /// 当前 unix 秒（CLI 的 scan 也用）
 pub fn now_unix() -> i64 {
     std::time::SystemTime::now()
@@ -200,7 +209,7 @@ pub struct RoundOptions {
     pub dry_run: bool,
     /// 是否把结论落盘（plan 预演不落，避免污染索引）
     pub persist: bool,
-    /// 只处理这些内容（contentKey 前缀或名称包含，实机调试/单条重试用）
+    /// 只处理这些内容（contentKey 前缀或名称包含；逗号分隔可传多条，实机调试/单条重试用）
     pub content_filter: Option<String>,
 }
 
@@ -277,6 +286,21 @@ fn insert_done_cell(
         e.coverage.insert(site_id.to_string(), cell);
     }
     Ok(())
+}
+
+/// 已有覆盖结论的预筛：失败只按 `assist.backoffHours` 冷却；其余非终态
+/// （站内没有 / 待找源 / 待人工）仍按 missTTL。默认冷却 0 时失败下一轮直接重试。
+fn preskip_stale_coverage(
+    status: CoverageStatus,
+    at: i64,
+    backoff_hours: u32,
+    now: i64,
+    miss_cutoff: i64,
+) -> bool {
+    if matches!(status, CoverageStatus::Failed) {
+        return backoff_hours > 0 && at > now - (backoff_hours as i64) * 3_600;
+    }
+    at > miss_cutoff
 }
 
 /// 跑一整轮：扫描 → 合并索引 → 预筛 → 站点 worker 池 → 应用结论 → 落盘。
@@ -427,7 +451,7 @@ pub fn run_round_locked(
             continue; // 全部成员已消失，归档倒计时中，不占请求
         }
         if let Some(f) = &opts.content_filter {
-            if !key.starts_with(f.as_str()) && !entry.name.contains(f.as_str()) {
+            if !content_filter_matches(f, key, &entry.name) {
                 continue;
             }
         }
@@ -464,11 +488,14 @@ pub fn run_round_locked(
             let skip = match entry.coverage.get(&site.id).map(|c| c.status) {
                 // 终态（含 verifying——校验中格子由收尾 pass 负责）零请求跳过
                 Some(s) if s.is_settled() => true,
-                // miss/待找源/待人工/失败：missTTL 内不重试。
-                // 失败也歇一个 TTL——校验回滚类失败若每轮重推重删就是预算黑洞；
-                // C 级待人工同样：站点后来上了正确版本，7 天后自然重查
-                Some(_) => entry.coverage[&site.id].at > miss_cutoff,
-                _ => false,
+                Some(status) => preskip_stale_coverage(
+                    status,
+                    entry.coverage[&site.id].at,
+                    cfg.coverage.backoff_hours,
+                    t0,
+                    miss_cutoff,
+                ),
+                None => false,
             };
             if skip {
                 report.preskipped += 1;
@@ -1559,13 +1586,17 @@ fn reseed_arm(
                 src.clone(),
             );
         }
-        // miss 负缓存期内不再找源
-        if let Some(miss_at) = src.miss_at {
-            if now() - miss_at < cov.source_miss_ttl_days * 86_400 {
-                return done(
-                    CoverageStatus::WaitSource,
-                    "站内没有，源站也都没有（负缓存期内）".into(),
-                );
+        // miss 负缓存期内不再找源。只认本版本带哨兵的 clean miss；
+        // 老账本里 siteId 为空串的 miss 记录不可信，继续往下重新检索，
+        // 否则 qB 里明明有活种，也会被陈旧缓存判成“源站都没有”。
+        if src.is_clean_miss() {
+            if let Some(miss_at) = src.miss_at {
+                if now() - miss_at < cov.source_miss_ttl_days * 86_400 {
+                    return done(
+                        CoverageStatus::WaitSource,
+                        "站内没有，源站也都没有（负缓存期内）".into(),
+                    );
+                }
             }
         }
     }
@@ -1841,6 +1872,59 @@ fn fingerprint_of(
 mod tests {
     use super::*;
     use crate::index::ContentEntry;
+
+    #[test]
+    fn failed_cell_retries_next_round_when_backoff_is_zero() {
+        let now = 1_000_000;
+        let miss_cutoff = now - 30 * 86_400;
+        // 刚失败的格子：默认 backoff=0 必须重新入队，不能被 30 天 missTTL 挡住。
+        assert!(!preskip_stale_coverage(
+            CoverageStatus::Failed,
+            now - 10,
+            0,
+            now,
+            miss_cutoff
+        ));
+        // 显式配了 6 小时冷却才在窗口内跳过。
+        assert!(preskip_stale_coverage(
+            CoverageStatus::Failed,
+            now - 3_600,
+            6,
+            now,
+            miss_cutoff
+        ));
+        assert!(!preskip_stale_coverage(
+            CoverageStatus::Failed,
+            now - 7 * 3_600,
+            6,
+            now,
+            miss_cutoff
+        ));
+        // 站内没有仍是 missTTL 语义。
+        assert!(preskip_stale_coverage(
+            CoverageStatus::Miss,
+            now - 86_400,
+            0,
+            now,
+            miss_cutoff
+        ));
+    }
+
+    #[test]
+    fn content_filter_accepts_multiple_comma_separated_keys() {
+        assert!(content_filter_matches(
+            "m:aaa, m:bbb",
+            "m:bbb123",
+            "whatever"
+        ));
+        assert!(content_filter_matches(
+            "m:aaa,Some Name",
+            "m:ccc",
+            "Some Name 2026"
+        ));
+        assert!(!content_filter_matches("m:aaa, m:bbb", "m:ccc", "other"));
+        assert!(!content_filter_matches(" , ", "m:ccc", "other"));
+    }
 
     #[test]
     fn dry_run_never_writes_index_even_if_persist_requested() {
@@ -2429,6 +2513,8 @@ mod tests {
                     poster_field: None,
                     screenshot_field: None,
                     proxy: None,
+                    user_agent: None,
+                    use_curl: false,
                 },
                 crate::config::SiteConf {
                     id: "cyanbug".into(),
@@ -2442,6 +2528,8 @@ mod tests {
                     poster_field: None,
                     screenshot_field: None,
                     proxy: None,
+                    user_agent: None,
+                    use_curl: false,
                 },
             ],
             coverage: crate::config::CoverageSettings::default(),

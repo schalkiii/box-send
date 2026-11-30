@@ -69,10 +69,13 @@ impl ReviewReport {
         }
         out.push_str("将提交的字段：\n");
         for (n, v) in &self.prepared.fields {
-            out.push_str(&format!(
-                "  {n} = {}\n",
-                truncate_chars(&mask_field_value(n, v), max)
-            ));
+            let masked = mask_field_value(n, v);
+            let shown = if std::env::var_os("BSEND_DEBUG_FIELDS").is_some() && n == "descr" {
+                masked
+            } else {
+                truncate_chars(&masked, max)
+            };
+            out.push_str(&format!("  {n} = {shown}\n"));
         }
         out
     }

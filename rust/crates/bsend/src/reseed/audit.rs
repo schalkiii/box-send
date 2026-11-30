@@ -587,11 +587,19 @@ pub(super) fn build_audit_payload(info: &ReleaseInfo, prep: &PreparedUpload) -> 
         );
     }
 
-    // 标签：value + 复选框文案
+    // 标签：value + 复选框文案。picked_tags 存的是标签文案（如「中字」），
+    // 官方预审要的是表单 value（如 luckpt 的 6）；按下发文案反查 value，
+    // 避免把「中字」当 id 送审，LuckAudit 会判成“未选择任何标签”。
     let tags: Vec<serde_json::Value> = prep
         .picked_tags
         .iter()
-        .map(|v| serde_json::json!({ "id": v, "name": checkbox_label(&prep.form_html, v) }))
+        .filter_map(|label| {
+            let id = match_checkboxes(&prep.form_html, label)
+                .into_iter()
+                .next()
+                .map(|(_, value)| value)?;
+            Some(serde_json::json!({ "id": id, "name": label }))
+        })
         .collect();
 
     let now = iso_utc(now_unix());
@@ -744,6 +752,7 @@ pub(super) fn select_blocks<'a>(page: &'a str, field: &str) -> Vec<&'a str> {
 }
 
 /// 复选框 value 对应的文案：input 标签后到下一个 `<` 之前（包装标签时退 80 字符窗口）
+#[cfg(test)]
 pub(super) fn checkbox_label(page: &str, value: &str) -> String {
     let lower = page.to_ascii_lowercase();
     let mut i = 0;

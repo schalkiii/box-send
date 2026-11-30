@@ -107,7 +107,6 @@ pub fn block_notice(html: &str) -> Option<&'static str> {
         "<title>Just a moment",
         "challenge-platform",
         "cf-chl",
-        "cf-turnstile",
         "Verify you are human",
         "Checking your browser",
         "DDoS-Guard",

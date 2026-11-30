@@ -796,6 +796,8 @@ mod tests {
             poster_field: None,
             screenshot_field: None,
             proxy: None,
+            user_agent: None,
+            use_curl: false,
         }
     }
 
