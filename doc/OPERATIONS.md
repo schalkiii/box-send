@@ -23,9 +23,13 @@ C:\Users\Schal\AppData\Local\BoxSend
 | `gatecheck.json` | 发布检查矩阵和官方预审结果 | 可以删，会重算 |
 | `screenshot-overrides.json` | 内容 key 对应的公网截图地址；由 `scripts/seed-images.py` 生成 | 只增删地址 |
 | `cookies.json` | 按站点保存的 Chrome Cookie | 删某个站会触发重新同步 |
+| `cookies.json.bak` | 上一次保存前的 Cookie 备份；只在当前文件损坏时用来恢复 | 保留 |
+| `cookies.json.corrupt-*` | 恢复时隔离出来的损坏 Cookie 文件 | 保留，程序不会自动删 |
 | `coverage.json.corrupt` | 解析失败时隔离出来的坏文件 | 保留，程序不会自动覆盖 |
 | `coverage.json.bak-*` | 覆盖记录的自动备份 | 留最近几份 |
 | `startup.log` | 旧 Windows 界面留下的日志 | 现在的界面不写，可以删 |
+
+`cookies.json` 损坏时程序会失败关闭：GUI/CLI 不会带着空 Cookie 启动，也不会把损坏内容写进 `.bak`。先确认没有任务在跑，再执行 `bsend cookies --restore` 从 `.bak` 恢复；命令只接受能解析的备份，当前文件还能解析时会拒绝覆盖，损坏文件改名为 `cookies.json.corrupt-<时间戳>` 留证。备份也坏了就只能重新同步 CookieCloud 或手工登录浏览器后写回。
 
 ## 2. 覆盖记录 `coverage.json`
 
@@ -234,7 +238,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/swap-descr-images.py`：按出现顺序把简介里的图片链接 1:1 换成新直链；BBCode 与 HTML 都支持，张数对不上直接报错不写文件。
 - `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明，先拿 `bsend-state.lock`、再备份和写回，避免和回访/发种并发覆盖。
 - `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿 `bsend-state.lock`，改完自动备份并复核。
-- `scripts/coverage_lock.py`：上面两个改格子脚本共用的跨进程锁，锁文件和 bsend/GUI 同名同目录；行为测试在 `scripts/tests/test_coverage_lock.py`，跑 `python -m unittest discover -s scripts/tests -p "test_*.py" -v`。
+- `scripts/coverage_lock.py`：上面两个改格子脚本共用的跨进程锁，锁文件和 bsend/GUI 同名同目录；持锁期间每 60 秒刷新锁文件时间，长任务不会因为超过 2 小时被当成崩溃残留；刷新前会复核 token，锁被接管后旧进程不再续命。行为测试在 `scripts/tests/test_coverage_lock.py`，跑 `python -m unittest discover -s scripts/tests -p "test_*.py" -v`。
 - `healthcheck.ps1`：看运行健不健康。
 
 ### 5.4 修复回放（2026-11-26 起）
