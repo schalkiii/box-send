@@ -532,7 +532,7 @@ impl Drop for MockServer {
 }
 
 fn read_mock_request(stream: &mut TcpStream) -> Option<(String, String)> {
-    use std::io::{BufRead, BufReader, Read};
+    use std::io::{BufRead, BufReader, Read, Write};
 
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut request_line = String::new();
@@ -541,6 +541,8 @@ fn read_mock_request(stream: &mut TcpStream) -> Option<(String, String)> {
     let method = parts.next()?.to_string();
     let path = parts.next()?.to_string();
     let mut content_length = 0usize;
+    let mut chunked = false;
+    let mut expect_continue = false;
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).ok()?;
@@ -551,9 +553,46 @@ fn read_mock_request(stream: &mut TcpStream) -> Option<(String, String)> {
             if name.eq_ignore_ascii_case("content-length") {
                 content_length = value.trim().parse().ok()?;
             }
+            if name.eq_ignore_ascii_case("transfer-encoding")
+                && value.to_ascii_lowercase().contains("chunked")
+            {
+                chunked = true;
+            }
+            if name.eq_ignore_ascii_case("expect")
+                && value.to_ascii_lowercase().contains("100-continue")
+            {
+                expect_continue = true;
+            }
         }
     }
-    if content_length > 0 {
+    if expect_continue {
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").ok()?;
+    }
+    if chunked {
+        // multipart 表单在部分 reqwest 版本里走 chunked；不读完就回包会被客户端
+        // 看成“发到一半连接断开”，偶发把明确状态码误报成未确认。
+        loop {
+            let mut size_line = String::new();
+            reader.read_line(&mut size_line).ok()?;
+            let size_hex = size_line.trim().split(';').next()?.trim();
+            let size = usize::from_str_radix(size_hex, 16).ok()?;
+            if size == 0 {
+                // 读完 trailer 段（通常只有一个空行）
+                loop {
+                    let mut trailer = String::new();
+                    reader.read_line(&mut trailer).ok()?;
+                    if trailer == "\r\n" || trailer.is_empty() {
+                        break;
+                    }
+                }
+                break;
+            }
+            let mut chunk = vec![0u8; size];
+            reader.read_exact(&mut chunk).ok()?;
+            let mut crlf = [0u8; 2];
+            reader.read_exact(&mut crlf).ok()?;
+        }
+    } else if content_length > 0 {
         let mut body = vec![0u8; content_length];
         reader.read_exact(&mut body).ok()?;
     }

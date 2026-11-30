@@ -161,10 +161,12 @@ pub struct UploadResponse {
     pub headers: Vec<(String, String)>,
 }
 
-/// 上传请求失败。只有尚未拿到明确拒绝状态的连接错误，或 2xx 正文读取中断，
-/// 才能按“发布结果未确认”处理；其余错误必须明确失败。
+/// 上传请求失败。只有请求已经可能离开本机、或 2xx 正文读取中断，才能按
+/// “发布结果未确认”处理；本地构造错误、连接建立失败和明确状态码必须明确失败。
 #[derive(Debug)]
 pub enum UploadPostError {
+    /// 本地构造 multipart / HTTP 客户端失败：请求没有发出去
+    Build(anyhow::Error),
     Request(anyhow::Error),
     Body {
         status: u16,
@@ -176,7 +178,14 @@ pub enum UploadPostError {
 impl UploadPostError {
     pub fn is_uncertain(&self) -> bool {
         match self {
-            Self::Request(_) => true,
+            // 本地构造失败不可能已经发到站点，不能占用发布额度等站内核对
+            Self::Build(_) => false,
+            // 连接都没建立、请求还没组好就失败，是明确失败；超时/断连/写正文
+            // 中断仍按未确认处理，避免把站点已经收下的种子误报成失败
+            Self::Request(error) => match error.downcast_ref::<reqwest::Error>() {
+                Some(reqwest) => !(reqwest.is_builder() || reqwest.is_connect()),
+                None => true,
+            },
             Self::Body { status, .. } => (200..300).contains(status),
         }
     }
@@ -185,6 +194,7 @@ impl UploadPostError {
 impl std::fmt::Display for UploadPostError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Build(error) => write!(f, "构造上传请求失败：{error:#}"),
             Self::Request(error) => write!(f, "{error:#}"),
             Self::Body {
                 status,
@@ -201,7 +211,7 @@ impl std::fmt::Display for UploadPostError {
 impl std::error::Error for UploadPostError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Request(error) => Some(error.as_ref()),
+            Self::Build(error) | Self::Request(error) => Some(error.as_ref()),
             Self::Body { source, .. } => Some(source.as_ref()),
         }
     }
@@ -405,7 +415,7 @@ impl NexusPhp {
             .file_name(filename.to_string())
             .mime_str("application/x-bittorrent")
             .context("mime 类型构造失败")
-            .map_err(UploadPostError::Request)?;
+            .map_err(UploadPostError::Build)?;
         form = form.part(file_field.to_string(), part);
 
         let client = build_site_client_with_redirect(
@@ -418,7 +428,7 @@ impl NexusPhp {
                 }
             }),
         )
-        .map_err(UploadPostError::Request)?;
+        .map_err(UploadPostError::Build)?;
         let mut req = client
             .post(action)
             // 上传页比列表页慢得多：站点要在服务端解 bencode、算 hash、查重再落库，
@@ -1114,6 +1124,25 @@ fn origin_of(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_upload_construction_errors_are_explicit_failures() {
+        let build = UploadPostError::Build(anyhow::anyhow!("multipart 构造失败"));
+        assert!(!build.is_uncertain(), "本地构造失败不能按未确认占额度");
+
+        let client = build_site_client(None).unwrap();
+        let builder_error = client
+            .post("http://127.0.0.1/upload.php")
+            .header("X-Bad", "line1\nline2")
+            .send()
+            .expect_err("非法请求头必须在发送前被拒绝");
+        assert!(builder_error.is_builder(), "{builder_error:#}");
+        let wrapped = UploadPostError::Request(anyhow::Error::new(builder_error));
+        assert!(
+            !wrapped.is_uncertain(),
+            "请求还没组好就失败，不能当发布结果未确认"
+        );
+    }
 
     #[test]
     fn audiences_uses_kimi_search() {
