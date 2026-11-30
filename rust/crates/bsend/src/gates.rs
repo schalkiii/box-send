@@ -54,6 +54,8 @@ pub enum CategoryFieldKind {
     EnglishName,
     /// 剧集类型/地区：先按标题里的站点标签，再按简介产地/国家行归类，归不出用 `default`（兜底「其他」）
     SpecificCat,
+    /// 电影制作国家/地区：只按简介里的产地/国家行归类，不拿标题地名或剧集标签顶替；归不出用 `default`
+    District,
     /// 地区复选框：按片段里的真实控件勾选，不臆造字段名
     Checkbox,
 }
@@ -237,32 +239,56 @@ pub fn image_floor_detail(site_id: &str) -> Option<ImageFloor> {
 }
 
 /// 实测站规兜底的分类附加必填字段（配置 `categoryRules` 非空时以配置为准）。
-/// tjupt 剧集分类（`type=402`）的 `cname`/`ename`/`specificcat` 是页面 JS
-/// 从 `showcategorydetail.php?catid=402` 异步注入的，静态上传页里没有；不补就被
+/// tjupt 的电影（`type=401`）和剧集（`type=402`）都有 `cname`/`ename`；电影另有
+/// 必填 `district`，剧集另有 `specificcat`。这些控件由页面 JS 从
+/// `showcategorydetail.php?catid=<分类>` 异步注入，静态上传页里没有；不补就被
 /// 服务端以“有项目没有填写”退回。字段名以异步片段为准，这里只存实测口径。
 pub fn category_rules_default(site_id: &str) -> Vec<CategoryRule> {
     match site_id {
-        "tjupt" => vec![CategoryRule {
-            category: "402".into(),
-            detail_endpoint: Some("showcategorydetail.php?catid={catid}".into()),
-            fields: vec![
-                CategoryRequiredField {
-                    field: "cname".into(),
-                    kind: CategoryFieldKind::ChineseName,
-                    default: None,
-                },
-                CategoryRequiredField {
-                    field: "ename".into(),
-                    kind: CategoryFieldKind::EnglishName,
-                    default: None,
-                },
-                CategoryRequiredField {
-                    field: "specificcat".into(),
-                    kind: CategoryFieldKind::SpecificCat,
-                    default: Some("其他".into()),
-                },
-            ],
-        }],
+        "tjupt" => vec![
+            CategoryRule {
+                category: "401".into(),
+                detail_endpoint: Some("showcategorydetail.php?catid={catid}".into()),
+                fields: vec![
+                    CategoryRequiredField {
+                        field: "cname".into(),
+                        kind: CategoryFieldKind::ChineseName,
+                        default: None,
+                    },
+                    CategoryRequiredField {
+                        field: "ename".into(),
+                        kind: CategoryFieldKind::EnglishName,
+                        default: None,
+                    },
+                    CategoryRequiredField {
+                        field: "district".into(),
+                        kind: CategoryFieldKind::District,
+                        default: Some("其他".into()),
+                    },
+                ],
+            },
+            CategoryRule {
+                category: "402".into(),
+                detail_endpoint: Some("showcategorydetail.php?catid={catid}".into()),
+                fields: vec![
+                    CategoryRequiredField {
+                        field: "cname".into(),
+                        kind: CategoryFieldKind::ChineseName,
+                        default: None,
+                    },
+                    CategoryRequiredField {
+                        field: "ename".into(),
+                        kind: CategoryFieldKind::EnglishName,
+                        default: None,
+                    },
+                    CategoryRequiredField {
+                        field: "specificcat".into(),
+                        kind: CategoryFieldKind::SpecificCat,
+                        default: Some("其他".into()),
+                    },
+                ],
+            },
+        ],
         _ => Vec::new(),
     }
 }

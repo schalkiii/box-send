@@ -443,6 +443,9 @@ pub(super) const SERIES_REGIONS: &[&str] =
 /// 不能压过 `◎产　　地　德国` 这类明确元数据；因此只在带“产地/国家/地区”
 /// 字样的行里找，且放在 [`SERIES_REGIONS`] 之后做兜底。
 const METADATA_REGION_ALIASES: &[(&str, &[&str])] = &[
+    ("大陆", &["中国大陆", "大陆", "Mainland China"]),
+    ("香港", &["香港", "Hong Kong", "HK"]),
+    ("台湾", &["台湾", "台灣", "Taiwan"]),
     ("德国", &["德国", "德國", "Germany", "Deutschland"]),
     ("法国", &["法国", "法國", "France"]),
     ("英国", &["英国", "英國", "United Kingdom", "UK"]),
@@ -637,6 +640,18 @@ pub(super) fn apply_category_rule_fields(
                     .map(|r| r.to_string())
                     .or_else(|| region_from_metadata(&hay).map(str::to_string));
                 let value = region
+                    .or_else(|| f.default.clone())
+                    .unwrap_or_else(|| "其他".to_string());
+                set_field(fields, &f.field, value);
+            }
+            crate::gates::CategoryFieldKind::District => {
+                if !cur.is_empty() {
+                    continue;
+                }
+                // 电影分类只认简介里的产地/国家行；标题里的地名可能只是片名，
+                // 剧集标签（美剧/英剧）也不是站点电影分类接受的地区值。
+                let value = region_from_metadata(&info.descr)
+                    .map(str::to_string)
                     .or_else(|| f.default.clone())
                     .unwrap_or_else(|| "其他".to_string());
                 set_field(fields, &f.field, value);
