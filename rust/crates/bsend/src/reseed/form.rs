@@ -435,8 +435,96 @@ pub(super) fn fill_select_by_label(
 }
 
 /// 剧集类型/地区归类线索（标题/简介命中即归类；归不出走兜底「其他」）。
+/// 这里是站点下拉/快捷选项的既有标签，先于简介里的产地行匹配。
 pub(super) const SERIES_REGIONS: &[&str] =
     &["大陆", "港台", "美剧", "日剧", "韩剧", "英剧", "泰剧"];
+
+/// 简介里明确写出的产地/国家行。标题里的地名可能只是片名（如《美国往事》），
+/// 不能压过 `◎产　　地　德国` 这类明确元数据；因此只在带“产地/国家/地区”
+/// 字样的行里找，且放在 [`SERIES_REGIONS`] 之后做兜底。
+const METADATA_REGION_ALIASES: &[(&str, &[&str])] = &[
+    ("德国", &["德国", "德國", "Germany", "Deutschland"]),
+    ("法国", &["法国", "法國", "France"]),
+    ("英国", &["英国", "英國", "United Kingdom", "UK"]),
+    ("美国", &["美国", "美國", "United States", "USA"]),
+    ("日本", &["日本", "Japan"]),
+    ("韩国", &["韩国", "韓國", "South Korea", "Korea"]),
+    ("印度", &["印度", "India"]),
+    ("泰国", &["泰国", "泰國", "Thailand"]),
+    ("澳大利亚", &["澳大利亚", "澳洲", "Australia"]),
+    ("新西兰", &["新西兰", "紐西蘭", "New Zealand"]),
+    ("加拿大", &["加拿大", "Canada"]),
+    ("意大利", &["意大利", "Italy"]),
+    ("西班牙", &["西班牙", "Spain"]),
+    ("俄罗斯", &["俄罗斯", "俄羅斯", "Russia"]),
+    ("波兰", &["波兰", "Poland"]),
+    ("丹麦", &["丹麦", "Denmark"]),
+    ("瑞典", &["瑞典", "Sweden"]),
+    ("挪威", &["挪威", "Norway"]),
+    ("芬兰", &["芬兰", "Finland"]),
+    ("荷兰", &["荷兰", "Netherlands"]),
+    ("比利时", &["比利时", "Belgium"]),
+    ("奥地利", &["奥地利", "Austria"]),
+    ("瑞士", &["瑞士", "Switzerland"]),
+];
+
+/// 从简介的产地/国家/地区行里取国家名。
+///
+/// 只扫描带标签的行，避免标题里的地名（片名）被当成产地；`◎产　　地　德国`
+/// 中间是全角空格，先去掉空白再匹配标签和别名。一行写多个国家时取最先出现的那一个，
+/// 不按别名表顺序取。
+pub(super) fn region_from_metadata(hay: &str) -> Option<&'static str> {
+    for line in hay.lines() {
+        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        let lower = compact.to_lowercase();
+        let labelled = ["产地", "國家", "国家", "地区", "地區", "country"]
+            .iter()
+            .any(|k| compact.contains(k) || lower.contains(k));
+        if !labelled {
+            continue;
+        }
+        let mut first: Option<(usize, &'static str)> = None;
+        for (label, aliases) in METADATA_REGION_ALIASES {
+            for alias in *aliases {
+                if let Some(pos) = alias_position(&compact, alias) {
+                    if first.is_none_or(|(best, _)| pos < best) {
+                        first = Some((pos, label));
+                    }
+                }
+            }
+        }
+        if let Some((_, label)) = first {
+            return Some(label);
+        }
+    }
+    None
+}
+
+/// 别名在文本里的位置。英文别名按整词匹配，避免 `UK` 命中 `Ukraine`、
+/// `Korea` 命中 `Korean`；中文别名直接按子串匹配。
+fn alias_position(hay: &str, alias: &str) -> Option<usize> {
+    if !alias.is_ascii() {
+        return hay.find(alias);
+    }
+    let lower = hay.to_ascii_lowercase();
+    let needle: String = alias
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find(&needle) {
+        let abs = from + pos;
+        let before = lower[..abs].chars().next_back();
+        let after = lower[abs + needle.len()..].chars().next();
+        let boundary = |c: Option<char>| c.is_none_or(|c| !c.is_ascii_alphanumeric());
+        if boundary(before) && boundary(after) {
+            return Some(abs);
+        }
+        from = abs + needle.len();
+    }
+    None
+}
 
 /// 按站点规则补分类下 JS 异步注入的附加必填字段。
 ///
@@ -543,9 +631,12 @@ pub(super) fn apply_category_rule_fields(
                 if !cur.is_empty() {
                     continue;
                 }
-                let region = SERIES_REGIONS.iter().find(|r| hay.contains(**r));
-                let value = region
+                let region = SERIES_REGIONS
+                    .iter()
+                    .find(|r| hay.contains(**r))
                     .map(|r| r.to_string())
+                    .or_else(|| region_from_metadata(&hay).map(str::to_string));
+                let value = region
                     .or_else(|| f.default.clone())
                     .unwrap_or_else(|| "其他".to_string());
                 set_field(fields, &f.field, value);
@@ -566,9 +657,25 @@ pub(super) fn first_bracket_name(s: &str) -> Option<String> {
         if let Some(start) = s.find(open) {
             let body_start = start + open.len_utf8();
             if let Some(end) = s[body_start..].find(close) {
-                let name = s[body_start..body_start + end].trim();
-                if !name.is_empty() {
-                    return Some(name.to_string());
+                let body = &s[body_start..body_start + end];
+                // `【中文名/英文名/别名】` 只取第一段做中文名；整串塞给
+                // 站点会把英文名和别名一起写进主标题（tjupt 652794 现场）。
+                // 如果英文名排在前面，优先取含汉字的那一段，避免把英文名
+                // 当成 cname。
+                let mut fallback = None;
+                for part in body.split(['/', '|', '｜']).map(str::trim) {
+                    if part.is_empty() {
+                        continue;
+                    }
+                    if has_cjk(part) {
+                        return Some(part.to_string());
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(part.to_string());
+                    }
+                }
+                if let Some(name) = fallback {
+                    return Some(name);
                 }
             }
         }

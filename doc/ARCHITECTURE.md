@@ -195,6 +195,8 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 **Remux 的质量档下拉（2026-11-27 起）**：`fill_selects` 发现标题/副标题含 `REMUX`、且当前字段是 `medium_sel` 时，先走 `pick_remux_option`：4K 先找 `UHD Remux`，非 4K 先找 `BD Remux` / `Blu-ray Remux` / `Remux`，站点没有 Remux 档才回退 `BluRay` / `Blu-ray`。这样不会被 `Blu-ray` 泛匹配把 `BD原盘` / `BD DIY` / `BD Remux` 三个同名候选算成歧义而留空；hdfans、kufei、hdvideo、ptzone、city13、ptsbao 的真实下拉已逐站核对，前三个站的草稿审阅已落档。
 
+**剧集分类先站点标签、后简介产地（2026-12-01 起）**：`CategoryFieldKind::SpecificCat` 不能只查站点快捷标签。`SERIES_REGIONS` 先保留大陆/港台/美剧/日剧/韩剧/英剧/泰剧这类站点习惯；匹配不到时扫描简介里带“产地/国家/地区”字样的行，从 `德国/德國/Germany` 等别名取国家，最后才落“其他”。只扫描带标签的行，标题里的地名（如《美国往事》）不算产地。北洋园 652794 是现场：源页写 `◎产　　地　德国`，旧逻辑落“其他”，管理员审核时把主标题 `[其他]` 改成 `[德国]`。`first_bracket_name` 同步优先取 `【中文名/英文名/别名】` 里含汉字的那一段，没有汉字才取第一段，避免 `cname` 把英文名和别名一起带进主标题。
+
 **页面抓取超时重试（2026-11-27 起）**：HTTP 检索、详情页、上传表单页读取遇到明确的超时/连接重置/连接关闭/管道断开时，最多再试 2 次（共 3 次，间隔 0.5 秒、1 秒）；403、登录墙、站点限流不重试。这样偶发 30 秒超时不会直接把一次判重判成失败，但真断网或 cookie 失效仍按原错误上报。真实站点（dragonhd、ptzone）的复测尚未做，当前只有单测覆盖“第一次超时、第二次命中”。
 
 **按站代理（2026-11-27 起）**：站点请求默认直连（不读系统代理）。`sourceSites[].overrides.proxy` 填了代理地址后，只有这一个站的 HTTP 客户端走该代理；qB 下载器、CookieCloud、其他站的客户端仍然直连。留空或缺省维持直连，行为不变；日志只记代理的 host:port，不回显带账号口令的地址。

@@ -52,7 +52,7 @@ pub enum CategoryFieldKind {
     ChineseName,
     /// 英文名：取主标题；为空就记缺口，不发空值
     EnglishName,
-    /// 剧集类型/地区：按标题线索归类，归不出用 `default`（兜底「其他」）
+    /// 剧集类型/地区：先按标题里的站点标签，再按简介产地/国家行归类，归不出用 `default`（兜底「其他」）
     SpecificCat,
     /// 地区复选框：按片段里的真实控件勾选，不臆造字段名
     Checkbox,
