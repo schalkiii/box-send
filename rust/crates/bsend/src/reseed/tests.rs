@@ -243,8 +243,15 @@ fn parses_form_fields() {
 fn tjupt_series_rule() -> crate::gates::CategoryRule {
     crate::gates::category_rules_default("tjupt")
         .into_iter()
-        .next()
+        .find(|r| r.category == "402")
         .expect("tjupt 应有剧集分类规则")
+}
+
+fn tjupt_movie_rule() -> crate::gates::CategoryRule {
+    crate::gates::category_rules_default("tjupt")
+        .into_iter()
+        .find(|r| r.category == "401")
+        .expect("tjupt 应有电影分类规则")
 }
 
 #[test]
@@ -335,11 +342,58 @@ fn category_rule_specificcat_uses_production_country_from_descr() {
 }
 
 #[test]
+fn category_rule_movie_district_uses_production_country_from_descr() {
+    // 北洋园电影分类（401）的 `district` 是必填文本控件，页面只有快捷复选框；
+    // 旧规则只覆盖剧集 402，电影会漏填。这里按 401 片段和真实简介核对。
+    let fragment = r#"<form>
+<input type="text" name="cname" required="required">
+<input type="text" name="ename" required="required">
+<input type="text" id="district" name="district" required="required">
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Generation.War.2013.1080p.BluRay.x265.AC3-GRP".into(),
+        subtitle: "【我们的父辈/Generation War】".into(),
+        descr: "◎产　　地　德国\n◎上映日期　2013-03-17(德国)".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "401".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(&mut fields, &mut gaps, &info, fragment, &tjupt_movie_rule());
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(fields.contains(&("cname".into(), "我们的父辈".into())));
+    assert!(fields.contains(&("district".into(), "德国".into())));
+}
+
+#[test]
+fn category_rule_movie_district_ignores_title_place_names() {
+    // 片名《美国往事》不是产地；没有产地行时走兜底“其他”，不拿标题地名硬填。
+    let fragment = r#"<form>
+<input type="text" name="cname">
+<input type="text" name="ename">
+<input type="text" name="district">
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Once.Upon.a.Time.in.America.1984.1080p.BluRay.x264-GRP".into(),
+        subtitle: "【美国往事】".into(),
+        descr: "◎标　　签　犯罪 | 剧情".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "401".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(&mut fields, &mut gaps, &info, fragment, &tjupt_movie_rule());
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(fields.contains(&("district".into(), "其他".into())));
+    assert!(!fields.contains(&("district".into(), "美国".into())));
+}
+
+#[test]
 fn region_from_metadata_prefers_first_country_and_ignores_longer_words() {
     // 一行写多个国家时取最先出现的；别名按整词匹配，不能被 Ukraine/Korean 带偏。
     assert_eq!(region_from_metadata("◎产　　地　美国 / 德国"), Some("美国"));
     assert_eq!(region_from_metadata("地区: Ukraine"), None);
     assert_eq!(region_from_metadata("国家: South Korea"), Some("韩国"));
+    assert_eq!(region_from_metadata("地区: 中国大陆"), Some("大陆"));
+    assert_eq!(region_from_metadata("地区: 中国香港"), Some("香港"));
 }
 
 #[test]
