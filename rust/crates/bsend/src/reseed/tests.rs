@@ -484,6 +484,10 @@ impl MockServer {
             while !running.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // Windows 上 accept 出来的 socket 可能继承监听端的非阻塞标志；
+                        // 不关掉会在请求还没到时读成 WouldBlock，服务器直接丢连接，
+                        // 客户端把明确的 403/404 误看成“发到一半断连”。
+                        stream.set_nonblocking(false).unwrap();
                         stream
                             .set_read_timeout(Some(Duration::from_secs(5)))
                             .unwrap();
@@ -534,24 +538,69 @@ impl Drop for MockServer {
 fn read_mock_request(stream: &mut TcpStream) -> Option<(String, String)> {
     use std::io::{BufRead, BufReader, Read, Write};
 
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    macro_rules! read_line {
+        ($reader:expr, $buf:expr, $what:expr) => {
+            match $reader.read_line(&mut $buf) {
+                Ok(0) => {
+                    eprintln!("mock 读取失败：{} 提前 EOF", $what);
+                    return None;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    eprintln!("mock 读取失败：{}：{error}", $what);
+                    return None;
+                }
+            }
+        };
+    }
+    macro_rules! read_exact {
+        ($reader:expr, $buf:expr, $what:expr) => {
+            match $reader.read_exact(&mut $buf) {
+                Ok(()) => {}
+                Err(error) => {
+                    eprintln!("mock 读取失败：{}：{error}", $what);
+                    return None;
+                }
+            }
+        };
+    }
+
+    let mut reader = match stream.try_clone() {
+        Ok(stream) => BufReader::new(stream),
+        Err(error) => {
+            eprintln!("mock 读取失败：clone socket：{error}");
+            return None;
+        }
+    };
     let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
+    read_line!(reader, request_line, "请求行");
     let mut parts = request_line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.to_string();
+    let Some(method) = parts.next().map(str::to_string) else {
+        eprintln!("mock 读取失败：请求行没有方法：{request_line:?}");
+        return None;
+    };
+    let Some(path) = parts.next().map(str::to_string) else {
+        eprintln!("mock 读取失败：请求行没有路径：{request_line:?}");
+        return None;
+    };
     let mut content_length = 0usize;
     let mut chunked = false;
     let mut expect_continue = false;
     loop {
         let mut line = String::new();
-        reader.read_line(&mut line).ok()?;
+        read_line!(reader, line, "请求头");
         if line == "\r\n" || line.is_empty() {
             break;
         }
         if let Some((name, value)) = line.split_once(':') {
             if name.eq_ignore_ascii_case("content-length") {
-                content_length = value.trim().parse().ok()?;
+                match value.trim().parse() {
+                    Ok(length) => content_length = length,
+                    Err(error) => {
+                        eprintln!("mock 读取失败：Content-Length 解析：{error}");
+                        return None;
+                    }
+                }
             }
             if name.eq_ignore_ascii_case("transfer-encoding")
                 && value.to_ascii_lowercase().contains("chunked")
@@ -573,14 +622,23 @@ fn read_mock_request(stream: &mut TcpStream) -> Option<(String, String)> {
         // 看成“发到一半连接断开”，偶发把明确状态码误报成未确认。
         loop {
             let mut size_line = String::new();
-            reader.read_line(&mut size_line).ok()?;
-            let size_hex = size_line.trim().split(';').next()?.trim();
-            let size = usize::from_str_radix(size_hex, 16).ok()?;
+            read_line!(reader, size_line, "chunk 长度行");
+            let Some(size_hex) = size_line.trim().split(';').next() else {
+                eprintln!("mock 读取失败：chunk 长度为空：{size_line:?}");
+                return None;
+            };
+            let size = match usize::from_str_radix(size_hex.trim(), 16) {
+                Ok(size) => size,
+                Err(error) => {
+                    eprintln!("mock 读取失败：chunk 长度 {size_hex:?}：{error}");
+                    return None;
+                }
+            };
             if size == 0 {
                 // 读完 trailer 段（通常只有一个空行）
                 loop {
                     let mut trailer = String::new();
-                    reader.read_line(&mut trailer).ok()?;
+                    read_line!(reader, trailer, "chunk trailer");
                     if trailer == "\r\n" || trailer.is_empty() {
                         break;
                     }
@@ -588,13 +646,13 @@ fn read_mock_request(stream: &mut TcpStream) -> Option<(String, String)> {
                 break;
             }
             let mut chunk = vec![0u8; size];
-            reader.read_exact(&mut chunk).ok()?;
+            read_exact!(reader, chunk, "chunk 正文");
             let mut crlf = [0u8; 2];
-            reader.read_exact(&mut crlf).ok()?;
+            read_exact!(reader, crlf, "chunk 结尾 CRLF");
         }
     } else if content_length > 0 {
         let mut body = vec![0u8; content_length];
-        reader.read_exact(&mut body).ok()?;
+        read_exact!(reader, body, "Content-Length 正文");
     }
     Some((method, path))
 }
@@ -862,8 +920,7 @@ fn non_2xx_success_text_is_not_accepted_as_posted() {
     let prep = mock_prepared_upload(&server.base);
 
     let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
-        .err()
-        .expect("500 回包必须明确失败");
+        .expect_err("500 回包必须明确失败");
 
     assert!(format!("{error:#}").contains("HTTP 500"), "{error:#}");
     assert_eq!(server.post_count(), 1);
@@ -923,8 +980,7 @@ fn upload_307_and_308_are_not_followed_or_reposted() {
         .unwrap();
         let prep = mock_prepared_upload(&server.base);
         let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
-            .err()
-            .expect("上传必须明确失败");
+            .expect_err("上传必须明确失败");
 
         assert!(
             format!("{error:#}").contains(&format!("HTTP {status}")),
@@ -957,9 +1013,10 @@ fn truncated_403_and_404_upload_responses_are_explicit_failures() {
         )
         .unwrap();
         let prep = mock_prepared_upload(&server.base);
-        let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
-            .err()
-            .expect("上传必须明确失败");
+        let error = match submit_upload(&target, &prep, b"torrent", "x.torrent", None) {
+            Ok(ok) => panic!("上传本应明确失败，却返回 Ok：{ok:?}"),
+            Err(error) => error,
+        };
         let message = format!("{error:#}");
 
         assert!(message.contains(&format!("HTTP {status}")), "{message}");
@@ -988,9 +1045,8 @@ fn zero_byte_upload_response_remains_an_explicit_empty_response_error() {
     )
     .unwrap();
     let prep = mock_prepared_upload(&server.base);
-    let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
-        .err()
-        .expect("上传必须明确失败");
+    let error =
+        submit_upload(&target, &prep, b"torrent", "x.torrent", None).expect_err("上传必须明确失败");
 
     assert!(format!("{error:#}").contains("空回包"), "{error:#}");
     assert_eq!(server.post_count(), 1);
@@ -1009,9 +1065,8 @@ fn missing_required_field_response_posts_only_once() {
     )
     .unwrap();
     let prep = mock_prepared_upload(&server.base);
-    let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
-        .err()
-        .expect("上传必须明确失败");
+    let error =
+        submit_upload(&target, &prep, b"torrent", "x.torrent", None).expect_err("上传必须明确失败");
 
     assert!(format!("{error:#}").contains("请填写必填项目"), "{error:#}");
     assert!(!format!("{error:#}").contains("已存在"), "{error:#}");

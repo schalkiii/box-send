@@ -2179,6 +2179,7 @@ pub(super) fn match_checkboxes(page: &str, keyword: &str) -> Vec<Field> {
 
 // ---------------- 上传提交 ----------------
 
+#[derive(Debug)]
 pub struct UploadResult {
     pub detail_url: Option<String>,
     pub message: String,
