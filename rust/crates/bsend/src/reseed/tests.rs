@@ -6,6 +6,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[test]
+fn adapter_for_uses_site_user_agent_and_curl() {
+    // 实际转种走的是 adapter_for，不是 build_adapters；这里漏掉站点级 UA/curl
+    // 会让 hdwing 在运行时又退回全局 Mac UA，重新被 Turnstile 拦。
+    let dir = std::env::temp_dir().join(format!("bsend-adapter-site-{}", now_unix()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    std::fs::write(
+        &cfg_path,
+        r#"{
+          "userAgent": "global-agent",
+          "sourceSites": [
+            {"id": "hdwing", "name": "HDWinG", "url": "https://hdwing.org/", "framework": "NexusPHP", "enabled": true,
+             "overrides": {"userAgent": "hdwing-browser-agent", "useCurl": true}}
+          ],
+          "downloader": {"url": "http://x"}
+        }"#,
+    )
+    .unwrap();
+    let cfg = Config::load(&cfg_path).unwrap();
+    let a = adapter_for(&cfg, "hdwing").unwrap();
+    assert_eq!(a.user_agent, "hdwing-browser-agent");
+    assert!(a.use_curl);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn imdb_search_ignores_sidebar_title_without_name_match() {
     let base = Url::parse("https://13city.org/").unwrap();
     let html = r#"
@@ -211,7 +237,7 @@ fn parses_form_fields() {
     );
     assert!(fs.contains(&("name".into(), "T".into())));
     assert!(fs.contains(&("small_descr".into(), "s".into())));
-    assert!(picked.iter().any(|p| p == "cnsub"));
+    assert!(picked.iter().any(|p| p == "中字"));
 }
 
 fn tjupt_series_rule() -> crate::gates::CategoryRule {
@@ -2287,7 +2313,7 @@ fn qingwa_remux_title_and_tag_are_fixed() {
     );
     assert_eq!(field_lookup(&fs, "source_sel[4]"), Some("9"), "{notes:?}");
     assert!(
-        picked.contains(&"15".to_string()),
+        picked.contains(&"Remux".to_string()),
         "Remux 标签没勾上：{picked:?}"
     );
 }
@@ -2408,6 +2434,30 @@ fn reorder_release_title_reorders_inverted_parameters_and_removes_complete() {
     assert_eq!(
         reorder_release_title("[中字].The.Show.Complete.x264.BluRay.1080p", true),
         "[中字].The.Show.1080p.BluRay.x264"
+    );
+}
+
+#[test]
+fn normalize_release_title_for_spaces_ma_audio_tail() {
+    assert_eq!(
+        normalize_release_title_for(
+            "The.Talented.Mr..Ripley.1999.BluRay.1080p.DTS-HD.MA5.1.x265.10bit-BeiTai",
+            false
+        ),
+        "The.Talented.Mr.Ripley.1999.1080p.BluRay.x265.10bit.DTS-HD.MA 5.1-BeiTai"
+    );
+}
+
+#[test]
+fn reorder_release_title_keeps_group_after_split_audio_tail() {
+    // 源名 `DTS-HD.MA5.1.x265.10bit-BeiTai` 会把 MA5.1 留成 tail；
+    // 组名必须在 tail 之后，不能写成 `DTS-HD-BeiTai MA5.1`。
+    assert_eq!(
+        reorder_release_title(
+            "The.Talented.Mr..Ripley.1999.BluRay.1080p.DTS-HD.MA5.1.x265.10bit-BeiTai",
+            false
+        ),
+        "The.Talented.Mr.Ripley.1999.1080p.BluRay.x265.10bit.DTS-HD.MA5.1-BeiTai"
     );
 }
 
@@ -2783,7 +2833,7 @@ Subtitle: Spanish / Portuguese / Italian / English";
         "青蛙表单应把 Disc Label 改成 Disc Title：{:?}",
         field_lookup(&fs, "technical_info")
     );
-    assert!(picked.contains(&"10".to_string()), "{picked:?}");
+    assert!(picked.contains(&"原生原盘".to_string()), "{picked:?}");
 }
 
 #[test]
@@ -3381,6 +3431,25 @@ fn gazelle_field_names_fallback() {
 }
 
 #[test]
+fn separate_mediainfo_field_strips_source_mediainfo_from_descr() {
+    // LuckPT 官方预审现场：源简介带 MediaInfo 技术块，目标站有 technical_info
+    // 独立栏，简介里必须剪掉技术块，否则判“简介包含 MediaInfo 文本”。
+    let form = r#"<form action="takeupload.php"><input type="file" name="file">
+<textarea name="descr"></textarea><textarea name="technical_info"></textarea></form>"#;
+    let mut info = drill_release();
+    info.descr = format!(
+        "{}\n[quote][b]MediaInfo[/b]\n[code]{}[/code][/quote]",
+        info.descr, info.mediainfo
+    );
+    let (fs, _p, _n) = build_upload_fields(&info, form, &[]);
+    let descr = field_lookup(&fs, "descr").unwrap_or("");
+    let technical = field_lookup(&fs, "technical_info").unwrap_or("");
+    assert!(!descr.contains("Unique ID"), "简介仍带 MediaInfo：{descr}");
+    assert!(descr.contains("演练样本简介"));
+    assert!(technical.contains("Unique ID"), "独立栏没填 MediaInfo");
+}
+
+#[test]
 fn missing_title_field_is_note_not_gap() {
     // tjupt 实测：表单没有标题输入框，标题由种子文件名自动生成
     let form = r#"<form action="takeupload.php"><input type="file" name="file">
@@ -3667,6 +3736,34 @@ fn picked_tags_use_wanted_label_not_form_value() {
 }
 
 #[test]
+fn luck_audit_payload_maps_tag_label_back_to_form_value() {
+    // 官方预审要表单 value；picked_tags 存文案，送审时不能把「中字」当 id。
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="checkbox" name="tags[4][]" value="6">中字</form>"#;
+    let mut prep = prep_from_form(form);
+    prep.picked_tags = vec!["中字".into()];
+    let payload = build_audit_payload(&ReleaseInfo::default(), &prep);
+    assert_eq!(payload["tags"][0]["id"], "6");
+    assert_eq!(payload["tags"][0]["name"], "中字");
+}
+
+#[test]
+fn english_audio_tag_survives_chinese_subtitles_and_title() {
+    // 400击实测：有英语音轨、同时有中字/中文副标题，LuckAudit 仍点名英语标签。
+    let info = ReleaseInfo {
+        name: "The.400.Blows.1959.1080p.BluRay.x264-WiKi".into(),
+        subtitle: "四百击".into(),
+        mediainfo: "Audio #1\nLanguage : English".into(),
+        descr: "法语原声".into(),
+        ..Default::default()
+    };
+    assert!(
+        wanted_tags(&info).contains(&"英语"),
+        "{:?}",
+        wanted_tags(&info)
+    );
+}
+
+#[test]
 fn luckpt_chinese_subs_requires_picked_chinese_tag() {
     // 有中文字幕但表单没勾上「中字」→ 预审硬拦；勾上了就放行。
     let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"></form>"#;
@@ -3736,17 +3833,22 @@ fn cspt_structure_gaps_cover_mediainfo_and_linked_images() {
     }
     apply_site_rules_tail(&mut prep, &rules);
     enforce_structural_rules(&mut prep, &rules);
-    for needle in [
-        "MediaInfo 必须填在独立栏",
-        "简介里仍带 MediaInfo",
-        "图片外层再包",
-    ] {
+    // 转 BBCode 后已经自动剪掉简介里的 MediaInfo 技术块，只剩独立栏为空和图片包外链。
+    for needle in ["MediaInfo 必须填在独立栏", "图片外层再包"] {
         assert!(
             prep.required_gaps.iter().any(|g| g.contains(needle)),
             "缺 {needle}：{:?}",
             prep.required_gaps
         );
     }
+    assert!(
+        !prep
+            .required_gaps
+            .iter()
+            .any(|g| g.contains("简介里仍带 MediaInfo")),
+        "技术块已自动剪掉，不该再报：{:?}",
+        prep.required_gaps
+    );
 }
 
 #[test]
@@ -4397,6 +4499,18 @@ fn descr_order_missing_images_or_mediainfo_blocks_instead_of_force_post() {
 }
 
 #[test]
+fn redirect_detail_accepts_uploaded_success_query() {
+    // sbpt 实测：成功后落到 details.php?id=21901&uploaded=1。
+    // 旧逻辑只看到查询串里的 upload 就当成上传页，导致已发布的种子被判“未跳转”。
+    let action = "https://sbpt.link/takeupload.php";
+    let final_url = "https://sbpt.link/details.php?id=21901&uploaded=1";
+    assert_eq!(
+        redirect_detail_url(final_url, action).as_deref(),
+        Some(final_url)
+    );
+}
+
+#[test]
 fn body_detail_success_url_kufei_style() {
     // kufei 类站点：提交后不发 Location 跳转，回包正文挂新种详情页唯一链接
     let action = "https://x.example/takeupload.php";
@@ -4469,6 +4583,8 @@ fn tracker_check_allows_same_site_aliases_but_rejects_foreign() {
         poster_field: None,
         screenshot_field: None,
         proxy: None,
+        user_agent: None,
+        use_curl: false,
         framework: crate::sites::Framework::NexusPHP,
         search_url: None,
         api_key: None,
@@ -4969,6 +5085,8 @@ fn searched_posted_id_replaces_stale_links_in_outcome_audit_and_self_check() {
             poster_field: None,
             screenshot_field: None,
             proxy: None,
+            user_agent: None,
+            use_curl: false,
         }],
         coverage: crate::config::CoverageSettings {
             per_site_interval_sec: 0.0,
@@ -5131,6 +5249,24 @@ fn image_urls_preserve_mixed_syntax_order_and_deduplicate() {
             "https://img.example/2.jpg"
         ]
     );
+}
+
+#[test]
+fn strip_descr_images_removes_html_and_bbcode_keeps_text() {
+    let descr = "正文<img src=\"https://a/1.jpg\">中间[img]https://a/2.jpg[/img]<img src='https://a/3.jpg' />结尾";
+    let out = strip_descr_images(descr);
+    assert_eq!(out, "正文中间结尾");
+    assert!(image_urls_from_descr(&out).is_empty());
+    // 只认真正的图片标签，正文里的 [img 字样和 <img 文字不能误删
+    let text = "说明 [img] 是标签，<img 也是标签";
+    assert_eq!(strip_descr_images(text), text);
+    // 图片外层常包 [url=原图][img]...[/img][/url]；图剪掉后空壳 [url=...][/url]
+    // 也要一起删，否则 LuckAudit 仍会探活并报“图片无法访问”。
+    let wrapped = "[url=https://a/1.jpg][img]https://a/1.jpg[/img][/url]\n正文\n[url=https://a/2.jpg]  [/url]";
+    assert_eq!(strip_descr_images(wrapped), "\n正文\n");
+    // 有文字的正常外链保留
+    let normal = "[url=https://a/page]看这里[/url]";
+    assert_eq!(strip_descr_images(normal), normal);
 }
 
 #[test]

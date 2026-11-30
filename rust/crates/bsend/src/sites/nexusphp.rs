@@ -51,6 +51,8 @@ pub struct NexusPhp {
     /// 上传 POST 的单独超时（秒）：默认 120，可由 `assist.reseedRules.<site>.uploadTimeoutSec` 放宽
     pub upload_timeout_sec: u64,
     pub user_agent: String,
+    /// 页面请求改走系统 curl（个别站 Cloudflare 只放行 curl 指纹）
+    pub use_curl: bool,
     /// 该站代理的 host:port（配了 `overrides.proxy` 才有）；None = 直连。
     /// 只用于日志和测试断言，不回显带账号口令的完整代理地址。
     pub proxy_endpoint: Option<String>,
@@ -254,6 +256,7 @@ impl NexusPhp {
                 .map(|s| s.to_string()),
             cookie: cookie.filter(|s| !s.is_empty()).map(|s| s.to_string()),
             user_agent: DEFAULT_UA.to_string(),
+            use_curl: false,
             proxy_endpoint: None,
             proxy_url: None,
             client,
@@ -370,6 +373,9 @@ impl NexusPhp {
     /// 与 `fetch_html` 相同，同时返回跟随跳转后的最终 URL；上传表单必须以此为基准
     /// 解析相对 action，否则 upload.php 跳到子目录后会把种子 POST 到站点根目录。
     pub fn fetch_html_with_url(&self, url: &str, referer: &str) -> Result<(String, Url)> {
+        if self.use_curl {
+            return self.fetch_html_via_curl(url, referer);
+        }
         let resp = self.get_with_retry(url, referer)?;
         let status = resp.status().as_u16();
         let final_url = resp.url().clone();
@@ -381,6 +387,85 @@ impl NexusPhp {
             return Err(anyhow!("HTTP {status} 抓页面 {url}：{head}"));
         }
         Ok((html, final_url))
+    }
+
+    /// 用系统 curl 抓页面：个别站（hdwing）的 Cloudflare 只放行 curl/浏览器指纹，
+    /// reqwest 的 rustls 指纹即使 UA/cookie 完全一致也会被 Turnstile 拦。
+    /// 只用于页面 GET；上传仍走原来的 reqwest multipart，避免两套 POST 行为。
+    fn fetch_html_via_curl(&self, url: &str, referer: &str) -> Result<(String, Url)> {
+        let (status, body, final_url) = self.fetch_raw_via_curl(url, referer)?;
+        if status != 200 {
+            let head: String = body.chars().take(120).collect();
+            return Err(anyhow!("HTTP {status} 抓页面 {url}：{head}"));
+        }
+        Ok((body, final_url))
+    }
+
+    /// 返回原始状态码和文本，供检索/详情页自己判断 404/限流。
+    fn fetch_raw_via_curl(&self, url: &str, referer: &str) -> Result<(u16, String, Url)> {
+        let (status, data, final_url) = self.fetch_bytes_via_curl(url, referer)?;
+        Ok((
+            status,
+            String::from_utf8_lossy(&data).to_string(),
+            final_url,
+        ))
+    }
+
+    fn fetch_bytes_via_curl(&self, url: &str, referer: &str) -> Result<(u16, Vec<u8>, Url)> {
+        use std::process::Command;
+
+        const MARKER: &str = "__BSEND_CURL_META__";
+        let mut cmd = Command::new("curl");
+        cmd.args(["-sS", "-L", "--max-time", "40", "-A", &self.user_agent]);
+        if let Some(cookie) = self.cookie.as_deref() {
+            cmd.args(["-H", &format!("Cookie: {cookie}")]);
+        }
+        if !referer.is_empty() {
+            cmd.args(["-H", &format!("Referer: {referer}")]);
+        }
+        cmd.args([
+            "-w",
+            &format!("\n{MARKER}%{{http_code}}\t%{{url_effective}}"),
+            url,
+        ]);
+        let out = cmd
+            .output()
+            .with_context(|| format!("调用 curl 抓页面失败：{url}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(anyhow!("curl 抓页面失败：{}", err.trim()));
+        }
+        let bytes = &out.stdout;
+        let Some(pos) = bytes
+            .windows(MARKER.len())
+            .rposition(|w| w == MARKER.as_bytes())
+        else {
+            return Err(anyhow!("curl 返回缺少状态标记：{url}"));
+        };
+        let mut body = bytes[..pos].to_vec();
+        while body.last() == Some(&b'\n') {
+            body.pop();
+        }
+        let meta = String::from_utf8_lossy(&bytes[pos + MARKER.len()..]);
+        let (code, final_url) = meta
+            .split_once('\t')
+            .ok_or_else(|| anyhow!("curl 返回状态格式不对：{url}"))?;
+        let status = code.trim().parse::<u16>().unwrap_or(0);
+        let final_url = Url::parse(final_url.trim())
+            .with_context(|| format!("curl 返回的最终地址不合法：{url}"))?;
+        if std::env::var_os("BSEND_DEBUG_CURL").is_some() {
+            eprintln!(
+                "[curl] {url} -> {status} {final_url} ua={} cookie={} body={}",
+                self.user_agent.chars().take(40).collect::<String>(),
+                self.cookie.as_deref().map(str::len).unwrap_or(0),
+                String::from_utf8_lossy(&body)
+                    .chars()
+                    .take(160)
+                    .collect::<String>()
+                    .replace('\n', " ")
+            );
+        }
+        Ok((status, body, final_url))
     }
 
     /// 搜索页抓取：audiences 走 Kimi 真浏览器；其他站仍用带 cookie 的 HTTP。
@@ -581,6 +666,10 @@ impl NexusPhp {
             return self.search_sized_browser(name, subtitle, relaxed, imdb, expected_size, gate);
         }
         self.search_sized_with(name, subtitle, relaxed, imdb, expected_size, gate, |url| {
+            if self.use_curl {
+                let (status, body, _) = self.fetch_raw_via_curl(url, self.base.as_str())?;
+                return Ok((status, body));
+            }
             let resp = self.get(url, self.base.as_str())?;
             let status = resp.status().as_u16();
             let body = resp
@@ -696,11 +785,17 @@ impl NexusPhp {
         &self,
         detail_url: &str,
     ) -> Result<(TorrentPage, Option<(ReviewMark, String)>)> {
-        let resp = self.get_with_retry(detail_url, self.base.as_str())?;
-        let status = resp.status().as_u16();
-        let html = resp
-            .text()
-            .with_context(|| format!("读取详情页正文失败：{detail_url}"))?;
+        let (status, html) = if self.use_curl {
+            let (status, body, _) = self.fetch_raw_via_curl(detail_url, self.base.as_str())?;
+            (status, body)
+        } else {
+            let resp = self.get_with_retry(detail_url, self.base.as_str())?;
+            let status = resp.status().as_u16();
+            let html = resp
+                .text()
+                .with_context(|| format!("读取详情页正文失败：{detail_url}"))?;
+            (status, html)
+        };
         if status == 404 {
             // 401/403 已在 get 里按 cookie 失效拦下；这里只剩详情页本身不存在
             return Err(anyhow::Error::new(NoSuchTorrent {
@@ -768,11 +863,19 @@ impl NexusPhp {
         self.download_torrent(&page, referer)
     }
 
-    pub fn download_torrent(&self, page: &TorrentPage, referer: &str) -> Result<Vec<u8>> {
-        let resp = self.get(&page.download_url, referer)?;
+    fn download_raw(&self, url: &str, referer: &str) -> Result<(u16, Vec<u8>, Url)> {
+        if self.use_curl {
+            return self.fetch_bytes_via_curl(url, referer);
+        }
+        let resp = self.get(url, referer)?;
         let status = resp.status().as_u16();
         let final_url = resp.url().clone();
         let data = resp.bytes().unwrap_or_default().to_vec();
+        Ok((status, data, final_url))
+    }
+
+    pub fn download_torrent(&self, page: &TorrentPage, referer: &str) -> Result<Vec<u8>> {
+        let (status, data, final_url) = self.download_raw(&page.download_url, referer)?;
         if status == 404 {
             // 401/403 已在 get 里按 cookie 失效拦下
             return Err(anyhow!(
@@ -792,10 +895,9 @@ impl NexusPhp {
             // 首次下载确认页：POST 确认表单一次（站点记会话标记），再重试原下载链接
             if let Some((action, fields)) = parse_download_notice_form(&text, &final_url) {
                 if self.post_form(&action, &fields, final_url.as_str()).is_ok() {
-                    let retry = self.get(&page.download_url, referer)?;
-                    let retry_data = retry.bytes().unwrap_or_default().to_vec();
-                    if bencode::info_hash_v1(&retry_data).is_some() {
-                        return Ok(retry_data);
+                    let retry = self.download_raw(&page.download_url, referer)?;
+                    if bencode::info_hash_v1(&retry.1).is_some() {
+                        return Ok(retry.1);
                     }
                 }
             }
@@ -1358,7 +1460,10 @@ mod tests {
         // JS 人机挑战页（sbpt 实测判重曾把这类页当 Miss）：必须认成拦截
         let cf = "<html><head><title>Just a moment...</title></head><body><script src=\"/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1\"></script></body></html>";
         assert!(block_notice(cf).is_some());
-        assert!(block_notice("<div class=\"cf-turnstile\"></div>").is_some());
+        // hdwing 正常页面自带 turnstile_gate 小组件，不能把 `cf-turnstile` 当成拦截页；
+        // 真正的挑战页有 title / challenge-platform 兜底。
+        let hdwing_ok = "<html><head><title>搜索结果</title></head><body><div id=\"turnstile_gate\"></div><script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\"></script></body></html>";
+        assert!(block_notice(hdwing_ok).is_none());
         // 电影名撞「Just a moment」不算挑战页（只认 title 里的）
         assert!(block_notice("<a href=\"details.php?id=1\">Just a Moment 2024</a>").is_none());
         // 限流页转成的错误要让调用方走退避

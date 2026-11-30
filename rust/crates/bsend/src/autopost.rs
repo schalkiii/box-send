@@ -1099,6 +1099,8 @@ mod tests {
                 poster_field: None,
                 screenshot_field: None,
                 proxy: None,
+                user_agent: None,
+                use_curl: false,
             }],
             coverage: crate::config::CoverageSettings {
                 auto_reseed_sites: vec!["sbpt".into()],

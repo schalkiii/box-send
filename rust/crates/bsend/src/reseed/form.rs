@@ -124,6 +124,35 @@ pub(super) fn attr(tag: &str, name: &str) -> Option<String> {
     None
 }
 
+/// 简介里已经缺了哪类条目链接就补哪类；链接本来就在时不重复加。
+fn append_missing_media_links(descr: String, info: &ReleaseInfo) -> String {
+    let lower = descr.to_lowercase();
+    let mut lines: Vec<String> = Vec::new();
+    if !lower.contains("imdb.com") {
+        if let Some(tt) = &info.imdb {
+            lines.push(format!("IMDb：https://www.imdb.com/title/{tt}/"));
+        }
+    }
+    if !lower.contains("douban.com") {
+        if let Some(db) = &info.douban {
+            lines.push(format!("豆瓣：https://movie.douban.com/subject/{db}/"));
+        }
+    }
+    if !lower.contains("themoviedb.org") {
+        if let Some(tm) = &info.tmdb {
+            lines.push(format!("TMDB：{tm}"));
+        }
+    }
+    if lines.is_empty() {
+        return descr;
+    }
+    format!(
+        "{}\n\n[quote][b]条目链接[/b]\n{}[/quote]",
+        descr.trim_end(),
+        lines.join("\n")
+    )
+}
+
 /// 业务字段：在 hidden/select 默认值之上覆盖标题/副标题/简介/MediaInfo/链接/标签，
 /// 并按发布名做选档回填（分类/媒介/编码/音频/分辨率）。返回
 /// (提交字段, 实际勾选的标签值, 选档提示)。
@@ -165,15 +194,23 @@ pub fn build_upload_fields(
         }
         _ => !info.mediainfo.is_empty(),
     };
+    // 目标站有独立 MediaInfo 栏时，简介里不能再留源站的技术块；否则 LuckPT 的
+    // 官方预审会判“简介包含 MediaInfo 文本”（2026-11-30 多份草稿实测）。
+    let mut descr_base = info.descr.clone();
+    if media_field.is_some() && crate::gates::descr_has_mediainfo_block(&descr_base) {
+        descr_base = crate::gates::strip_mediainfo_block(&descr_base);
+    }
     let descr = if embed_media && !info.mediainfo.is_empty() {
         format!(
             "{}\n\n[quote][b]MediaInfo[/b]\n[code]{}[/code][/quote]",
-            info.descr.trim_end(),
+            descr_base.trim_end(),
             info.mediainfo
         )
     } else {
-        info.descr.clone()
+        descr_base
     };
+    // 剪掉 MediaInfo 时，链接可能正好在同一个技术块里被一起带走；按源页已知 id 补回。
+    let descr = append_missing_media_links(descr, info);
     // 简介字段：NexusPHP 是 descr；Gazelle 系（dicmusic）是 release_desc
     if let Some(f) = ["descr", "release_desc", "description", "content"]
         .iter()
@@ -2662,12 +2699,46 @@ pub(super) fn apply_site_rules_tail(prep: &mut PreparedUpload, rules: &crate::ga
         {
             let cur = field_lookup(&prep.fields, field).unwrap_or("").to_string();
             if looks_like_html(&cur) {
-                let next = html_to_bbcode(&cur);
+                let next = crate::reseed::strip_empty_url_wrappers(&html_to_bbcode(&cur));
                 if next != cur {
                     set_field(&mut prep.fields, field, next);
                     prep.select_notes
                         .push("简介：HTML 已转 BBCode（descrFormat）".into());
                 }
+            }
+        }
+    }
+    // 已经就是 BBCode 的简介也要清一次：源站可能原样留着 `[url=图片][/url]` 空壳。
+    if let Some(field) = ["descr", "release_desc", "description", "content"]
+        .iter()
+        .find(|f| field_lookup(&prep.fields, f).is_some())
+        .copied()
+    {
+        let cur = field_lookup(&prep.fields, field).unwrap_or("").to_string();
+        let next = crate::reseed::strip_empty_url_wrappers(&cur);
+        if next != cur {
+            set_field(&mut prep.fields, field, next);
+            prep.select_notes
+                .push("简介：清掉空图片外链（[url]…[/url]）".into());
+        }
+    }
+    // HTML 转 BBCode 之后，源站的 BDInfo/MediaInfo 才可能被包成 `[quote]`；
+    // 目标站有独立技术栏时在这里再剪一次，避免官方预审判“简介包含 MediaInfo 文本”。
+    let has_media_field = ["technical_info", "media_info", "media_bdinfo", "mediainfo"]
+        .iter()
+        .any(|f| form_has(&prep.form_html, f));
+    if has_media_field {
+        if let Some(field) = ["descr", "release_desc", "description", "content"]
+            .iter()
+            .find(|f| field_lookup(&prep.fields, f).is_some())
+            .copied()
+        {
+            let cur = field_lookup(&prep.fields, field).unwrap_or("").to_string();
+            let next = crate::gates::strip_mediainfo_block(&cur);
+            if next != cur {
+                set_field(&mut prep.fields, field, next);
+                prep.select_notes
+                    .push("简介：转 BBCode 后剪掉 MediaInfo/BDInfo 技术块".into());
             }
         }
     }

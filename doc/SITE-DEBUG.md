@@ -353,6 +353,15 @@ luckpt 的候选规则（**还没有写进 `boxsend.json`**）：
 - **站点侧规则表要补**：候选窗口多少小时、多少做种者算合格、断种多久删、审核前是否允许下载、审核通过后是否必须立即挂回。做不到长期在线的站，不进自动发种名单。
 - **被删后不要盲目重发**：先查 qB 文件是否完整、目标 tracker 是否还有效；像 479362 这种 tracker 已回 `Torrent not exists` 的死条目，先交给外部清理工具处理，不手删。确认能持续做种再决定是否重发，否则重发还会被删。
 
+### 6.23 2026-11-30 hdwing 源站接入：Turnstile 正常页、详情页大小、标题音频
+
+- **登录态本身没问题**：`cookies.json` 里有 hdwing 的 `cf_clearance`、`hdchina`、`PHPSESSID`，带 Windows Chrome 126 UA 用系统 `curl.exe` 访问首页、`torrents.php?search=…`、详情页都是 200，账号 `Schalkiii`。默认全局 Mac Chrome UA 才会被 Cloudflare 判挑战。
+- **三处链路都要走 curl**：只给 `build_adapters` 传站点 UA/useCurl 不够，转种实际走 `reseed::adapter_for`；搜索、详情页、种子下载都要有 curl 分支；否则会出现“搜索能过、详情页又被拦”的半通状态。上传仍走 reqwest multipart，避免把文件重放逻辑换掉。
+- **正常页不能当挑战页**：hdwing 每个正常页面都带 `<div id="turnstile_gate">` 和 `challenges.cloudflare.com/turnstile/api.js`；`upload.rs::block_notice` 原来把 `cf-turnstile` 当挑战标记，导致正常页被判限流。现在只认 `<title>Just a moment`、`challenge-platform`、`cf-chl` 等真正挑战标记。
+- **详情页大小取错版本**：hdwing 主信息是 `大小：6.26 GB`，旧解析只认“大小标签在单元格开头”，退回相关种子表格抓到 `16.49 GB`，被判 `17706002678 vs 6717295795` 不匹配。现在 `li` 也参与选择，`after_size_label` 在整段文本里找标签，并支持 `6.26 GB制作组：其他` 这种无空格写法。
+- **实际结果**：`Resident.Evil.2026.REPACK.1080p.AMZN.WEB-DL.DDP5.1.Atmos.H.264-Kitsune`（6,717,295,795 字节）用 hdwing [837121](https://hdwing.org/details.php?id=837121&hit=1) 作源，info hash `9987d7d1c882…` 与 qB 一致；luckpt 草稿已落，hdfans 站点 502 恢复后草稿也已落盘。
+- **同批三条草稿的预审失败不是图片床坏了**：119 空简介是 `strip_mediainfo_block` 把整个未闭合技术块（连注入图）清空；89 的 BDInfo 在 HTML 转 BBCode 后才出现，转完要再剪一次并补回条目链接；120 是标题重排把压制组插到 `MA5.1` 前、`MA5.1` 没拆空格。三条回放均已 100/100，尚未提交。详细字段修复见 `doc/SITES.md` 2.13。
+
 ## 7. 调试期回归的检查顺序
 
 逐站再发时按这五步走，目的是不漏发，也不把同一条重复发出去：

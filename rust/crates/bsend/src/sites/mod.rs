@@ -1247,7 +1247,11 @@ pub fn build_adapters(
             cookie.as_deref(),
         )
         .with_context(|| format!("站点配置不合法：{}", s.id))?;
-        adapter.user_agent = cfg.user_agent.clone();
+        adapter.user_agent = s
+            .user_agent
+            .clone()
+            .unwrap_or_else(|| cfg.user_agent.clone());
+        adapter.use_curl = s.use_curl;
         adapter.upload_timeout_sec = cfg.coverage.rules_for(&s.id).upload_timeout_sec();
         adapter = adapter
             .with_announce_hosts(s.announce_hosts.clone())

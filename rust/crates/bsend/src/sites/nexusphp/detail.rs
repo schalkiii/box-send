@@ -575,7 +575,7 @@ pub fn parse_human_size(text: &str) -> Option<i64> {
 /// MediaInfo 的 `Size : 7.99 GiB`（单个文件的体积）、文件列表每一行的体积都不是种子总大小，都跳过。
 pub(super) fn page_size_display(html: &str) -> Option<DisplaySize> {
     let doc = Html::parse_document(html);
-    let sel = Selector::parse("td,th,span,div").ok()?;
+    let sel = Selector::parse("td,th,span,div,li").ok()?;
     let mut bare = None;
     for el in doc.select(&sel) {
         let t: String = el.text().collect::<String>();
@@ -584,7 +584,7 @@ pub(super) fn page_size_display(html: &str) -> Option<DisplaySize> {
         if t.is_empty() || !t.contains(|c: char| c.is_ascii_digit()) {
             continue;
         }
-        let labelled = after_size_label(t).and_then(parse_human_size_display);
+        let labelled = after_size_label(t);
         let bare_hit = if bare.is_none() && t.chars().count() <= 40 {
             bare_cell_size(t)
         } else {
@@ -629,15 +629,48 @@ fn bare_cell_size(text: &str) -> Option<DisplaySize> {
     Some(size)
 }
 
-/// 单元格文本以「大小 / 体积 / Size」这类总大小标签开头时，返回标签之后的部分。
-fn after_size_label(text: &str) -> Option<&str> {
-    const LABELS: &[&str] = &["文件大小", "大小", "体积", "容量", "file size", "size"];
+/// 单元格文本里出现「大小 / 体积 / Size」这类总大小标签时，返回标签之后的部分。
+/// 不要求标签在开头：HDWinG 把类型、媒介、大小塞在同一个 `<li>` 里，只认开头会漏掉，
+/// 退到后面的“相关种子”表格时就会把别的版本（16.49 GB）当成这条的大小。
+fn after_size_label(text: &str) -> Option<DisplaySize> {
+    const LABELS: &[&str] = &["文件大小", "file size", "大小", "体积", "容量", "size"];
     let lower = text.to_ascii_lowercase();
-    let label = LABELS.iter().copied().find(|l| lower.starts_with(l))?;
-    Some(
-        text[label.len()..]
-            .trim_start_matches(|c: char| c.is_whitespace() || c == ':' || c == '：'),
-    )
+    for label in LABELS {
+        let Some(pos) = lower.find(label) else {
+            continue;
+        };
+        let rest = text[pos + label.len()..]
+            .trim_start_matches(|c: char| c.is_whitespace() || c == ':' || c == '：');
+        if let Some(size) = parse_human_size_prefix(rest) {
+            return Some(size);
+        }
+    }
+    None
+}
+
+/// 从一段文本的开头解析“数字 + 单位”，允许单位后面紧跟别的字
+/// （HDWinG：`6.26 GB制作组：其他`，单位后没有空格）。
+fn parse_human_size_prefix(text: &str) -> Option<DisplaySize> {
+    let cleaned = text.replace(',', "");
+    let bytes = cleaned.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+        i += 1;
+    }
+    let num = cleaned[..i].trim_end_matches('.').parse::<f64>().ok()?;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let unit_start = i;
+    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+        i += 1;
+    }
+    let factor = unit_factor(&cleaned[unit_start..i])?;
+    let bytes = (num * factor).round() as i64;
+    (bytes > 0).then(|| DisplaySize {
+        bytes,
+        slack_bytes: (factor * 0.01).round() as i64,
+    })
 }
 
 /// 判断单元格是否落在 MediaInfo 块里。MediaInfo 文本块固定以 `General` 段开头，所以：
@@ -1080,6 +1113,34 @@ mod tests {
         let summary = parse_peerlist(html, Some("10265"), Some("Schalkiii"));
         assert_eq!(summary.seeders, Some(0));
         assert!(!summary.self_seeding);
+    }
+
+    #[test]
+    fn hdwing_detail_uses_h2_title_and_hash_download_link() {
+        // HDWinG 详情页标题在 <h2 id="top">，下载链接是 download.php?hash=…（没有 id=…）。
+        // 标题走 <title> 引号清洗，下载走「文本含下载」那一级；不能因为缺 h1 就判解析失败。
+        let url = "https://hdwing.org/details.php?id=837121";
+        let base = Url::parse(url).unwrap();
+        let name = "Resident.Evil.2026.REPACK.1080p.AMZN.WEB-DL.DDP5.1.Atmos.H.264-Kitsune";
+        let html = format!(
+            r#"<html><head><title>HDWinG :: 种子详情 &quot;{name}&quot;</title></head><body>
+            <h2 id="top">{name}</h2>
+            <a title="下载种子" href="download.php?hash=MQo4MzcxMjEKMzI3NTU5.abc"><b>下载种子</b></a>
+            <li><i><b>类型：</b>电影Movie(1080p)</i><i><b>媒介：</b>WEB-DL</i><i><b>大小：</b>6.26 GB</i><i><b>制作组：</b>其他</i></li>
+            <table class="more"><tr><td><a href="details.php?id=838488">4K 版本</a></td><td>16.49 GB</td></tr></table>
+            </body></html>"#
+        );
+        let page = parse_torrent_page(&html, url, &base).expect("HDWinG 详情页应能解析");
+        assert_eq!(page.name, name);
+        assert_eq!(
+            page.size_bytes,
+            Some((6.26_f64 * 1024.0 * 1024.0 * 1024.0) as i64),
+            "应取主信息里的 6.26 GB，不能取相关种子表格的 16.49 GB"
+        );
+        assert_eq!(
+            page.download_url,
+            "https://hdwing.org/download.php?hash=MQo4MzcxMjEKMzI3NTU5.abc"
+        );
     }
 
     #[test]

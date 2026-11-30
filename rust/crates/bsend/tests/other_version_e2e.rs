@@ -395,6 +395,8 @@ fn test_config(
                 poster_field: None,
                 screenshot_field: None,
                 proxy: None,
+                user_agent: None,
+                use_curl: false,
             },
             SiteConf {
                 id: "hdsky".into(),
@@ -408,6 +410,8 @@ fn test_config(
                 poster_field: None,
                 screenshot_field: None,
                 proxy: None,
+                user_agent: None,
+                use_curl: false,
             },
         ],
         coverage: CoverageSettings {

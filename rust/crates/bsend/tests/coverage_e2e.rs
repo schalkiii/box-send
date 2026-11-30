@@ -427,6 +427,8 @@ fn test_config(qb_port: u16, pter_port: u16, hdsky_port: u16, dir: &std::path::P
                 poster_field: None,
                 screenshot_field: None,
                 proxy: None,
+                user_agent: None,
+                use_curl: false,
             },
             SiteConf {
                 id: "hdsky".into(),
@@ -442,6 +444,8 @@ fn test_config(qb_port: u16, pter_port: u16, hdsky_port: u16, dir: &std::path::P
                 poster_field: None,
                 screenshot_field: None,
                 proxy: None,
+                user_agent: None,
+                use_curl: false,
             },
         ],
         coverage: CoverageSettings {
@@ -1614,6 +1618,9 @@ fn e2e_verifying_collect_rollback() {
     let mut cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
     cfg.coverage.verify_wait_sec = 2;
     cfg.coverage.verify_poll_sec = 1;
+    // 这条用例只验证“收尾回滚本身不额外花请求”；给失败格加冷却，
+    // 免得默认 0 冷却在下一轮按规则重试，把站点请求数算进来。
+    cfg.coverage.backoff_hours = 6;
 
     let qb_client = Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap());
     let ads = adapters(&cfg);

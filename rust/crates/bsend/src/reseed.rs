@@ -380,13 +380,11 @@ fn wanted_tags(info: &ReleaseInfo) -> Vec<&'static str> {
     if is_bluray_release(&title_hay) && !title_hay.to_ascii_lowercase().contains("remux") {
         out.push("原生原盘");
     }
-    let has_cjk = title_hay
-        .chars()
-        .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    // 官方预审按“实际有英语音轨”点名英语标签；中文片名不影响，但中字内容
+    // 不能勾英语（LuckAudit 会判“英语标签与中文内容冲突”）。
     if info.has_english_audio()
         && !info.has_chinese_audio()
         && !info.has_cantonese_audio()
-        && !has_cjk
         && !info.has_chinese_subs()
     {
         out.push("英语");
@@ -910,22 +908,55 @@ fn reorder_release_title(name: &str, completed: bool) -> String {
         }
         out.push_str(&tech_join);
     }
-    if let Some(g) = group {
-        out.push('-');
-        out.push_str(g.trim_start_matches('-'));
-    }
     if !tail.is_empty() {
         if !out.is_empty() {
             out.push(sep);
         }
         out.push_str(&tail.join(&sep.to_string()));
     }
+    // 压制组永远在最后。源名常把音频尾段（`DTS-HD.MA5.1` 的 `MA5.1`）拆成 tail，
+    // 先拼组会把标题写成 `DTS-HD-BeiTai MA5.1`，官方预审会判“音频与标题不匹配”。
+    if let Some(g) = group {
+        out.push('-');
+        out.push_str(g.trim_start_matches('-'));
+    }
     out
 }
 
 fn normalize_release_title_for(name: &str, completed: bool) -> String {
     let cleaned = normalize_release_title(name);
-    reorder_release_title(&cleaned, completed)
+    let reordered = reorder_release_title(&cleaned, completed);
+    // `DTS-HD.MA5.1` 这种源名把 MA 和声道数粘在一起；官方预审按 `DTS-HD MA`
+    // 匹配音频，`MA5.1` 会被当成另一个词。统一补一个空格。
+    space_ma_audio_tail(&reordered)
+}
+
+/// `MA5.1` / `MA7.1` / `MA2.0` → `MA 5.1`（只处理词边界后的 MA + 数字声道）。
+fn space_ma_audio_tail(name: &str) -> String {
+    let bytes = name.as_bytes();
+    let mut out = String::with_capacity(name.len() + 2);
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if (bytes[i] == b'M' || bytes[i] == b'm')
+            && i + 1 < bytes.len()
+            && (bytes[i + 1] == b'A' || bytes[i + 1] == b'a')
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+            && bytes.get(i + 2).is_some_and(u8::is_ascii_digit)
+            && bytes.get(i + 3) == Some(&b'.')
+            && bytes.get(i + 4).is_some_and(u8::is_ascii_digit)
+        {
+            out.push_str(&name[i..i + 2]);
+            out.push(' ');
+            i += 2;
+            continue;
+        }
+        let Some(ch) = name[i..].chars().next() else {
+            break;
+        };
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 /// LongPT 的实站标题把地区写在片源前：`1080p USA Blu-ray AVC ...`。
@@ -2573,14 +2604,106 @@ fn join_path(dir: &str, name: &str) -> String {
 
 /// 读取 dataDir/screenshot-overrides.json：contentKey → 公网截图 URL 列表。
 /// 截图由独立工具从本地视频抽帧并上传图床后写入，不在发布时临时下载/伪造。
-fn extra_images_for(cfg: &Config, content_key: &str) -> Option<Vec<String>> {
+///
+/// 值支持两种形状：旧的 `["url"]` 只追加；`{"images":["url"],"replace":true}`
+/// 先剪掉源简介里的全部图片再追加，用于源站图片在本机能打开、目标站却打不开
+/// （热链/地区限制）时彻底换成本地图床。
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum ImageOverrideValue {
+    Append(Vec<String>),
+    Replace {
+        images: Vec<String>,
+        #[serde(default)]
+        replace: bool,
+    },
+}
+
+fn extra_images_for(cfg: &Config, content_key: &str) -> Option<(Vec<String>, bool)> {
     let path = cfg
         .coverage_state_path()
         .parent()?
         .join("screenshot-overrides.json");
     let text = std::fs::read_to_string(path).ok()?;
-    let map: std::collections::BTreeMap<String, Vec<String>> = serde_json::from_str(&text).ok()?;
-    map.get(content_key).cloned().filter(|v| !v.is_empty())
+    let map: std::collections::BTreeMap<String, ImageOverrideValue> =
+        serde_json::from_str(&text).ok()?;
+    match map.get(content_key)? {
+        ImageOverrideValue::Append(urls) if !urls.is_empty() => Some((urls.clone(), false)),
+        ImageOverrideValue::Replace { images, replace } if !images.is_empty() => {
+            Some((images.clone(), *replace))
+        }
+        _ => None,
+    }
+}
+
+/// 剪掉简介里的所有图片标签，保留正文和链接。
+/// 只用于 `replace` 覆盖：源站图片在本机可访问、目标站服务器却访问不了时，
+/// 继续留着只会让官方预审报“图片无法访问”。
+fn strip_descr_images(descr: &str) -> String {
+    let mut out = descr.to_string();
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let Some(start) = lower.find("[img]").or_else(|| lower.find("[img=")) else {
+            break;
+        };
+        let Some(open_end) = out[start..].find(']').map(|i| start + i) else {
+            break;
+        };
+        let Some(close_rel) = out[open_end + 1..].to_ascii_lowercase().find("[/img]") else {
+            break;
+        };
+        let close_end = open_end + 1 + close_rel + "[/img]".len();
+        out.replace_range(start..close_end, "");
+    }
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let Some(start) = lower.find("<img") else {
+            break;
+        };
+        let after = out[start + 4..].chars().next();
+        if !matches!(after, Some(c) if c == '>' || c.is_whitespace() || c == '/') {
+            break;
+        }
+        let Some(end_rel) = out[start..].find('>') else {
+            break;
+        };
+        out.replace_range(start..start + end_rel + 1, "");
+    }
+    // 图片外面常包一层 `[url=原图][img]...[/img][/url]`；图被剪掉后只剩
+    // `[url=...][/url]` 空壳，LuckAudit 仍会把它当图片链接去探活并报“无法访问”。
+    strip_empty_url_wrappers(&out)
+}
+
+/// 删掉没有任何可见内容的 `[url=...][/url]` 空壳（允许中间只有空白）。
+/// HTML 转 BBCode 会把只剩 `<a href=img></a>` 的图壳转成这种空链接，必须在
+/// 转完之后再洗一次，不能只在剪 `<img>` 时处理。
+pub(crate) fn strip_empty_url_wrappers(descr: &str) -> String {
+    let mut out = descr.to_string();
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let mut search = 0;
+        let mut removed = false;
+        while let Some(rel) = lower[search..].find("[url=") {
+            let start = search + rel;
+            let Some(open_end) = out[start..].find(']').map(|i| start + i) else {
+                break;
+            };
+            let after = open_end + 1;
+            let rest = &out[after..];
+            let ws = rest.len() - rest.trim_start().len();
+            let candidate = &rest[ws..];
+            if candidate.to_ascii_lowercase().starts_with("[/url]") {
+                out.replace_range(start..after + ws + "[/url]".len(), "");
+                removed = true;
+                break;
+            }
+            search = start + 5;
+        }
+        if !removed {
+            break;
+        }
+    }
+    out
 }
 
 fn prepare_released(
@@ -2618,7 +2741,14 @@ fn prepare_released(
     // 目标站标题规范先落地，后续预检、审计和提交字段看到的是同一版标题。
     info.name = normalize_title_for_site(&info.name, &req.target_site);
     // 源页图片不足时，读取程序化截图清单（key → 公网图片 URL），注入简介。
-    if let Some(urls) = extra_images_for(cfg, &req.content_key) {
+    if let Some((urls, replace)) = extra_images_for(cfg, &req.content_key) {
+        if replace {
+            let before = image_urls_from_descr(&info.descr).len();
+            info.descr = strip_descr_images(&info.descr);
+            log(&format!(
+                "简介按截图覆盖清单替换：剪掉源图 {before} 张，改用本机上传的图片"
+            ));
+        }
         let mut add = String::new();
         let n = urls.len();
         for u in urls {
@@ -4294,7 +4424,11 @@ pub(crate) fn adapter_for(cfg: &Config, site_id: &str) -> Result<NexusPhp> {
         cookie.as_deref(),
     )
     .with_context(|| format!("站点配置不合法：{}", s.id))?;
-    a.user_agent = cfg.user_agent.clone();
+    a.user_agent = s
+        .user_agent
+        .clone()
+        .unwrap_or_else(|| cfg.user_agent.clone());
+    a.use_curl = s.use_curl;
     a.upload_timeout_sec = cfg.coverage.rules_for(&s.id).upload_timeout_sec();
     let a = a
         .with_announce_hosts(s.announce_hosts.clone())
@@ -4309,7 +4443,11 @@ pub(crate) fn adapter_for(cfg: &Config, site_id: &str) -> Result<NexusPhp> {
 pub fn dump_fields(fields: &[Field]) -> String {
     let mut out = String::new();
     for (n, v) in fields {
-        let flat = mask_field_value(n, v).replace('\n', "\\n");
+        let flat = if std::env::var_os("BSEND_DEBUG_FIELDS").is_some() && n == "descr" {
+            v.replace('\n', "\\n")
+        } else {
+            mask_field_value(n, v).replace('\n', "\\n")
+        };
         out.push_str(&format!("{n}={flat}\n"));
     }
     out

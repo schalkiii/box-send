@@ -678,14 +678,74 @@ pub fn descr_has_mediainfo_block(descr: &str) -> bool {
     looks_like_mediainfo_block(descr)
 }
 
+/// 把简介里的 MediaInfo/BDInfo 技术块剪掉，保留正文和图片。
+///
+/// 只在目标站有独立 MediaInfo 字段时调用：源站常把技术块放在 `[quote]` 或
+/// `<fieldset>` 里，目标站会把整段简介原样收下，官方预审再判“简介包含 MediaInfo”。
+/// 先处理外层 quote/fieldset，再处理内层 code/pre；整段简介本身就是技术块时返回空串。
+pub fn strip_mediainfo_block(descr: &str) -> String {
+    let mut out = descr.to_string();
+    for (open, close) in [
+        ("[quote]", "[/quote]"),
+        ("<fieldset", "</fieldset>"),
+        ("[code]", "[/code]"),
+        ("<pre", "</pre>"),
+        ("<code", "</code>"),
+    ] {
+        let mut search_from = 0;
+        loop {
+            let lower = out.to_ascii_lowercase();
+            let Some(rel) = lower[search_from..].find(open) else {
+                break;
+            };
+            let start = search_from + rel;
+            let body_start = start + open.len();
+            let Some(rel_close) = lower[body_start..].find(close) else {
+                break;
+            };
+            let body_end = body_start + rel_close;
+            let end = body_end + close.len();
+            if looks_like_mediainfo_block(&out[body_start..body_end]) {
+                out.replace_range(start..end, "");
+                search_from = start;
+            } else {
+                search_from = end;
+            }
+        }
+    }
+    if looks_like_mediainfo_block(&out) {
+        // 整段都被判成技术块时不能连图一起清空：源站常把 MediaInfo 和截图放在
+        // 同一个未闭合的 `<fieldset>` 里，直接返回空串会让官方预审判“图片数量不足”。
+        // 这里只保留图片，正文里的技术行全部丢掉。
+        let images = crate::reseed::image_urls_from_descr(&out);
+        if !images.is_empty() {
+            return images
+                .iter()
+                .map(|u| format!("<br/><img src=\"{u}\" />"))
+                .collect::<String>()
+                .trim_start_matches("<br/>")
+                .to_string();
+        }
+        return String::new();
+    }
+    out.trim().to_string()
+}
+
 fn looks_like_mediainfo_block(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    if lower.contains("disc label") && lower.contains("playlist:") && lower.contains("video:") {
+    if lower.contains("disc label")
+        && (lower.contains("playlist") || lower.contains("bdinfo"))
+        && lower.contains("video:")
+    {
         return true;
     }
-    const KEYS: [&str; 10] = [
+    const KEYS: [&str; 13] = [
         "unique id",
         "disc info",
+        "disc label",
+        "playlist report",
+        "bdinfo",
+        "total bitrate",
         "format",
         "duration",
         "bit rate",
@@ -693,7 +753,6 @@ fn looks_like_mediainfo_block(text: &str) -> bool {
         "height",
         "codec id",
         "video:",
-        "video :",
     ];
     let hits = KEYS.iter().filter(|k| lower.contains(**k)).count();
     let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
@@ -1156,5 +1215,45 @@ mod tests {
             rules.select_picks.get("type").map(String::as_str),
             Some("405")
         );
+    }
+
+    #[test]
+    fn strip_mediainfo_block_removes_technical_quote_but_keeps_images() {
+        let descr = "[b]剧情简介[/b]\n这是一部电影。\n[quote][b]MediaInfo[/b]\n[code]General\nUnique ID : 1\nFormat : AVC\nDuration : 1h\nWidth : 1920\nHeight : 1080[/code][/quote]\n[img]https://img.example/1.jpg[/img]";
+        let out = strip_mediainfo_block(descr);
+        assert!(!descr_has_mediainfo_block(&out), "{out}");
+        assert!(out.contains("剧情简介"));
+        assert!(out.contains("https://img.example/1.jpg"));
+        assert!(!out.contains("Unique ID"));
+    }
+
+    #[test]
+    fn strip_mediainfo_block_keeps_normal_quote() {
+        let descr = "[quote]普通引用：Format 是格式，Width 是宽度。[/quote]\n[img]https://img.example/1.jpg[/img]";
+        assert_eq!(strip_mediainfo_block(descr), descr);
+    }
+
+    #[test]
+    fn strip_mediainfo_block_handles_blank_lines_between_bdinfo_rows() {
+        let descr = "[quote]\n\nDISC INFO:\n\nDisc Label: Movie\n\nPLAYLIST REPORT:\n\nName: 00800.MPLS\n\nLength: 1:46:33\n\nTotal Bitrate: 39.58 Mbps\n\nVIDEO:\n\nCodec Bitrate Description\n\nMPEG-4 AVC Video 32768 kbps 1080p\n\nAUDIO:\n\nDTS-HD Master Audio English 3548 kbps 5.1\n\n[/quote]\n[img]https://img.example/1.jpg[/img]";
+        assert!(descr_has_mediainfo_block(descr));
+        let out = strip_mediainfo_block(descr);
+        assert!(!descr_has_mediainfo_block(&out), "{out}");
+        assert!(!out.contains("DISC INFO"), "{out}");
+        assert!(out.contains("https://img.example/1.jpg"), "{out}");
+    }
+
+    #[test]
+    fn strip_mediainfo_block_keeps_images_when_whole_descr_is_technical() {
+        let descr = concat!(
+            "<fieldset><br />General<br />Unique ID : 1<br />Format : AVC<br />",
+            "Duration : 1h<br />Width : 1920<br />Height : 1080<br />",
+            "<img src=\"https://img.example/1.jpg\" />",
+            "<img src=\"https://img.example/2.jpg\" />",
+            "<img src=\"https://img.example/3.jpg\" />"
+        );
+        let out = strip_mediainfo_block(descr);
+        assert!(!descr_has_mediainfo_block(&out), "{out}");
+        assert_eq!(crate::reseed::image_urls_from_descr(&out).len(), 3, "{out}");
     }
 }

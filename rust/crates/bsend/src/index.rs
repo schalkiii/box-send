@@ -187,14 +187,25 @@ pub struct SourceRecord {
 }
 
 impl SourceRecord {
-    /// 定位失败的负缓存记录：site_id/detail_url 留空，判据是 miss_at
+    /// 负缓存记录的哨兵站点名。老账本里 miss 记录的 `siteId` 是空串，
+    /// 无法和「旧代码写坏的空 source」区分；空串一律当脏记录重查一次，
+    /// 新写的 miss 用哨兵，仍按 TTL 生效。
+    pub const MISS_SITE_ID: &'static str = "__miss__";
+
+    /// 定位失败的负缓存记录：detail_url 留空，site_id 用哨兵标记
     pub fn miss(at: i64) -> Self {
         Self {
-            site_id: String::new(),
+            site_id: Self::MISS_SITE_ID.to_string(),
             detail_url: String::new(),
             resolved_at: 0,
             miss_at: Some(at),
         }
+    }
+
+    /// 是否是本版本写下的、可信任的负缓存记录。
+    /// 老记录 `siteId=""` 返回 false，调用方应重新检索，不再被陈旧 miss 钉住。
+    pub fn is_clean_miss(&self) -> bool {
+        self.miss_at.is_some() && self.site_id == Self::MISS_SITE_ID
     }
 
     /// 是否已定位到源种（负缓存记录不算）
@@ -1059,6 +1070,22 @@ mod tests {
             .insert("site".into(), coverage(incoming_status, incoming_at));
         merge_content_entry(&mut target, source);
         target.coverage.remove("site").unwrap()
+    }
+
+    #[test]
+    fn legacy_empty_miss_is_not_trusted_negative_cache() {
+        let fresh = SourceRecord::miss(200);
+        assert!(fresh.is_clean_miss());
+        assert_eq!(fresh.site_id, SourceRecord::MISS_SITE_ID);
+
+        let legacy: SourceRecord =
+            serde_json::from_str(r#"{"siteId":"","detailUrl":"","resolvedAt":0,"missAt":200}"#)
+                .unwrap();
+        assert!(
+            !legacy.is_clean_miss(),
+            "老账本空 siteId 的 miss 必须重查，不能继续当负缓存"
+        );
+        assert!(!legacy.is_resolved());
     }
 
     #[test]
