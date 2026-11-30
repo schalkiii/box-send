@@ -716,7 +716,9 @@ impl NexusPhp {
             return Err(anyhow!("站点限流（{notice}）：{detail_url}"));
         }
         let base = Url::parse(detail_url).unwrap_or_else(|_| self.base.clone());
-        let Some(page) = parse_torrent_page(&html, detail_url, &base) else {
+        let Some(page) = parse_torrent_page(&html, detail_url, &base)
+            .or_else(|| parse_flux_torrent_page(&html, detail_url, &base))
+        else {
             // NexusPHP 对不存在的 id 回的是 HTTP 200 的报错页（实测熊猫：错误 没有该ID的种子），
             // 不是 404；解析不出标题时先看页面是不是在说“没有这条”。
             if let Some(what) = no_such_torrent_mark(&html) {
@@ -1082,7 +1084,14 @@ pub fn review_mark_in(text: &str) -> Option<(ReviewMark, String)> {
 /// 页面上找不到发布名（站点回了提示页）且整页很短时才整页找一次。
 pub fn review_mark(html: &str, torrent_name: &str) -> Option<(ReviewMark, String)> {
     if let Some(region) = title_region(html, torrent_name) {
-        return review_mark_in(&region);
+        if let Some(mark) = review_mark_in(&region) {
+            return Some(mark);
+        }
+    }
+    // Next.js 单页站把整页正文塞在 <script> 的转义串里，按发布名找到的第一段
+    // 往往是脚本副本，不是可见的 h1；改从详情主体里找审核角标。
+    if let Some(mark) = detail::flux_review_mark(html) {
+        return Some(mark);
     }
     // 页面上找不到发布名：多半是站点回了提示页。整页很短才整页找一次，
     // 免得把首页/列表页里别的种子的“未审”角标算到这条头上。
@@ -1792,6 +1801,21 @@ mod tests {
         assert_eq!(
             review_mark(amp, "Tom & Jerry 2020 1080p WEB-DL"),
             Some((ReviewMark::Pending, "未审".to_string()))
+        );
+    }
+
+    #[test]
+    fn review_mark_skips_script_copy_before_visible_title() {
+        let name = "The Story Of Ming Lan 2018 2160P WEB-DL H.265 60fps 10bit AAC-HDSWEB";
+        let html = format!(
+            "<html><body><script>window.__DATA__ = \"{name} {}\";</script>\
+             <article class=\"td-page\"><h1 class=\"td-head__name\">{name}</h1>\
+             <span class=\"ui-badge\">审核中</span></article></body></html>",
+            "填充".repeat(4000)
+        );
+        assert_eq!(
+            review_mark(&html, name),
+            Some((ReviewMark::Pending, "审核中".to_string()))
         );
     }
 

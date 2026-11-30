@@ -5,8 +5,8 @@ use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
 use super::{
-    decode_entities, name_tokens_contained, normalize_search_name, sizes_close_with_slack,
-    strip_tags, SearchHit, TorrentPage,
+    decode_entities, name_tokens_contained, normalize_search_name, review_mark_in,
+    sizes_close_with_slack, strip_tags, ReviewMark, SearchHit, TorrentPage,
 };
 
 // ---------- 结果页 / 详情页解析 ----------
@@ -255,6 +255,85 @@ fn is_notice_h1(text: &str) -> bool {
 /// download.php → .torrent 文本锚（TTG）→ 表单 → 兜底任意 download.php）。
 /// Swift 里还有 override 的 torrentLinkPattern/titleStrip（站定制的最后手段），v1 不移植。
 pub fn parse_torrent_page(html: &str, detail_url: &str, base: &Url) -> Option<TorrentPage> {
+    parse_classic_torrent_page(html, detail_url, base)
+}
+
+/// FluxTorrent（Next.js 单页站，如好学）的详情页兜底解析。
+///
+/// 这类页面没有 `download.php?id=` 锚点，种子下载走
+/// `GET /api/v1/torrents/<id>/download`；审核角标是页面上的“审核中”徽标。
+/// 只在页面带 FluxTorrent 标记时启用，避免把普通站点的非种子页面误当详情页。
+pub fn parse_flux_torrent_page(html: &str, detail_url: &str, base: &Url) -> Option<TorrentPage> {
+    if !html.contains("td-head__name") && !html.contains("FluxTorrent") {
+        return None;
+    }
+    let doc = Html::parse_document(html);
+    let name_sel = Selector::parse("h1.td-head__name").ok()?;
+    let mut name = doc
+        .select(&name_sel)
+        .next()
+        .map(|el| collapse_spaces(&el.text().collect::<String>()))
+        .filter(|t| !t.is_empty() && !is_notice_h1(t));
+    if name.is_none() {
+        let h1_sel = Selector::parse("h1").ok()?;
+        name = doc
+            .select(&h1_sel)
+            .map(|el| collapse_spaces(&el.text().collect::<String>()))
+            .find(|t| !t.is_empty() && !is_notice_h1(t));
+    }
+    if name.is_none() {
+        let title_sel = Selector::parse("title").ok()?;
+        let raw = doc.select(&title_sel).next()?.text().collect::<String>();
+        let cleaned = clean_title_tag(&raw);
+        // 好学的 <title> 形如 “发布名 | 好学”，站点名不是标题的一部分
+        let cleaned = cleaned
+            .split_once(" | ")
+            .map(|(left, _)| left.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .unwrap_or(cleaned);
+        if !cleaned.is_empty() && !is_notice_h1(&cleaned) {
+            name = Some(cleaned);
+        }
+    }
+    let name = name?;
+    let id: u64 = detail_url
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .and_then(|tail| tail.split(['?', '#']).next())
+        .and_then(|id| id.parse().ok())?;
+    let download_url = base
+        .join(&format!("/api/v1/torrents/{id}/download"))
+        .ok()?
+        .to_string();
+    Some(TorrentPage {
+        name,
+        download_url,
+        size_bytes: None,
+        size_slack_bytes: None,
+        uploader_uid: None,
+        uploader_name: None,
+        current_uid: None,
+        current_name: None,
+    })
+}
+
+/// FluxTorrent 详情页的审核标记：只看页面里的详情主体，不碰 <script> 里的转义副本。
+pub fn flux_review_mark(html: &str) -> Option<(ReviewMark, String)> {
+    if !html.contains("td-head__name") && !html.contains("FluxTorrent") {
+        return None;
+    }
+    let doc = Html::parse_document(html);
+    let sel = Selector::parse("article.td-page, .td-head, h1.td-head__name").ok()?;
+    for el in doc.select(&sel) {
+        if let Some(mark) = review_mark_in(&el.html()) {
+            return Some(mark);
+        }
+    }
+    None
+}
+
+fn parse_classic_torrent_page(html: &str, detail_url: &str, base: &Url) -> Option<TorrentPage> {
     let doc = Html::parse_document(html);
     let anchors = all_anchors(&doc);
     let id = detail_id(detail_url).filter(|i| *i > 100);
@@ -1001,5 +1080,48 @@ mod tests {
         let summary = parse_peerlist(html, Some("10265"), Some("Schalkiii"));
         assert_eq!(summary.seeders, Some(0));
         assert!(!summary.self_seeding);
+    }
+
+    #[test]
+    fn flux_torrent_page_without_download_anchor_is_parsed() {
+        let url = "https://www.hxpt.org/torrent/23943";
+        let base = Url::parse(url).unwrap();
+        let name = "The Story Of Ming Lan 2018 2160P WEB-DL H.265 60fps 10bit AAC-HDSWEB";
+        let html = format!(
+            r#"<html><head><title>{name} | 好学</title></head><body>
+            <h1 class="td-head__name font-display">{name}</h1>
+            <span class="ui-badge ui-badge--warn">审核中</span>
+            </body></html>"#
+        );
+        let page = parse_flux_torrent_page(&html, url, &base).expect("FluxTorrent 页面应能解析");
+        assert_eq!(page.name, name);
+        assert_eq!(
+            page.download_url,
+            "https://www.hxpt.org/api/v1/torrents/23943/download"
+        );
+        assert_eq!(
+            crate::sites::nexusphp::review_mark(&html, &page.name),
+            Some((
+                crate::sites::nexusphp::ReviewMark::Pending,
+                "审核中".to_string()
+            ))
+        );
+        let slash_url = "https://www.hxpt.org/torrent/23943/";
+        let slash_base = Url::parse(slash_url).unwrap();
+        let slash_page =
+            parse_flux_torrent_page(&html, slash_url, &slash_base).expect("带尾斜杠也应能解析");
+        assert_eq!(
+            slash_page.download_url,
+            "https://www.hxpt.org/api/v1/torrents/23943/download"
+        );
+    }
+
+    #[test]
+    fn flux_parser_does_not_take_plain_pages() {
+        let url = "https://www.hxpt.org/torrent/23943";
+        let base = Url::parse(url).unwrap();
+        assert!(
+            parse_flux_torrent_page("<html><body>普通页面</body></html>", url, &base).is_none()
+        );
     }
 }
