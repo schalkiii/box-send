@@ -37,6 +37,17 @@ use commands::*;
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    // 恢复 cookie 不能先 Config::load：损坏的 cookies.json 会让加载直接失败，
+    // 这条命令就是给那种情况留的入口。
+    if let Cmd::Cookies { restore: true, .. } = &cli.cmd {
+        let (path, quarantined) = Config::restore_cookies_from_backup(&cli.config)
+            .with_context(|| format!("从备份恢复 cookie 失败（配置 {}）", cli.config.display()))?;
+        println!("已从 cookies.json.bak 恢复 {}", path.display());
+        if let Some(corrupt) = quarantined {
+            println!("原来的损坏文件保留为 {}", corrupt.display());
+        }
+        return Ok(());
+    }
     let mut cfg = Config::load(&cli.config)
         .with_context(|| format!("加载配置 {} 失败", cli.config.display()))?;
     if cli.cookiecloud {
@@ -59,7 +70,9 @@ fn main() -> Result<()> {
             only,
         } => cmd_round(&cfg, limit, sites, only, dry_run, true),
         Cmd::Prime => cmd_round(&cfg, Some(0), None, None, false, true),
-        Cmd::Cookies { from, write, all } => cmd_cookies(&mut cfg, &from, write, all),
+        Cmd::Cookies {
+            from, write, all, ..
+        } => cmd_cookies(&mut cfg, &from, write, all),
         Cmd::Status => cmd_status(&cfg),
         Cmd::Stats { json } => cmd_stats(&cfg, json),
         Cmd::Reseed {
