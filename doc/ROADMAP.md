@@ -47,15 +47,19 @@
 
 - 损坏索引、同清单不同 pieces、日限额、qB 409、做种证据、锁失锁和索引合并已修复并补回归测试。
 - 上传最多一次 POST；手动、GUI 和自动发布共用完整门禁；GUI 确认复用当前审阅字段。
-- 上传结果分类已拆开：本地构造错误、DNS 失败和连接被拒明确判失败，只有超时、断连和正文写一半才算“站点可能已收下”；multipart 测试服务器补了 chunked / 100-continue 读取，偶发失败已消除。
-- Cookie 保存前先校验当前文件；当前 `cookies.json` 损坏时拒绝备份和覆盖，上一份 `.bak` 不会被坏字节替换。
+- 上传结果分类已拆开：本地构造错误、DNS 失败和连接被拒明确判失败，只有超时、断连和正文写一半才算“站点可能已收下”；multipart 测试服务器补了 chunked / 100-continue 读取，并在 Windows 上关掉 accept 继承的非阻塞标志，307/308、零字节回包、403/404 截断等用例的偶发失败已消除。
+- Cookie 保存前先校验当前文件；当前 `cookies.json` 损坏时拒绝备份和覆盖，上一份 `.bak` 不会被坏字节替换。新增 `bsend cookies --restore`：只在当前文件缺失或损坏时从 `.bak` 恢复，当前文件还能解析会拒绝覆盖，损坏文件改名留证，GUI/CLI 不用再靠手工修。
+- Python 改格子脚本的跨进程锁补上心跳：持锁每 60 秒刷新锁文件时间，超过 2 小时的长任务不会被别的进程当成崩溃残留；刷新前复核 token，锁被接管后旧进程不再续命。
 - 常驻 Markdown 文档接入 `markdownlint-cli 0.50.0`，`.markdownlint.json` / `.markdownlintignore` 把中文长行、历史日期报告等原有写法固定为例外；CI 新增 `markdown` job。
-- 全 workspace 707 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过。
+- 全 workspace 710 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过；`48fe79a` 之后的 `1999ebc` 远端 rust 四个 job 和 scripts 的 syntax + markdown 均 success。
+- 保留并记录的行为：
+  - `form_action` 继续拒绝跨 origin 的绝对提交地址；当前 13City、城市等站的表单都在本站域名下，没有实例被破坏。以后真遇到独立上传域名，先加显式白名单，不放宽默认。
+  - `resolver.rs` 的名字检索仍把 `SameFiles`（文件清单全等、pieces 未核对）当源种草稿；这条只生成转种草稿，必须人工确认，最终 `push_target_torrent` / `matching_local_member` 还会按 pieces 和文件清单复核，不会自动发布。彻底收紧要另加“无法核对 pieces 就转人工”的结果类型，暂不作为本轮阻断项。
 - 遗留：
   - E7：`gpui 0.2.2` 仍依赖 `stacksafe 0.1.x`，其内部 `proc-macro-error2 2.0.1` 会报未来兼容警告；上游 `stacksafe 1.0.3` 与 `0.1` 不同主版本，不能直接替换，等 `gpui` 升级后再跟进，不自行为第三方打补丁。
   - E8：历史提交里若出现过真实 passkey，必须由用户在对应站点逐个轮换；当前夹具和公开文件已脱敏。
   - G5：本机没有 Swift 和 .NET SDK，Swift/.NET 遗留包只做了静态核对，真实链路未跑。
-  - `Config::load` 对损坏的 `cookies.json` 选择失败关闭，GUI/CLI 会在启动时中止；是否改成只读告警需要另行决定。
+  - Ruff/Flake8 对 `scripts/` 的存量告警仍未纳入 CI，本轮没有扩大范围处理。
 
 ## 3. 正在做的
 

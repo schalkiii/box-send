@@ -85,9 +85,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-11-30 当前基线**：`cargo test --workspace` 共 **707 条**全绿
-（核心库 594、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
-CLI 26、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
+**2026-11-30 当前基线**：`cargo test --workspace` 共 **710 条**全绿
+（核心库 596、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+CLI 27、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。
@@ -97,7 +97,7 @@ CLI 26、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 锁 token 丢失后停止 worker、上传最多一次 POST、302/303 与 307/308 分流、
 截断回包按状态码分类、最终上传页 URL 解析、GUI 当前审阅凭据、Cookie
 损坏保护、上传请求的本地构造错误和 DNS/连接失败明确判失败、Cookie 当前
-文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **9 条**
+文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **10 条**
 Python 行为测试，`scripts.yml` 会先做语法检查再跑 `unittest`。
 
 **MSRV**：`rust/Cargo.toml` 声明 `rust-version = "1.88"`，CI 的 `MSRV 1.88` job 跑 `cargo check -p bsend -p bsend-cli`。本地已用 `cargo +1.88.0-x86_64-pc-windows-gnu check -p bsend -p bsend-cli` 验证通过；1.88 是当前依赖（`cookie_store`、`icu_*`、`time`）的真实下限，1.82/1.85 已证实不够。
@@ -129,6 +129,6 @@ Python 行为测试，`scripts.yml` 会先做语法检查再跑 `unittest`。
 - `kimi.rs`：`prepare_search_page` 的 40 轮等待、后台标签 `visibilityState=hidden` 分支仍缺。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。
 - `review.rs` 的发布后做种核验已有假站点端到端，覆盖同伴表、异站 tracker、暂停态、未回包、未见自己、URL 找回和严格确认；仍缺真实浏览器/站点兼容性验证。
-- `scripts/`：已有 9 条锁行为测试；参数解析、坏输入、原子写和 dry-run 的脚本级覆盖仍不完整。
+- `scripts/`：已有 10 条锁行为测试；参数解析、坏输入、原子写和 dry-run 的脚本级覆盖仍不完整。
 
 详细缺口和新增用例记录见 `TEST-REPORT-2026-11-27.md`；旧 `TEST-REPORT-2026-11-25.md` 只作历史基线。当前审计结论见 `AUDIT-REPORT-2026-11-30.md`。

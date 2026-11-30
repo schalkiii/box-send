@@ -7,6 +7,8 @@
 
 ### Fixed
 
+- **上传测试偶发失败定位（2026-11-30）**：Windows 上测试服务器从非阻塞监听 socket accept 出来的连接会继承非阻塞标志，请求还没到时读成 `WouldBlock`，服务器直接丢连接，客户端把明确的 403/404 截断回包误看成“发到一半断连”，偶发落进“未确认”。测试服务器现在 accept 后显式改回阻塞模式，并给上传失败用例补了可读的诊断输出；四个上传用例各连跑 15 次 0 失败。
+- **Cookie 恢复入口与 Python 锁心跳（2026-11-30）**：新增 `bsend cookies --restore`，`cookies.json` 缺失或损坏时从 `.bak` 恢复，当前文件还能解析则拒绝覆盖，损坏文件改名 `cookies.json.corrupt-<时间戳>` 留证；GUI/CLI 不会再因为一个坏 Cookie 文件只剩手工修复一条路。`scripts/coverage_lock.py` 持锁期间每 60 秒刷新锁文件时间，超过 2 小时的长任务不会被当成崩溃残留；刷新前复核 token，锁被接管后旧进程不再续命。新增 2 条配置恢复测试、1 条 CLI 参数测试和 1 条 Python 心跳测试；全 workspace **710 条**测试、格式、Clippy、MSRV 1.88 通过。
 - **审计提交复核补漏（2026-11-30）**：上传请求的本地构造错误（multipart、HTTP 客户端）和 DNS/连接失败不再算“站点可能已收下”，避免明确失败被记成 `posted_unresolved` 并占发布额度；只有超时、断连和正文写一半仍按未确认。multipart 测试服务器补读 chunked、`Expect: 100-continue` 和 trailer，消除了 307/308、零字节回包等用例的偶发失败。Cookie 保存前先校验当前 `cookies.json`，当前文件损坏时拒绝备份和覆盖，上一份 `.bak` 不会被坏字节替换。常驻 Markdown 文档接入 `markdownlint-cli 0.50.0`，CI 新增 `markdown` job；本地提交/推送钩子修正密钥扫描的 `true` 拼写和 CRLF 下的 Shell 语法检查。全 workspace **707 条**测试、格式、Clippy、MSRV 1.88、发布版 CLI 和 GUI 重建通过。
 - **全仓审计修复数据安全与误发布风险（2026-11-30）**：损坏索引即使备份成功也禁止空写，并在 qB/站点请求前中止；同清单不同 pieces 不再自动推送；`posted_unresolved` 和新发 `pending_review` 计入日限额；qB 409 不再误记已辅种；做种确认统一要求活动上传态、目标 tracker `status=2` 和同伴表看到自己；锁丢失后 worker 停止，坏账本和失锁都在外部动作前拦截。全 workspace **705 条**测试、格式、Clippy、MSRV 1.88 通过。
 - **上传与 GUI 发布路径收口（2026-11-30）**：一次发布任务最多一次 multipart POST，302/303 只转 GET、307/308 不跟随；2xx 正文截断归“未确认”，403/404/5xx 截断仍明确失败；手动、GUI 和自动发布共用完整门禁，GUI 确认复用当前审阅字段，配置或草稿变化即失效；Cookie 文件损坏和备份失败不再被静默覆盖。
