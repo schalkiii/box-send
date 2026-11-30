@@ -3,7 +3,9 @@
 
 Rust 端锁文件是数据目录下的 `bsend-state.lock`；这里用同一个名字，
 避免手工脚本在 followup / autopost 写覆盖记录时插进去整份覆盖。
-进程退出由 atexit 释放；超过 2 小时未更新的锁视为崩溃残留，自动接管。
+进程退出由 atexit 释放；持锁期间每 60 秒刷新一次锁文件时间，
+避免超过 2 小时的长任务被误判成崩溃残留。刷新前复核 token，
+锁被接管后不再给新持有者续命。超过 2 小时未更新的锁视为崩溃残留，自动接管。
 锁文件同时写 pid 和一次性 token；释放时只删自己 token 的那把，避免旧进程误删接管者的新锁。
 接管由 `.takeover` 边车锁串行化，拿到边车锁后再次确认主锁仍陈旧才改名；
 边车锁存在时失败关闭，避免两个进程同时清理旧边车后都进入临界区。
@@ -13,11 +15,13 @@ from __future__ import annotations
 
 import atexit
 import os
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
 STALE_SECS = 2 * 3600
+HEARTBEAT_SECS = 60.0
 
 
 def _is_stale(path: Path) -> bool:
@@ -28,10 +32,18 @@ def _is_stale(path: Path) -> bool:
 
 
 class CoverageLock:
-    def __init__(self, coverage_path: Path, wait_secs: float = 20.0) -> None:
+    def __init__(
+        self,
+        coverage_path: Path,
+        wait_secs: float = 20.0,
+        heartbeat_secs: float = HEARTBEAT_SECS,
+    ) -> None:
         self.path = coverage_path.with_name("bsend-state.lock")
         self.wait_secs = wait_secs
+        self.heartbeat_secs = heartbeat_secs
         self.token = f"{os.getpid()}-{time.time_ns()}"
+        self._heartbeat_stop = threading.Event()
+        self._heartbeat_thread: threading.Thread | None = None
 
     def acquire(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -44,6 +56,7 @@ class CoverageLock:
                     os.write(fd, body.encode("ascii"))
                 finally:
                     os.close(fd)
+                self._start_heartbeat()
                 return
             except FileExistsError:
                 try:
@@ -60,6 +73,37 @@ class CoverageLock:
                         "确认没有 bsend/GUI 进程后删除该文件再重试"
                     )
                 time.sleep(0.5)
+
+    def _start_heartbeat(self) -> None:
+        if self.heartbeat_secs <= 0:
+            return
+        self._heartbeat_stop.clear()
+        self._heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop,
+            name="bsend-lock-heartbeat",
+            daemon=True,
+        )
+        self._heartbeat_thread.start()
+
+    def _heartbeat_loop(self) -> None:
+        # 只刷新仍归自己 token 的锁；锁被接管后立即停手，不能给新持有者续命。
+        while not self._heartbeat_stop.wait(self.heartbeat_secs):
+            if not self._has_token():
+                return
+            try:
+                os.utime(self.path, None)
+            except FileNotFoundError:
+                return
+            except OSError:
+                # 临时文件系统错误不能让持锁线程崩掉；下一轮再试。
+                continue
+
+    def _stop_heartbeat(self) -> None:
+        self._heartbeat_stop.set()
+        thread = self._heartbeat_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=max(1.0, self.heartbeat_secs * 2))
+        self._heartbeat_thread = None
 
     @contextmanager
     def _mutation_guard(self):
@@ -123,6 +167,7 @@ class CoverageLock:
             return True
 
     def release(self) -> None:
+        self._stop_heartbeat()
         # 释放与接管共用边车锁；锁可能已被换成别人的，先复核 token 再改名。
         if not self.path.exists():
             return
@@ -144,9 +189,11 @@ class CoverageLock:
 
 
 def acquire_coverage_lock(
-    coverage_path: Path, wait_secs: float = 20.0
+    coverage_path: Path,
+    wait_secs: float = 20.0,
+    heartbeat_secs: float = HEARTBEAT_SECS,
 ) -> CoverageLock:
-    lock = CoverageLock(coverage_path, wait_secs)
+    lock = CoverageLock(coverage_path, wait_secs, heartbeat_secs)
     lock.acquire()
     atexit.register(lock.release)
     return lock
