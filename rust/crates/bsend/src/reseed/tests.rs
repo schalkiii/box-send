@@ -305,6 +305,71 @@ fn category_rule_all_controls_present_fills_and_passes() {
 }
 
 #[test]
+fn category_rule_specificcat_uses_production_country_from_descr() {
+    // 北洋园 652794 现场：源页没有“美剧/英剧”这类站点标签，只有
+    // `◎产　　地　德国`；旧逻辑落兜底“其他”，管理员把 [其他] 改成 [德国]。
+    let fragment = r#"<form>
+<input type="text" name="cname">
+<input type="text" name="ename">
+<input type="text" name="specificcat">
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Generation.War.E01-E03+SP.2013.1080p.Blu-ray.x265.AC3￡cXcY@FRDS".into(),
+        subtitle: "【我们的父辈/Generation War/我们的母亲，我们的父亲/战争的记忆】迷你剧 全三集/附：花絮两集 | 德语/国语 | 中德字幕/国配字幕/简中字幕 HEVC版本".into(),
+        descr: "◎产　　地　德国\n◎上映日期　2013-03-17(德国)\n地区: EU/欧洲".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "402".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(
+        &mut fields,
+        &mut gaps,
+        &info,
+        fragment,
+        &tjupt_series_rule(),
+    );
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(fields.contains(&("cname".into(), "我们的父辈".into())));
+    assert!(fields.contains(&("specificcat".into(), "德国".into())));
+    assert!(!fields.contains(&("specificcat".into(), "其他".into())));
+}
+
+#[test]
+fn region_from_metadata_prefers_first_country_and_ignores_longer_words() {
+    // 一行写多个国家时取最先出现的；别名按整词匹配，不能被 Ukraine/Korean 带偏。
+    assert_eq!(region_from_metadata("◎产　　地　美国 / 德国"), Some("美国"));
+    assert_eq!(region_from_metadata("地区: Ukraine"), None);
+    assert_eq!(region_from_metadata("国家: South Korea"), Some("韩国"));
+}
+
+#[test]
+fn category_rule_specificcat_ignores_title_place_names() {
+    // 片名里的“美国”不是产地；没有产地行时仍走兜底“其他”，不能把片名当地名。
+    let fragment = r#"<form>
+<input type="text" name="cname">
+<input type="text" name="ename">
+<input type="text" name="specificcat">
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Once.Upon.a.Time.in.America.1984.1080p.BluRay.x264-GRP".into(),
+        subtitle: "【美国往事】".into(),
+        descr: "◎标　　签　犯罪 | 剧情".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "402".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(
+        &mut fields,
+        &mut gaps,
+        &info,
+        fragment,
+        &tjupt_series_rule(),
+    );
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(fields.contains(&("specificcat".into(), "其他".into())));
+}
+
+#[test]
 fn category_rule_no_chinese_name_goes_manual() {
     // 副标题/简介都抽不出中文 → 落人工，不发空 cname
     let fragment = r#"<form>
@@ -481,6 +546,16 @@ fn bracket_name_handles_multibyte_brackets() {
     assert_eq!(
         first_bracket_name("【大侦探波洛】国英双配"),
         Some("大侦探波洛".to_string())
+    );
+    // 常见源副标题把中文名/英文名/别名放在同一对括号里，只取第一段。
+    assert_eq!(
+        first_bracket_name("【我们的父辈/Generation War/战争的记忆】迷你剧"),
+        Some("我们的父辈".to_string())
+    );
+    // 英文名排在前面时仍优先取含汉字的那一段，不把英文名当 cname。
+    assert_eq!(
+        first_bracket_name("【Liar Game/诈欺游戏】"),
+        Some("诈欺游戏".to_string())
     );
     assert_eq!(first_bracket_name("no brackets"), None);
 }
