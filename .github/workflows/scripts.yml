@@ -3,11 +3,33 @@ name: scripts
 # 维护脚本门禁：不跑真实站点/qB；先挡语法错误，再跑锁的本地行为测试。
 on:
   push:
-    paths: ["scripts/**", ".github/workflows/scripts.yml"]
+    paths:
+      - "scripts/**"
+      - "**/*.md"
+      - ".markdownlint.json"
+      - ".markdownlintignore"
+      - ".github/workflows/scripts.yml"
   pull_request:
-    paths: ["scripts/**", ".github/workflows/scripts.yml"]
+    paths:
+      - "scripts/**"
+      - "**/*.md"
+      - ".markdownlint.json"
+      - ".markdownlintignore"
+      - ".github/workflows/scripts.yml"
 
 jobs:
+  markdown:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Markdown 格式（常驻文档零错误）
+        run: >-
+          npx --yes markdownlint-cli@0.50.0
+          "AGENTS.md" "CHANGELOG.md" "README.md" "rust/**/*.md" "doc/*.md"
+
   syntax:
     runs-on: ubuntu-latest
     steps:

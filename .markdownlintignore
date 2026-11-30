@@ -1,0 +1,10 @@
+# 按日期的审计、测试、收尾报告是历史证据，原样保留，不参与格式门禁。
+# 常驻文档（AGENTS/README/CHANGELOG/rust/README 与 doc 下的架构、运维、站点、路线图、测试说明）必须零错误。
+doc/AUDIT-REPORT-*.md
+doc/TEST-REPORT-*.md
+doc/NEAT-FREAK-*.md
+doc/REVIEW-*.md
+doc/SOFTWARE-IMPROVEMENT-*.md
+doc/SITE-REVIEW-*.md
+doc/COVERAGE-BENCH-*.md
+rust/target/**

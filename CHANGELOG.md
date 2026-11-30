@@ -7,6 +7,7 @@
 
 ### Fixed
 
+- **审计提交复核补漏（2026-11-30）**：上传请求的本地构造错误（multipart、HTTP 客户端）和 DNS/连接失败不再算“站点可能已收下”，避免明确失败被记成 `posted_unresolved` 并占发布额度；只有超时、断连和正文写一半仍按未确认。multipart 测试服务器补读 chunked、`Expect: 100-continue` 和 trailer，消除了 307/308、零字节回包等用例的偶发失败。Cookie 保存前先校验当前 `cookies.json`，当前文件损坏时拒绝备份和覆盖，上一份 `.bak` 不会被坏字节替换。常驻 Markdown 文档接入 `markdownlint-cli 0.50.0`，CI 新增 `markdown` job；本地提交/推送钩子修正密钥扫描的 `true` 拼写和 CRLF 下的 Shell 语法检查。全 workspace **707 条**测试、格式、Clippy、MSRV 1.88、发布版 CLI 和 GUI 重建通过。
 - **全仓审计修复数据安全与误发布风险（2026-11-30）**：损坏索引即使备份成功也禁止空写，并在 qB/站点请求前中止；同清单不同 pieces 不再自动推送；`posted_unresolved` 和新发 `pending_review` 计入日限额；qB 409 不再误记已辅种；做种确认统一要求活动上传态、目标 tracker `status=2` 和同伴表看到自己；锁丢失后 worker 停止，坏账本和失锁都在外部动作前拦截。全 workspace **705 条**测试、格式、Clippy、MSRV 1.88 通过。
 - **上传与 GUI 发布路径收口（2026-11-30）**：一次发布任务最多一次 multipart POST，302/303 只转 GET、307/308 不跟随；2xx 正文截断归“未确认”，403/404/5xx 截断仍明确失败；手动、GUI 和自动发布共用完整门禁，GUI 确认复用当前审阅字段，配置或草稿变化即失效；Cookie 文件损坏和备份失败不再被静默覆盖。
 - **工程门禁与凭据卫生（2026-11-30）**：Rust 发布工作流补格式和 Clippy；Windows 本地彩排默认包含 GUI；Python 锁边车存在即失败关闭；Swift/.NET 遗留包补齐 `boxsend_set_ssh_exec` 导出；12 份旧夹具中的 7 个 passkey 形态值已换成确定性假值。若历史值曾有效，仍需在各站点轮换，删除当前值不等于消除公开历史风险。
@@ -207,7 +208,7 @@
   改用挂回命令，qB 校验 100%。`audiences` 判重检索被人机验证拦住，且无头 HTTP 复用不了浏览器会话
   （cookie 里没有 `uid/pass` 类鉴权字段、直连被跳 `login.php`），该站只能人工发。
 
-### Changed
+### Changed（续）
 
 - 发后定位优先使用 `takeupload.php` 回包/跳转里的详情 id，再下载站点生成的 `.torrent`；回包没有链接时按发布名 + 本地总大小做站内检索，结果行和详情页大小都要对得上，找不到就落 `posted_unresolved`，不猜。
 - 挂回命令只接受站点详情页下载的目标种，移除 `--file` 本地构造种入口：站点审核没通过时，本地构造种挂进 qB 只会得到一条没有 tracker 响应的废种。
@@ -235,7 +236,7 @@
   `info hash` 是 `info` 字典的 SHA1，tracker 不在 `info` 里；pieces 指纹是对整串 `pieces` 再算的 SHA1，
   两者都不等于「站上已有」。hdfans 287874、ptcafe 137241、kufei 142202、sbpt 21764、xdy 8043 已按这条修正。
 
-### Fixed
+### Fixed（续）
 
 - 上传成功但校验没跑完时不再写“转种完成”：新增 `posted_verifying` 审计词（界面写“已发布，种子已加入下载器，校验还没跑完，不能算已在做种”），日限额照常算一次上传；旧版和普通发布共用 `Posted`，用户会以为已经在做种。
 - 上传请求网络层超时或断连时同一字节重投一次，第二次仍不通才报失败；旧版第一次超时就直接退出，tjupt 这类慢站没有第二次机会。
@@ -335,4 +336,3 @@
 
 首个 Rust 版可运行版本（引擎 + CLI + GUI）。能力与配置见 `rust/README.md`，
 站点规则/审计结论见 `doc/`。
-

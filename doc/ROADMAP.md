@@ -47,8 +47,15 @@
 
 - 损坏索引、同清单不同 pieces、日限额、qB 409、做种证据、锁失锁和索引合并已修复并补回归测试。
 - 上传最多一次 POST；手动、GUI 和自动发布共用完整门禁；GUI 确认复用当前审阅字段。
-- 全 workspace 705 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过。
-- 遗留：Markdown 存量格式债务、第三方过程宏未来兼容警告、历史 passkey 若曾有效需逐站轮换、Swift/.NET 工具链本机不可用。详见 `AUDIT-REPORT-2026-11-30.md`。
+- 上传结果分类已拆开：本地构造错误、DNS 失败和连接被拒明确判失败，只有超时、断连和正文写一半才算“站点可能已收下”；multipart 测试服务器补了 chunked / 100-continue 读取，偶发失败已消除。
+- Cookie 保存前先校验当前文件；当前 `cookies.json` 损坏时拒绝备份和覆盖，上一份 `.bak` 不会被坏字节替换。
+- 常驻 Markdown 文档接入 `markdownlint-cli 0.50.0`，`.markdownlint.json` / `.markdownlintignore` 把中文长行、历史日期报告等原有写法固定为例外；CI 新增 `markdown` job。
+- 全 workspace 707 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过。
+- 遗留：
+  - E7：`gpui 0.2.2` 仍依赖 `stacksafe 0.1.x`，其内部 `proc-macro-error2 2.0.1` 会报未来兼容警告；上游 `stacksafe 1.0.3` 与 `0.1` 不同主版本，不能直接替换，等 `gpui` 升级后再跟进，不自行为第三方打补丁。
+  - E8：历史提交里若出现过真实 passkey，必须由用户在对应站点逐个轮换；当前夹具和公开文件已脱敏。
+  - G5：本机没有 Swift 和 .NET SDK，Swift/.NET 遗留包只做了静态核对，真实链路未跑。
+  - `Config::load` 对损坏的 `cookies.json` 选择失败关闭，GUI/CLI 会在启动时中止；是否改成只读告警需要另行决定。
 
 ## 3. 正在做的
 
@@ -141,7 +148,7 @@
 
 `reseed.rs` 从 11,889 行降到 3,585 行，只保留共享类型、标题/简介解析和主流程编排；按职责拆成：
 
-```
+```text
 reseed/form.rs      上传表单解析、字段构造、分类/图片/区域/站点规则（2,485 行）
 reseed/audit.rs     发布前检查、官方预审、审阅结论（753 行）
 reseed/upload.rs    构造并提交上传、上传失败回包解析
@@ -162,7 +169,7 @@ CLI 侧 `main.rs` 从 2,380 行降到 129 行，只留 `main`、连接 qB、构�
 
 `sites/nexusphp.rs` 从 2,886 行降到 1,834 行，保留站点定义、`impl NexusPhp`、复审逻辑和测试；按职责拆出：
 
-```
+```text
 sites/nexusphp/text.rs    文本工具、实体解码、下载提示表单（231 行）
 sites/nexusphp/search.rs  查询词逐级放宽、名称判定、归一化（235 行）
 sites/nexusphp/detail.rs  结果页/详情页解析、大小/上传者/审核标记（710 行）
@@ -434,5 +441,3 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 - 为什么这样判断、怎么发一条种子：`ARCHITECTURE.md`
 - 数据文件、命令、巡检、排障：`OPERATIONS.md`
 - 站点清单和受阻原因：`SITES.md`、`SITE-DEBUG.md`
-
-

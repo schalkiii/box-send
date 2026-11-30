@@ -6,7 +6,7 @@
 
 数据目录取自配置文件 `boxsend.json` 里的 `dataDir`；没配就放在配置文件同目录。实机是：
 
-```
+```text
 C:\Users\Schal\AppData\Local\BoxSend
 ```
 
@@ -37,7 +37,7 @@ C:\Users\Schal\AppData\Local\BoxSend
 
 每段内容包括：
 
-```
+```text
 name / totalSize / fileCount / manifestDigest
 torrents{hash → 种子信息}
 trackerHosts
@@ -48,7 +48,7 @@ source / forbidReseed
 
 每个“处理记录”有五个字段，必须齐全：
 
-```
+```text
 status / at / url / note / verifyHash
 ```
 
@@ -111,7 +111,7 @@ status / at / url / note / verifyHash
 
 `auto-audit.jsonl` 每行是一条自动发种结果：
 
-```
+```text
 at / site / key / result / url? / error? / note? / gates? / manual?
 ```
 
@@ -129,7 +129,7 @@ at / site / key / result / url? / error? / note? / gates? / manual?
 
 `reseed-log.jsonl` 每行记录一次动作：
 
-```
+```text
 at / started_at / key / name / source_site / source_url
 target_site / result / url / note / cell_status / seeded
 ```
