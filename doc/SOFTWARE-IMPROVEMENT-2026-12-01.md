@@ -53,4 +53,4 @@
 - [x] 证据输出不再写回仓库 `artifacts/`。
 - [x] `ruff check scripts` 零告警并进 CI。
 - [x] Python 行为测试和 Rust 全量测试通过。
-- [ ] 远端 CI 结果待推送后核对。
+- [x] 远端 CI 结果已核对：`940b8b9` 的 `scripts` workflow 成功（https://github.com/schalkiii/box-send/actions/runs/46590847534 ）；`2fe505a` 的 `rust` workflow 成功（https://github.com/schalkiii/box-send/actions/runs/46590704430 ）。`2fe505a` 的 `scripts` 曾因 Linux 侧 `EXE001` 失败，补 shebang 可执行位后已修复。

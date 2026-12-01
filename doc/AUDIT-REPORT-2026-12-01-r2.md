@@ -131,4 +131,4 @@
 - A7：`doc/SITE-REVIEW-2026-11-28.md` 顶部加历史报告标记。
 - A8：写入隐私报告，作为后续夹具规范，本轮不改现有夹具。
 - 验证：`cargo test --workspace` 737 条全绿；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`markdownlint`、`ruff check scripts`、`py_compile`、Python 10 条测试全部通过。
-- 提交与 CI：待推送后回填。
+- 提交与 CI：已推送 `e598f0c`（脚本/CI）、`2fe505a`（文档）、`940b8b9`（shebang 可执行位）。`940b8b9` 的 `scripts` workflow 成功：https://github.com/schalkiii/box-send/actions/runs/46590847534 ；`2fe505a` 的 `rust` workflow 成功：https://github.com/schalkiii/box-send/actions/runs/46590704430 。`2fe505a` 的 `scripts` 曾因 Linux 侧 `EXE001`（16 个脚本有 shebang 无可执行位）失败，`940b8b9` 已修复并重跑通过。
