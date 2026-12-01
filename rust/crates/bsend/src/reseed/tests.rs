@@ -3082,6 +3082,43 @@ fn poster_detection_rejects_landscape_screenshots() {
     assert_eq!(image_looks_like_poster(b"not an image"), None);
 }
 
+fn webp_with(width: u32, height: u32, lossless: bool) -> Vec<u8> {
+    let mut out = b"RIFF\0\0\0\0WEBP".to_vec();
+    if lossless {
+        out.extend(b"VP8L\x05\x00\x00\x00\x2f");
+        let bits = (width - 1) | ((height - 1) << 14);
+        out.extend(bits.to_le_bytes());
+    } else {
+        out.extend(b"VP8X\x0a\x00\x00\x00");
+        out.extend([0, 0, 0, 0]);
+        for value in [width - 1, height - 1] {
+            out.extend([
+                (value & 0xFF) as u8,
+                ((value >> 8) & 0xFF) as u8,
+                ((value >> 16) & 0xFF) as u8,
+            ]);
+        }
+    }
+    out
+}
+
+#[test]
+fn poster_detection_reads_webp_dimensions() {
+    // WebP 海报也要能判断竖版，不能因为读不出宽高就把横版截图当海报。
+    assert_eq!(
+        image_looks_like_poster(&webp_with(800, 1200, false)),
+        Some(true)
+    );
+    assert_eq!(
+        image_looks_like_poster(&webp_with(1600, 900, false)),
+        Some(false)
+    );
+    assert_eq!(
+        image_looks_like_poster(&webp_with(600, 900, true)),
+        Some(true)
+    );
+}
+
 #[test]
 fn upload_dump_gate_is_off_by_default_and_env_gated() {
     // 默认关闭：未设置 / 空串 / 0 / 无关值都不落盘

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -401,6 +402,74 @@ class VideoNameTest(unittest.TestCase):
         self.assertTrue(bsend_media.is_video_file_name("movie.MKV"))
         self.assertFalse(bsend_media.is_video_file_name("BDMV/PLAYLIST/00000.mpls"))
         self.assertFalse(bsend_media.is_video_file_name("poster.jpg"))
+
+
+class UploadCacheTest(unittest.TestCase):
+    def test_key_separates_uploaders_and_roundtrips(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = root / "a.jpg"
+            second = root / "b.jpg"
+            first.write_bytes(b"same")
+            second.write_bytes(b"other")
+            self.assertEqual(
+                bsend_media.upload_cache_key("pixhost", bsend_media.file_sha256(first)),
+                bsend_media.upload_cache_key("pixhost", bsend_media.file_sha256(first)),
+            )
+            self.assertNotEqual(
+                bsend_media.file_sha256(first), bsend_media.file_sha256(second)
+            )
+            cache_path = root / "screenshot-uploads.json"
+            cache = {"pixhost:abc": "https://img3.pixhost.to/images/1/a.jpg"}
+            bsend_media.save_upload_cache(cache_path, cache)
+            self.assertEqual(bsend_media.load_upload_cache(cache_path), cache)
+            self.assertEqual(bsend_media.load_upload_cache(root / "missing.json"), {})
+
+    def test_corrupt_or_foreign_entries_are_not_trusted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / "bad.json"
+            bad.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bsend_media.load_upload_cache(bad)
+            mixed = root / "mixed.json"
+            mixed.write_text(
+                json.dumps({"ok": "https://img3.pixhost.to/a.jpg", "bad": "file:///x"}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                bsend_media.load_upload_cache(mixed),
+                {"ok": "https://img3.pixhost.to/a.jpg"},
+            )
+
+
+class RetryTest(unittest.TestCase):
+    @patch("bsend_media.time.sleep")
+    @patch("bsend_media.requests.request")
+    def test_retries_server_errors_then_returns_success(self, request, sleep) -> None:
+        request.side_effect = [
+            SimpleNamespace(status_code=503),
+            SimpleNamespace(status_code=500),
+            SimpleNamespace(status_code=200),
+        ]
+        response = bsend_media.request_with_retry("POST", "https://example.test", attempts=3)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    @patch("bsend_media.time.sleep")
+    @patch("bsend_media.requests.request")
+    def test_does_not_retry_forbidden_or_not_found(self, request, sleep) -> None:
+        for status in (403, 404):
+            with self.subTest(status=status):
+                request.reset_mock()
+                request.return_value = SimpleNamespace(status_code=status)
+                response = bsend_media.request_with_retry(
+                    "GET", "https://example.test", attempts=3
+                )
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(request.call_count, 1)
+        sleep.assert_not_called()
 
 
 class AtomicJsonTest(unittest.TestCase):
