@@ -2575,6 +2575,177 @@ fn local_media_file(cfg: &Config, req: &ReseedRequest) -> Option<PathBuf> {
     crate::mediainfo::pick_media_file(std::path::Path::new(&path))
 }
 
+/// 豆影 JSON 里的剧情字段。接口失败时可能没有 success 或直接给 error。
+#[derive(Debug, serde::Deserialize)]
+struct DoubanInfoResponse {
+    #[serde(default)]
+    success: Option<bool>,
+    #[serde(default)]
+    summary: Option<String>,
+}
+
+fn doubaninfo_summary_from_json(text: &str) -> Option<String> {
+    let body: DoubanInfoResponse = serde_json::from_str(text).ok()?;
+    if body.success == Some(false) {
+        return None;
+    }
+    body.summary
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// 豆影免 Key 网页接口返回 BBCode；剧情在 `◎简　　介` 段，遇到下一个 `◎` 段结束。
+fn doubaninfo_summary_from_bbcode(text: &str) -> Option<String> {
+    let mut lines = Vec::new();
+    let mut in_summary = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("◎简") && line.contains('介') {
+            in_summary = true;
+            continue;
+        }
+        if in_summary {
+            if line.starts_with('◎') {
+                break;
+            }
+            if !line.is_empty() {
+                lines.push(line.to_string());
+            }
+        }
+    }
+    let summary = lines.join("\n").trim().to_string();
+    if summary.is_empty() {
+        None
+    } else {
+        Some(summary)
+    }
+}
+
+/// 源简介里有没有一段像样的剧情：至少 40 个汉字和 1 个句末标点。
+/// 技术行、`◎片　　名` 这类字段行不算剧情，避免把 MediaInfo 当简介。
+fn descr_has_plot(descr: &str) -> bool {
+    const SECTIONS: [&str; 7] = [
+        "【转载出处】",
+        "【制作说明】",
+        "【海报】",
+        "【简介】",
+        "【info】",
+        "【MediaInfo】",
+        "【截图】",
+    ];
+    let order: Vec<String> = SECTIONS.iter().map(|s| s.to_string()).collect();
+    let text = descr_plain_text(descr, &order);
+    let mut chinese = 0usize;
+    let mut stops = 0usize;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('◎') {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if [
+            "general",
+            "format",
+            "duration",
+            "bit rate",
+            "video",
+            "audio",
+            "subtitle",
+            "file size",
+        ]
+        .iter()
+        .any(|key| lower.contains(key))
+        {
+            continue;
+        }
+        chinese += line
+            .chars()
+            .filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c))
+            .count();
+        stops += line.chars().filter(|c| "。！？".contains(*c)).count();
+    }
+    chinese >= 40 && stops >= 1
+}
+
+fn fetch_doubaninfo_summary(cfg: &Config, lookup: &str) -> Result<Option<String>> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()?;
+    if let Some(key) = cfg.coverage.doubaninfo_key.as_deref() {
+        let response = client
+            .get(&cfg.coverage.doubaninfo_json_api)
+            .query(&[("url", lookup), ("key", key)])
+            .send()?;
+        if !response.status().is_success() {
+            bail!("豆影接口 HTTP {}", response.status());
+        }
+        return Ok(doubaninfo_summary_from_json(&response.text()?));
+    }
+    let response = client
+        .post(&cfg.coverage.doubaninfo_api)
+        .header(REFERER, "https://doubaninfo.com/")
+        .header("X-Requested-With", "XMLHttpRequest")
+        .form(&[("url", lookup), ("douban", "1")])
+        .send()?;
+    if !response.status().is_success() {
+        bail!("豆影接口 HTTP {}", response.status());
+    }
+    Ok(doubaninfo_summary_from_bbcode(&response.text()?))
+}
+
+/// 把剧情补在第一个段标题之前，保持它属于简介正文；没有段标题才追加到末尾。
+/// 不能直接追加：源简介最后一段常是【截图】，追加到后面会被段规则当成截图正文丢掉。
+fn insert_plot_summary(descr: &mut String, summary: &str) {
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return;
+    }
+    let mut at = None;
+    let mut from = 0;
+    while let Some(pos) = descr[from..].find('【') {
+        let idx = from + pos;
+        if idx == 0
+            || matches!(
+                descr.as_bytes().get(idx - 1),
+                Some(b'\n') | Some(b'>') | Some(b']')
+            )
+        {
+            at = Some(idx);
+            break;
+        }
+        from = idx + '【'.len_utf8();
+    }
+    match at {
+        Some(idx) => {
+            descr.insert_str(idx, &format!("{summary}\n\n"));
+        }
+        None => {
+            descr.push_str("\n\n");
+            descr.push_str(summary);
+        }
+    }
+}
+
+/// 源简介没有剧情时，用豆影补一段；有剧情、没条目 id 或接口失败都直接跳过。
+/// 只在 `info.descr` 末尾追加纯文本，不动源站已有文字和图片。
+fn ensure_plot(cfg: &Config, info: &mut ReleaseInfo, log: &mut dyn FnMut(&str)) {
+    if descr_has_plot(&info.descr) {
+        return;
+    }
+    let Some(lookup) = info.douban.as_deref().or(info.imdb.as_deref()) else {
+        log("豆影剧情：源页没有豆瓣/IMDb 条目，跳过");
+        return;
+    };
+    match fetch_doubaninfo_summary(cfg, lookup) {
+        Ok(Some(summary)) => {
+            insert_plot_summary(&mut info.descr, &summary);
+            log("豆影剧情：源简介没有剧情，已补一段");
+        }
+        Ok(None) => log("豆影剧情：接口没有返回剧情，保留源简介"),
+        Err(e) => log(&format!("豆影剧情跳过：{e:#}")),
+    }
+}
+
 /// 源站详情页没有 MediaInfo 块时，从本地文件生成：内容 → 成员种子 → 落地路径 → 代表视频。
 /// 失败只记提示（预检会如实报「MediaInfo 为空」），不阻断审阅。
 fn disk_mediainfo(
@@ -2856,6 +3027,14 @@ fn ensure_screenshots(
             cmd.arg("--douban").arg(douban);
         }
     }
+    cmd.env("BOX_SEND_DOUBANINFO_API", &cfg.coverage.doubaninfo_api);
+    cmd.env(
+        "BOX_SEND_DOUBANINFO_JSON_API",
+        &cfg.coverage.doubaninfo_json_api,
+    );
+    if let Some(key) = cfg.coverage.doubaninfo_key.as_deref() {
+        cmd.env("BOX_SEND_DOUBANINFO_KEY", key);
+    }
     cmd.arg("--out").arg(&out);
     let output = cmd
         .output()
@@ -2913,6 +3092,8 @@ fn prepare_released(
     }
     // 目标站标题规范先落地，后续预检、审计和提交字段看到的是同一版标题。
     info.name = normalize_title_for_site(&info.name, &req.target_site);
+    // 源简介只当底稿：没有剧情时才用豆影补一段，失败只记日志，不挡发布。
+    ensure_plot(cfg, &mut info, log);
     // 源页图片不足时，先尝试从本地视频自动抽帧并上传（只影响实际发布/审阅前的准备，
     // 失败只记日志，不挡发布），再读取程序化截图清单注入简介。
     if auto_images && extra_images_for(cfg, &req.content_key).is_none() {

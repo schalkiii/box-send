@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 import time
 from dataclasses import dataclass
@@ -63,6 +64,31 @@ def frame_scale_filter(max_width: int = DEFAULT_FRAME_MAX_WIDTH) -> str:
     if max_width == 0:
         return "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos"
     return f"scale='min(iw,{max_width})':-2:flags=lanczos"
+
+
+def doubaninfo_poster_from_text(text: str) -> str:
+    """从豆影 JSON 或免 Key BBCode 里取海报；success=false 或没有图时返回空。"""
+    stripped = text.strip()
+    if stripped.startswith("{"):
+        try:
+            data = json.loads(stripped)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or data.get("success") is False:
+            return ""
+        for key in ("poster", "cover"):
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
+    match = re.search(r"\[img\](https?://[^\s\]]+)\[/img\]", stripped, re.IGNORECASE)
+    return match.group(1).strip() if match else ""
+
+
+def doubaninfo_poster_from_json(text: str) -> str:
+    """兼容旧调用：只按 JSON 解析。"""
+    return doubaninfo_poster_from_text(text)
+
 
 _IMAGE_TYPES = (
     (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
