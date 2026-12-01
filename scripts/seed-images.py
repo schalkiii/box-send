@@ -22,12 +22,15 @@ r"""给“源站简介没有图”的种子补图：本机视频抽帧（可选�
   py -3 scripts/seed-images.py --content m:... --video ... --also-content m:...
   py -3 scripts/seed-images.py --content m:... --video ... --for-name "白色巨塔"
 
-  # 只看会抽哪几帧、不上传不写文件
+  # 只看会抽哪几帧、不上传
   py -3 scripts/seed-images.py --content m:... --video ... --dry-run
 
 说明：
   - 默认上传 pixhost.to（UBITS 明确接受；tey 也可用）。imgbox 作为可选备选。
   - 抽帧用本机 ffmpeg；脚本按常见 MoviePilot 路径找，找不到时用 FFMPEG 环境变量。
+  - 默认自动挑帧：先抽候选，再按亮度、对比度、锐度和色彩打分，避开黑场和纯色。
+  - 默认 JPG；`--format png` 输出真 PNG。HDR/杜比视界自动映射到 SDR。
+  - `--burn-subtitles` 会挑一条中文文本字幕烧进截图；图形字幕（PGS/VobSub）先不处理。
   - 写入前会保留 screenshot-overrides.json 里其他内容键。
 """
 
@@ -42,10 +45,23 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 import requests
+from bsend_media import (
+    FrameCandidate,
+    candidate_fractions,
+    choose_chinese_subtitle,
+    detect_image_type,
+    frame_stats,
+    is_hdr_stream,
+    pick_spread_candidates,
+    render_sheet,
+    score_frame,
+    select_main_videos,
+    subtitle_filter,
+    upload_pixhost_file,
+)
 
 BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
 REPO = Path(__file__).resolve().parent
@@ -53,7 +69,6 @@ OUT = Path(tempfile.gettempdir()) / "bsend-seed-images"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0"
 FFMPEG_CANDIDATES = [
     Path("C:/CommonTools/MoviePilot-v3/runtime/ffmpeg/ffmpeg.exe"),
-    Path("C:/CommonTools/MoviePilot-v3/runtime/ffmpeg/ffprobe.exe"),
 ]
 
 
@@ -69,63 +84,171 @@ def find_ffmpeg() -> tuple[Path, Path]:
     if ffmpeg and ffprobe:
         return Path(ffmpeg), Path(ffprobe)
     for p in FFMPEG_CANDIDATES:
-        sibling = p.with_name("ffprobe.exe" if p.name == "ffmpeg.exe" else "ffmpeg.exe")
-        candidate = p if p.name == "ffmpeg.exe" else sibling
-        probe = candidate.with_name("ffprobe.exe")
-        if candidate.is_file() and probe.is_file():
-            return candidate, probe
+        probe = p.with_name("ffprobe.exe")
+        if p.is_file() and probe.is_file():
+            return p, probe
     raise SystemExit("找不到 ffmpeg/ffprobe；设置 FFMPEG 环境变量指向 ffmpeg.exe")
 
 
-def duration(ffprobe: Path, video: Path) -> float:
+def probe_video(ffprobe: Path, video: Path) -> dict:
     p = subprocess.run(
-        [str(ffprobe), "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(video)],
-        capture_output=True, text=True, timeout=60, check=False,
+        [
+            str(ffprobe),
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            str(video),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
     )
+    if p.returncode != 0:
+        raise RuntimeError(f"ffprobe 失败：{video}\n{p.stderr[-800:]}")
     try:
-        return float(p.stdout.strip())
-    except ValueError:
+        return json.loads(p.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"ffprobe 返回不是 JSON：{video}") from exc
+
+
+def duration_of(probe: dict) -> float:
+    try:
+        return float((probe.get("format") or {}).get("duration") or 0)
+    except (TypeError, ValueError):
         return 0.0
 
 
-def extract_frame(ffmpeg: Path, video: Path, at: float, out: Path) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    p = subprocess.run(
-        [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.3f}",
-         "-i", str(video), "-frames:v", "1", "-vf", "scale=1280:-2",
-         "-q:v", "2", "-y", str(out)],
-        capture_output=True, text=True, timeout=240, check=False,
+def tonemap_filters(hdr: bool, mode: str) -> list[str]:
+    if not hdr or mode == "off":
+        return []
+    return [
+        "libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv",
+        (
+            "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+            "tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+        ),
+    ]
+
+
+def _run_ffmpeg(args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
     )
-    if p.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
-        raise RuntimeError(f"抽帧失败：{video} @ {at:.1f}s\n{p.stderr[-800:]}")
 
 
-def upload_pixhost(path: Path) -> str:
-    last: Exception | None = None
-    for attempt in range(6):
-        try:
-            with path.open("rb") as fh:
-                r = requests.post(
-                    "https://api.pixhost.to/images",
-                    data={"content_type": "0", "max_th_size": "420"},
-                    files={"img": (path.name, fh, "image/jpeg")},
-                    headers={"User-Agent": UA, "Accept": "application/json"},
-                    timeout=20,
-                )
-            r.raise_for_status()
-            data = r.json()
-            show = data.get("show_url") or ""
-            if not show:
-                raise RuntimeError(f"pixhost 返回没有 show_url：{data}")
-            # show 页 https://pixhost.to/show/7443/815...jpg
-            # 原图直链 https://img3.pixhost.to/images/7443/815...jpg
-            return re.sub(r"https://pixhost\.to/show/", "https://img3.pixhost.to/images/", show)
-        except Exception as e:  # noqa: BLE001 - 实测 api.pixhost.to 偶发读超时，重试可恢复
-            last = e
-            if attempt < 5:
-                time.sleep(4)
-    raise last or RuntimeError("pixhost 上传失败")
+def extract_candidate(
+    ffmpeg: Path, video: Path, at: float, hdr: bool, tonemap: str
+) -> bytes:
+    """抽一张 320x180 RGB 小图，用于打分；失败时抛错由调用方跳过。"""
+    base = [
+        str(ffmpeg),
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{at:.3f}",
+        "-i",
+        str(video),
+        "-frames:v",
+        "1",
+        "-pix_fmt",
+        "rgb24",
+        "-f",
+        "rawvideo",
+        "-",
+    ]
+    chains = [
+        [*tonemap_filters(hdr, tonemap), "scale=320:180:flags=fast_bilinear"],
+        ["scale=320:180:flags=fast_bilinear"],
+    ]
+    expected = 320 * 180 * 3
+    last = ""
+    for chain in chains:
+        cmd = list(base)
+        insert_at = cmd.index("-f")
+        cmd[insert_at:insert_at] = ["-vf", ",".join(chain)]
+        p = subprocess.run(
+            cmd,
+            capture_output=True,
+            timeout=180,
+            check=False,
+        )
+        if p.returncode == 0 and len(p.stdout) >= expected:
+            return p.stdout[:expected]
+        last = p.stderr.decode("utf-8", errors="replace")[-500:]
+    raise RuntimeError(f"候选帧抽取失败：{last}")
+
+
+def extract_frame(
+    ffmpeg: Path,
+    video: Path,
+    at: float,
+    out: Path,
+    *,
+    fmt: str,
+    hdr: bool,
+    tonemap: str,
+    subtitle: str = "",
+) -> str:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    chains: list[tuple[str, str]] = []
+
+    def add(label: str, tonemap_filter: str, burn: bool) -> None:
+        parts = [tonemap_filter] if tonemap_filter else []
+        parts.append("scale=1280:-2:flags=lanczos")
+        if burn and subtitle:
+            # -ss 在输入前会把时间戳归零；字幕滤镜按原片时间取字幕，需要把 PTS 加回去。
+            parts.append(f"setpts=PTS+{at:.6f}/TB")
+            parts.append(subtitle)
+        chain = ",".join(parts)
+        if all(chain != existing for _, existing in chains):
+            chains.append((label, chain))
+
+    for index, filter_value in enumerate(tonemap_filters(hdr, tonemap)):
+        add(("libplacebo", "zscale")[min(index, 1)], filter_value, True)
+    add("plain", "", True)
+
+    codec = (
+        ["-c:v", "png", "-compression_level", "6", "-pix_fmt", "rgb24"]
+        if fmt == "png"
+        else ["-c:v", "mjpeg", "-q:v", "2", "-pix_fmt", "yuvj420p"]
+    )
+    last = ""
+    for label, chain in chains:
+        p = _run_ffmpeg(
+            [
+                str(ffmpeg),
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                f"{at:.3f}",
+                "-i",
+                str(video),
+                "-frames:v",
+                "1",
+                "-vf",
+                chain,
+                *codec,
+                "-an",
+                "-sn",
+                "-y",
+                str(out),
+            ],
+            timeout=300,
+        )
+        if p.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+            return label
+        last = p.stderr[-800:]
+    raise RuntimeError(f"抽帧失败：{video} @ {at:.1f}s\n{last}")
 
 
 def upload_imgbox(path: Path) -> str:
@@ -143,7 +266,9 @@ def upload_imgbox(path: Path) -> str:
 
 
 def upload(path: Path, uploader: str) -> str:
-    return upload_pixhost(path) if uploader == "pixhost" else upload_imgbox(path)
+    if uploader == "pixhost":
+        return upload_pixhost_file(path, ua=UA)
+    return upload_imgbox(path)
 
 
 DOUBAN_API = "https://m.douban.com/rexxar/api/v2/{kind}/{subject}"
@@ -204,29 +329,120 @@ def resolve_content_key(source_url: str) -> str:
 
 
 def qb_videos(content_key: str) -> list[Path]:
-    """从 qB 里找该内容键对应的视频文件绝对路径（取一个已完成的种子）。"""
+    """从 qB 里找该内容键对应的全部视频文件（取一个已完成的种子）。"""
     cfg = json.loads((BASE / "boxsend.json").read_text(encoding="utf-8"))["downloader"]
     base = cfg["url"].rstrip("/")
     s = requests.Session()
     s.headers.update({"User-Agent": UA})
-    s.post(base + "/api/v2/auth/login", data={"username": cfg["username"], "password": cfg["password"]}, timeout=30).raise_for_status()
+    s.post(
+        base + "/api/v2/auth/login",
+        data={"username": cfg["username"], "password": cfg["password"]},
+        timeout=30,
+    ).raise_for_status()
     idx = json.loads((BASE / "coverage.json").read_text(encoding="utf-8"))
     entry = idx["contents"].get(content_key)
     if not entry:
         raise SystemExit(f"coverage.json 里没有内容键 {content_key}")
     for h in entry.get("torrents", {}):
         info = s.get(base + "/api/v2/torrents/info", params={"hashes": h}, timeout=30).json()
-        if not info:
+        if not info or float(info[0].get("progress") or 0) < 0.999:
             continue
         files = s.get(base + "/api/v2/torrents/files", params={"hash": h}, timeout=60).json()
-        vids = [f for f in files if f.get("name", "").lower().endswith((".mkv", ".mp4", ".ts"))]
-        if not vids:
-            continue
-        v = max(vids, key=lambda x: x.get("size", 0))
-        path = Path(info[0]["save_path"]) / Path(v["name"].replace("/", os.sep))
-        if path.is_file():
-            return [path]
+        vids = [
+            f
+            for f in files
+            if f.get("name", "").lower().endswith((".mkv", ".mp4", ".ts"))
+            and int(f.get("size") or 0) > 0
+        ]
+        paths = [
+            Path(info[0]["save_path"]) / Path(v["name"].replace("/", os.sep))
+            for v in vids
+        ]
+        existing = [path for path in paths if path.is_file()]
+        if existing:
+            return existing
     raise SystemExit("qB 里没找到这个内容键的完整视频；请用 --video 指定")
+
+
+def save_poster(data: bytes, out: Path, label: str) -> Path:
+    detected = detect_image_type(data)
+    if detected is None:
+        raise SystemExit(f"{label}不是可识别的图片（文件头不对）")
+    ext = detected[1]
+    path = Path(str(out) + ext)
+    path.write_bytes(data)
+    return path
+
+
+def parse_fractions(value: str) -> list[float]:
+    try:
+        items = [float(part.strip()) for part in value.split(",") if part.strip()]
+    except ValueError as exc:
+        raise SystemExit(f"--fractions 不是数字列表：{value}") from exc
+    if not items:
+        raise SystemExit("--fractions 不能为空")
+    for item in items:
+        if not 0 <= item <= 1:
+            raise SystemExit(f"--fractions 必须在 0 到 1 之间：{item}")
+    return items
+
+
+def choose_single_video_frames(
+    ffmpeg: Path,
+    video: Path,
+    dur: float,
+    count: int,
+    candidates: int,
+    hdr: bool,
+    tonemap: str,
+) -> list[FrameCandidate]:
+    fractions = candidate_fractions(count, candidates)
+    scored: list[FrameCandidate] = []
+    for fraction in fractions:
+        at = dur * fraction
+        try:
+            pixels = extract_candidate(ffmpeg, video, at, hdr, tonemap)
+            stats = frame_stats(pixels, 320, 180)
+            scored.append(FrameCandidate(at=at, score=score_frame(stats)))
+        except Exception as exc:  # noqa: BLE001 - 单帧失败不应让整批截图失败
+            print(f"  跳过 {at:.1f}s：{exc}", file=sys.stderr)
+    if not scored:
+        raise SystemExit(f"所有候选帧都抽不出来：{video}")
+    picked = pick_spread_candidates(scored, count, max(2.0, dur * 0.12))
+    if len(picked) < count:
+        print(f"  只挑到 {len(picked)} 帧，少于要求的 {count} 帧", file=sys.stderr)
+    return picked
+
+
+def choose_multi_video_frames(
+    ffmpeg: Path,
+    videos: list[Path],
+    probes: list[dict],
+    hdr_flags: list[bool],
+    count: int,
+    tonemap: str,
+) -> list[FrameCandidate]:
+    picked: list[FrameCandidate] = []
+    for index, video in enumerate(videos[:count]):
+        dur = duration_of(probes[index])
+        if dur <= 0:
+            raise SystemExit(f"读不到视频时长：{video}")
+        fractions = candidate_fractions(1, 3)
+        best: FrameCandidate | None = None
+        for fraction in fractions:
+            at = dur * fraction
+            try:
+                pixels = extract_candidate(ffmpeg, video, at, hdr_flags[index], tonemap)
+                score = score_frame(frame_stats(pixels, 320, 180))
+            except Exception as exc:  # noqa: BLE001
+                print(f"  跳过 {video.name} @ {at:.1f}s：{exc}", file=sys.stderr)
+                continue
+            if best is None or score > best.score:
+                best = FrameCandidate(at=at, score=score)
+        if best is None:
+            raise SystemExit(f"所有候选帧都抽不出来：{video}")
+        picked.append(best)
+    return picked
 
 
 def main() -> int:
@@ -236,8 +452,12 @@ def main() -> int:
     ap.add_argument("--for-name", help="按 coverage.json 内容名子串匹配，把同一批图写入所有匹配内容键")
     ap.add_argument("--find-url", help="按详情 URL 在审计/转种日志里反查内容键")
     ap.add_argument("--video", action="append", help="本地视频路径，可重复；不传则从 qB 找")
-    ap.add_argument("--count", type=int, default=3, help="单条视频抽几帧（默认 3）")
-    ap.add_argument("--fractions", default="0.15,0.5,0.85", help="单条视频抽帧时间比例")
+    ap.add_argument("--count", type=int, default=3, help="抽几张截图（默认 3）")
+    ap.add_argument("--candidates", type=int, default=0, help="单条视频先抽多少张候选来打分（默认按张数自动）")
+    ap.add_argument("--fractions", default="", help="手动指定时间比例，逗号分隔；不给则自动挑帧")
+    ap.add_argument("--format", choices=["png", "jpg"], default="jpg", help="截图真实格式（默认 jpg）")
+    ap.add_argument("--tonemap", choices=["auto", "off"], default="auto", help="HDR/杜比视界是否映射到 SDR")
+    ap.add_argument("--burn-subtitles", action="store_true", help="把一条中文文本字幕烧进截图")
     ap.add_argument("--poster-url", help="海报原图 URL（豆瓣图会带 Referer 下载）")
     ap.add_argument("--poster-file", help="本机已有海报文件，直接上传，不再下载")
     ap.add_argument("--douban", help="豆瓣条目 id 或 subject URL；自动取条目海报")
@@ -248,6 +468,7 @@ def main() -> int:
         help="提交时先剪掉源简介全部图片，只用这批图（源图本机能开、目标站打不开时用）",
     )
     ap.add_argument("--out", default=str(BASE / "screenshot-overrides.json"))
+    ap.add_argument("--sheet", help="把抽出的图写成一张本地 HTML 预览页（素材工作台）")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -256,7 +477,11 @@ def main() -> int:
         raise SystemExit("必须给 --content 或 --find-url")
     targets = [content, *args.also_content]
     if args.for_name:
-        idx = json.loads((BASE / "coverage.json").read_text(encoding="utf-8"))
+        idx_path = BASE / "coverage.json"
+        try:
+            idx = json.loads(idx_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"读不了 {idx_path}：{exc}") from exc
         matched = [
             key
             for key, entry in (idx.get("contents") or {}).items()
@@ -266,60 +491,146 @@ def main() -> int:
             raise SystemExit(f"coverage.json 里没有名字含「{args.for_name}」的内容键")
         targets.extend(matched)
     targets = list(dict.fromkeys(targets))
+
+    explicit = bool(args.video)
     videos = [Path(v) for v in args.video] if args.video else qb_videos(content)
+    if not explicit:
+        videos = select_main_videos(videos, max(1, args.count))
+    videos = videos[: max(1, args.count)] if explicit else videos
     missing = [str(v) for v in videos if not v.is_file()]
     if missing:
         raise SystemExit("视频不存在：" + ", ".join(missing))
+    if not videos:
+        raise SystemExit("没有可抽帧的视频")
 
     ffmpeg, ffprobe = find_ffmpeg()
+    probes = [probe_video(ffprobe, video) for video in videos]
+    durations = [duration_of(probe) for probe in probes]
+    if any(duration <= 0 for duration in durations):
+        raise SystemExit("读不到视频时长：" + ", ".join(str(v) for v, d in zip(videos, durations) if d <= 0))
+    hdr_flags = [any(
+        is_hdr_stream(stream)
+        for stream in (probe.get("streams") or [])
+        if stream.get("codec_type") == "video"
+    ) for probe in probes]
+
     OUT.mkdir(parents=True, exist_ok=True)
-    shots: list[Path] = []
     safe = content.replace(":", "_")
+    suffix = ".png" if args.format == "png" else ".jpg"
 
     poster_url = args.poster_url or (douban_poster(args.douban) if args.douban else "")
     if args.poster_file and poster_url:
         raise SystemExit("--poster-file 和 --poster-url/--douban 只能选一个")
+    poster: Path | None = None
     if args.poster_file:
         src = Path(args.poster_file)
         if not src.is_file() or src.stat().st_size == 0:
             raise SystemExit(f"海报文件不存在或为空：{src}")
-        poster = OUT / f"{safe}-poster{src.suffix.lower() or '.jpg'}"
-        shutil.copyfile(src, poster)
-        shots.append(poster)
+        poster = save_poster(src.read_bytes(), OUT / f"{safe}-poster", "海报")
     elif poster_url:
-        poster = OUT / f"{safe}-poster.jpg"
         r = requests.get(
             poster_url,
             headers={"User-Agent": UA, "Referer": "https://movie.douban.com/"},
             timeout=60,
         )
         r.raise_for_status()
-        poster.write_bytes(r.content)
-        if poster.stat().st_size == 0:
+        if not r.content:
             raise SystemExit("海报下载为空")
-        shots.append(poster)
+        poster = save_poster(r.content, OUT / f"{safe}-poster", "海报")
 
-    if len(videos) == 1:
-        dur = duration(ffprobe, videos[0])
-        if dur <= 0:
-            raise SystemExit(f"读不到视频时长：{videos[0]}")
-        fractions = [float(x.strip()) for x in args.fractions.split(",") if x.strip()]
-        for i, frac in enumerate(fractions[: max(1, args.count)], 1):
-            out = OUT / f"{safe}-{i}.jpg"
-            extract_frame(ffmpeg, videos[0], dur * frac, out)
-            shots.append(out)
+    subtitle_filters: list[str] = [""] * len(videos)
+    if args.burn_subtitles:
+        for index, probe in enumerate(probes):
+            chosen = choose_chinese_subtitle(probe.get("streams") or [])
+            if chosen is None:
+                print(f"  {videos[index].name} 没找到中文文本字幕，跳过烧录", file=sys.stderr)
+                continue
+            ordinal, stream = chosen
+            subtitle_filters[index] = subtitle_filter(videos[index], ordinal)
+            title = (stream.get("tags") or {}).get("title") or stream.get("codec_name") or "字幕"
+            print(f"  {videos[index].name} 烧录字幕：{title}", file=sys.stderr)
+
+    plan: list[dict[str, object]] = []
+    if args.fractions:
+        fractions = parse_fractions(args.fractions)
+        if len(videos) == 1:
+            chosen_frames = [
+                FrameCandidate(at=durations[0] * fraction, score=0.0)
+                for fraction in fractions[: max(1, args.count)]
+            ]
+        else:
+            chosen_frames = [
+                FrameCandidate(at=durations[index] * fractions[0], score=0.0)
+                for index in range(min(len(videos), max(1, args.count)))
+            ]
+    elif len(videos) == 1:
+        chosen_frames = choose_single_video_frames(
+            ffmpeg,
+            videos[0],
+            durations[0],
+            max(1, args.count),
+            args.candidates or max(9, max(1, args.count) * 3),
+            hdr_flags[0],
+            args.tonemap,
+        )
     else:
-        for i, video in enumerate(videos[: max(1, args.count)], 1):
-            dur = duration(ffprobe, video)
-            if dur <= 0:
-                raise SystemExit(f"读不到视频时长：{video}")
-            out = OUT / f"{safe}-{i}.jpg"
-            extract_frame(ffmpeg, video, dur * 0.5, out)
-            shots.append(out)
+        chosen_frames = choose_multi_video_frames(
+            ffmpeg,
+            videos,
+            probes,
+            hdr_flags,
+            max(1, args.count),
+            args.tonemap,
+        )
 
-    print(f"内容键 {content}；抽帧 {len(shots)} 张：", file=sys.stderr)
+    shots: list[Path] = []
+    if poster is not None:
+        shots.append(poster)
+    video_index = 0
+    for index, frame in enumerate(chosen_frames, 1):
+        if len(videos) > 1:
+            video_index = min(index - 1, len(videos) - 1)
+        else:
+            video_index = 0
+        out = OUT / f"{safe}-{index}{suffix}"
+        sub = subtitle_filters[video_index] if video_index < len(subtitle_filters) else ""
+        chain = extract_frame(
+            ffmpeg,
+            videos[video_index],
+            frame.at,
+            out,
+            fmt=args.format,
+            hdr=hdr_flags[video_index],
+            tonemap=args.tonemap,
+            subtitle=sub,
+        )
+        if hdr_flags[video_index] and args.tonemap == "auto" and chain == "plain":
+            print(
+                f"  {videos[video_index].name} HDR 映射失败，已退回普通缩放",
+                file=sys.stderr,
+            )
+        shots.append(out)
+        plan.append(
+            {
+                "video": str(videos[video_index]),
+                "at": round(frame.at, 3),
+                "score": round(frame.score, 4),
+                "hdr": hdr_flags[video_index],
+                "subtitles": bool(sub),
+                "chain": chain,
+            }
+        )
+
+    print(f"内容键 {content}；生成 {len(shots)} 张素材：", file=sys.stderr)
     for p in shots:
         print(f"  {p} ({p.stat().st_size} 字节)", file=sys.stderr)
+    sheet_path = ""
+    if args.sheet:
+        sheet = Path(args.sheet)
+        sheet.parent.mkdir(parents=True, exist_ok=True)
+        sheet.write_text(render_sheet(content, shots, plan), encoding="utf-8")
+        sheet_path = str(sheet)
+        print(f"素材预览页：{sheet}", file=sys.stderr)
     if args.dry_run:
         print(
             json.dumps(
@@ -329,6 +640,9 @@ def main() -> int:
                     "content": content,
                     "contents": targets,
                     "local": [str(p) for p in shots],
+                    "plan": plan,
+                    "format": args.format,
+                    "sheet": sheet_path,
                 },
                 ensure_ascii=False,
             )
@@ -341,12 +655,15 @@ def main() -> int:
         print(f"  {p.name} -> {u}", file=sys.stderr)
 
     out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     old = {}
     if out.exists():
         try:
             old = json.loads(out.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             raise SystemExit(f"{out} 不是合法 JSON，拒绝覆盖：{e}")
+    if not isinstance(old, dict):
+        raise SystemExit(f"{out} 顶层不是对象，拒绝覆盖")
     for key in targets:
         old[key] = {"images": urls, "replace": True} if args.replace else urls
     out.write_text(json.dumps(old, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -359,6 +676,9 @@ def main() -> int:
                 "images": urls,
                 "replace": args.replace,
                 "manifest": str(out),
+                "plan": plan,
+                "format": args.format,
+                "sheet": sheet_path,
             },
             ensure_ascii=False,
         )

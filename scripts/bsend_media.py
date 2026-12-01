@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""BoxSend 维护脚本共用的图片与截图工具。
+
+图片部分按文件头认类型、传 pixhost 并返回可用直链；截图部分提供候选帧
+打分、剧集正片选择、中文字幕判断和本地素材预览页。pixhost 的 show 页和
+缩略图节点不一定是 img3，必须用接口返回的 th_url 反推。
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import time
+from dataclasses import dataclass
+from html import escape
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+import requests
+
+UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+)
+
+_IMAGE_TYPES = (
+    (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
+    (b"\xff\xd8\xff", "image/jpeg", ".jpg"),
+    (b"GIF87a", "image/gif", ".gif"),
+    (b"GIF89a", "image/gif", ".gif"),
+    (b"BM", "image/bmp", ".bmp"),
+    (b"II*\x00", "image/tiff", ".tif"),
+    (b"MM\x00*", "image/tiff", ".tif"),
+)
+
+_PIXHOST_SHOW = re.compile(r"^https?://pixhost\.(to|cc)/show/(.+)$", re.IGNORECASE)
+_PIXHOST_THUMB_HOST = re.compile(
+    r"^t(\d+)\.pixhost\.(to|cc)$", re.IGNORECASE
+)
+
+
+def detect_image_type(data: bytes) -> tuple[str, str] | None:
+    """按文件头返回 (Content-Type, 扩展名)；认不出返回 None。"""
+    for magic, mime, ext in _IMAGE_TYPES:
+        if data.startswith(magic):
+            return mime, ext
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        brand = data[8:12]
+        if brand in (b"avif", b"avis"):
+            return "image/avif", ".avif"
+        if brand in (b"heic", b"heix", b"mif1", b"msf1"):
+            return "image/heic", ".heic"
+    return None
+
+
+def image_name_with_real_ext(name: str, data: bytes) -> tuple[str, str, str]:
+    """返回 (上传文件名, Content-Type, 扩展名)，文件名后缀按真实字节纠正。"""
+    detected = detect_image_type(data)
+    if detected is None:
+        raise ValueError(f"认不出图片格式或文件头不合法：{name}")
+    mime, ext = detected
+    stem = Path(name).stem or "image"
+    return f"{stem}{ext}", mime, ext
+
+
+def pixhost_direct_url(show_url: str, th_url: str = "", ext: str = "") -> str:
+    """把 pixhost 接口回包转成原图直链。
+
+    th_url 形如 https://t2.pixhost.to/thumbs/7443/815....jpg，
+    原图应回到 https://img2.pixhost.to/images/7443/815....jpg。
+    只有 show_url 时才退回 img3，保持旧行为并避免把节点写死在新上传里。
+    ext 给出真实扩展名时会纠正 URL 后缀，防止接口给 .jpg 但内容是 PNG。
+    """
+    if th_url:
+        parsed = urlsplit(th_url)
+        host_match = _PIXHOST_THUMB_HOST.match(parsed.hostname or "")
+        if host_match:
+            node, tld = host_match.groups()
+            path = parsed.path
+            if path.startswith("/thumbs/"):
+                path = "/images/" + path[len("/thumbs/") :]
+            elif not path.startswith("/images/"):
+                path = "/images" + path
+            if ext:
+                path = str(Path(path).with_suffix(ext)).replace("\\", "/")
+            return urlunsplit(
+                ("https", f"img{node}.pixhost.{tld}", path, parsed.query, "")
+            )
+        if parsed.hostname and parsed.hostname.startswith("img"):
+            path = parsed.path
+            if ext:
+                path = str(Path(path).with_suffix(ext)).replace("\\", "/")
+            return urlunsplit(("https", parsed.hostname, path, parsed.query, ""))
+
+    match = _PIXHOST_SHOW.match(show_url.strip())
+    if not match:
+        raise ValueError(f"pixhost 没有可识别的 show_url/th_url：{show_url!r}")
+    tld, tail = match.groups()
+    if ext:
+        tail = str(Path(tail).with_suffix(ext)).replace("\\", "/")
+    return f"https://img3.pixhost.{tld}/images/{tail}"
+
+
+def upload_pixhost_bytes(
+    data: bytes,
+    name: str,
+    *,
+    ua: str = UA,
+    timeout: int = 120,
+    attempts: int = 6,
+    sleep_secs: float = 4.0,
+) -> str:
+    """上传一张图片到 pixhost，返回原图直链；类型和文件名按真实字节纠正。"""
+    safe_name, mime, ext = image_name_with_real_ext(name, data)
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            response = requests.post(
+                "https://api.pixhost.to/images",
+                data={"content_type": "0", "max_th_size": "420"},
+                files={"img": (safe_name, io.BytesIO(data), mime)},
+                headers={"User-Agent": ua, "Accept": "application/json"},
+                timeout=timeout,
+            )
+            response.raise_for_status()
+            payload = response.json() or {}
+            show = str(payload.get("show_url") or "")
+            thumb = str(payload.get("th_url") or "")
+            if not show and not thumb:
+                raise RuntimeError(f"pixhost 返回没有 show_url/th_url：{payload}")
+            return pixhost_direct_url(show, thumb, ext)
+        except Exception as exc:  # noqa: BLE001 - 网络接口偶发超时，重试可恢复
+            last = exc
+            if attempt + 1 < attempts:
+                time.sleep(sleep_secs)
+    raise last or RuntimeError("pixhost 上传失败")
+
+
+def upload_pixhost_file(path: Path, *, ua: str = UA) -> str:
+    data = path.read_bytes()
+    return upload_pixhost_bytes(data, path.name, ua=ua)
+
+
+# ---------------------------------------------------------------------------
+# 截图选帧与视频选择：纯计算，方便本地测试，不依赖 ffmpeg。
+# ---------------------------------------------------------------------------
+
+EPISODE = re.compile(
+    r"(?:^|[^A-Za-z0-9])S(\d{1,2})[ ._-]*E(\d{1,3})(?:[^0-9]|$)", re.IGNORECASE
+)
+EPISODE_X = re.compile(
+    r"(?:^|[^A-Za-z0-9])(\d{1,2})x(\d{1,3})(?:[^0-9]|$)", re.IGNORECASE
+)
+EXTRAS = re.compile(
+    r"(?i)(sample|trailer|featurette|extras?|behind[ ._-]?the[ ._-]?scenes|menu|interview)"
+)
+
+
+def episode_of(name: str) -> tuple[int, int] | None:
+    text = Path(name).stem
+    match = EPISODE.search(text) or EPISODE_X.search(text)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def select_main_videos(paths: list[Path], limit: int) -> list[Path]:
+    """按剧集号选正片；没有剧集号时按体积从大到小。
+
+    剧集包优先第一季第一集，再按季/集顺序往后取；花絮、样板、菜单
+    在正片足够时排除，避免拿最大文件抽到预告片。
+    """
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for path in paths:
+        key = str(path).casefold()
+        if key not in seen:
+            seen.add(key)
+            unique.append(path)
+
+    episodes = [(path, episode_of(path.name)) for path in unique]
+    main_episodes = [
+        (path, ep)
+        for path, ep in episodes
+        if ep is not None and not EXTRAS.search(path.stem)
+    ]
+    if main_episodes:
+        main_episodes.sort(
+            key=lambda item: (item[1][0], item[1][1], item[0].name.casefold())
+        )
+        chosen = [path for path, _ in main_episodes]
+        if len(chosen) < limit:
+            extras = [
+                path
+                for path, ep in episodes
+                if ep is None or EXTRAS.search(path.stem)
+            ]
+            chosen.extend(sorted(extras, key=lambda p: p.stat().st_size, reverse=True))
+    elif any(ep is not None for _, ep in episodes):
+        # 只有带集号的预告/花絮时，退回收体积最大的，至少能出图。
+        chosen = sorted(unique, key=lambda p: p.stat().st_size, reverse=True)
+    else:
+        chosen = sorted(unique, key=lambda p: p.stat().st_size, reverse=True)
+
+    if len(chosen) > limit:
+        chosen = chosen[:limit]
+    return chosen
+
+
+def candidate_fractions(count: int, candidates: int) -> list[float]:
+    """在 8%–92% 之间均匀铺候选点，避开片头和片尾字幕。"""
+    total = max(count, min(candidates, 24))
+    return [0.08 + 0.84 * (index + 0.5) / total for index in range(total)]
+
+
+def frame_stats(pixels: bytes, width: int, height: int) -> dict[str, float]:
+    """从 RGB24 原始帧算亮度、对比度、锐度和色彩丰富度。"""
+    if width <= 1 or height <= 1:
+        raise ValueError("帧尺寸太小")
+    expected = width * height * 3
+    if len(pixels) < expected:
+        raise ValueError(f"帧数据不足：{len(pixels)} < {expected}")
+
+    total = width * height
+    luma = [0.0] * total
+    sum_luma = 0.0
+    sum_color = 0.0
+    for index in range(total):
+        base = index * 3
+        red, green, blue = pixels[base], pixels[base + 1], pixels[base + 2]
+        value = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        luma[index] = value
+        sum_luma += value
+        sum_color += abs(red - green) + abs((red + green) / 2 - blue)
+
+    mean = sum_luma / total
+    variance = sum((value - mean) ** 2 for value in luma) / total
+    gradient = 0.0
+    gradient_count = 0
+    for y in range(height):
+        row = y * width
+        for x in range(width):
+            value = luma[row + x]
+            if x:
+                gradient += abs(value - luma[row + x - 1])
+                gradient_count += 1
+            if y:
+                gradient += abs(value - luma[row - width + x])
+                gradient_count += 1
+
+    return {
+        "mean": mean,
+        "contrast": variance**0.5,
+        "sharpness": gradient / max(1, gradient_count),
+        "colorfulness": sum_color / total,
+    }
+
+
+def score_frame(stats: dict[str, float]) -> float:
+    """亮度接近中灰、对比和锐度足够、颜色不灰的帧得分更高。"""
+    mean = stats.get("mean", 0.0)
+    contrast = stats.get("contrast", 0.0)
+    sharpness = stats.get("sharpness", 0.0)
+    color = stats.get("colorfulness", 0.0)
+
+    brightness = max(0.0, 1.0 - abs(mean - 118.0) / 118.0)
+    score = (
+        0.30 * brightness
+        + 0.30 * min(contrast / 58.0, 1.0)
+        + 0.25 * min(sharpness / 18.0, 1.0)
+        + 0.15 * min(color / 70.0, 1.0)
+    )
+    if mean < 18.0 or mean > 238.0 or contrast < 6.0:
+        score *= 0.08
+    return score
+
+
+@dataclass(frozen=True)
+class FrameCandidate:
+    at: float
+    score: float
+
+
+def pick_spread_candidates(
+    candidates: list[FrameCandidate], count: int, min_gap: float
+) -> list[FrameCandidate]:
+    """先按得分贪心选，再保证时间间隔；不够时放宽间隔补齐。"""
+    if count <= 0 or not candidates:
+        return []
+    ordered = sorted(candidates, key=lambda item: (-item.score, item.at))
+    picked: list[FrameCandidate] = []
+    for gap in (min_gap, min_gap / 2, 0.0):
+        for item in ordered:
+            if len(picked) >= count:
+                break
+            if item in picked:
+                continue
+            if gap <= 0 or all(abs(item.at - other.at) >= gap for other in picked):
+                picked.append(item)
+        if len(picked) >= count:
+            break
+    return sorted(picked, key=lambda item: item.at)[:count]
+
+
+TEXT_SUBTITLE_CODECS = {
+    "subrip",
+    "srt",
+    "ass",
+    "ssa",
+    "mov_text",
+    "webvtt",
+    "text",
+    "microdvd",
+}
+CHINESE_LANGS = {
+    "chi",
+    "zho",
+    "zh",
+    "chs",
+    "cht",
+    "chinese",
+    "zh-cn",
+    "zh-tw",
+    "zh-hk",
+    "zh-hans",
+    "zh-hant",
+}
+
+
+def is_text_subtitle(stream: dict) -> bool:
+    codec = str(stream.get("codec_name") or "").lower()
+    if codec in TEXT_SUBTITLE_CODECS:
+        return True
+    return "text" in codec and "pgs" not in codec and "dvd" not in codec
+
+
+def is_chinese_subtitle(stream: dict) -> bool:
+    tags = stream.get("tags") or {}
+    language = str(tags.get("language") or stream.get("language") or "").lower()
+    language = language.replace("_", "-")
+    title = str(tags.get("title") or "")
+    if language in CHINESE_LANGS:
+        return True
+    title_lower = title.lower()
+    return any(
+        word in title_lower
+        for word in ("中", "简", "繁", "chinese", "mandarin")
+    )
+
+
+def choose_chinese_subtitle(streams: list[dict]) -> tuple[int, dict] | None:
+    """返回 (字幕序号, 流信息)；序号是字幕流内部的 0 基序号。"""
+    subtitles = [
+        stream for stream in streams if stream.get("codec_type") == "subtitle"
+    ]
+    for ordinal, stream in enumerate(subtitles):
+        if is_text_subtitle(stream) and is_chinese_subtitle(stream):
+            return ordinal, stream
+    return None
+
+
+def is_hdr_stream(stream: dict) -> bool:
+    transfer = str(stream.get("color_transfer") or "").lower()
+    if transfer in {"smpte2084", "arib-std-b67"}:
+        return True
+    codec_tag = str(stream.get("codec_tag_string") or "").lower()
+    if codec_tag in {"dvh1", "dvhe", "dva1", "dvav"}:
+        return True
+    side_data = stream.get("side_data_list") or []
+    for item in side_data:
+        kind = str(item.get("side_data_type") or "").lower()
+        if "dovi" in kind or "dolby vision" in kind:
+            return True
+    return False
+
+
+def escape_subtitle_path(path: Path) -> str:
+    text = str(path).replace("\\", "/")
+    return text.replace(":", "\\:").replace("'", "\\'")
+
+
+def subtitle_filter(video: Path, ordinal: int, style: bool = True) -> str:
+    """生成 ffmpeg subtitles 滤镜；ordinal 是字幕流内部的 0 基序号。"""
+    base = f"subtitles=filename='{escape_subtitle_path(video)}':si={ordinal}"
+    if style:
+        return base + ":force_style='FontName=Microsoft YaHei,FontSize=22,Outline=1,Shadow=0'"
+    return base
+
+
+def render_sheet(content: str, images: list[Path], plan: list[dict]) -> str:
+    """生成本地素材预览页；图片用 file:// 直链，浏览器直接打开即可。"""
+    cards = []
+    for path in images:
+        uri = path.resolve().as_uri()
+        cards.append(
+            f'<figure><img src="{escape(uri)}" alt="{escape(path.name)}">'
+            f"<figcaption>{escape(path.name)}</figcaption></figure>"
+        )
+    rows = []
+    for item in plan:
+        rows.append(
+            "<tr>"
+            f"<td>{escape(str(item.get('video', '')))}</td>"
+            f"<td>{item.get('at', '')}</td>"
+            f"<td>{item.get('score', '')}</td>"
+            f"<td>{escape(str(item.get('chain', '')))}</td>"
+            f"<td>{'是' if item.get('subtitles') else '否'}</td>"
+            f"<td>{'是' if item.get('hdr') else '否'}</td>"
+            "</tr>"
+        )
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>BoxSend 素材预览 {escape(content)}</title>
+<style>
+body {{ font-family: system-ui, sans-serif; margin: 24px; background: #f6f6f6; color: #222; }}
+.grid {{ display: flex; flex-wrap: wrap; gap: 16px; }}
+figure {{ margin: 0; background: #fff; padding: 8px; border-radius: 8px; }}
+img {{ max-width: 420px; height: auto; display: block; }}
+figcaption {{ font-size: 12px; color: #666; margin-top: 6px; }}
+table {{ border-collapse: collapse; margin-top: 20px; background: #fff; }}
+td, th {{ border: 1px solid #ddd; padding: 6px 10px; font-size: 13px; }}
+</style>
+<h1>素材预览：{escape(content)}</h1>
+<div class="grid">{''.join(cards)}</div>
+<table><thead><tr><th>视频</th><th>秒</th><th>得分</th><th>处理链</th><th>字幕</th><th>HDR</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table>
+</html>
+"""

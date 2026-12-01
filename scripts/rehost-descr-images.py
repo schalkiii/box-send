@@ -6,19 +6,17 @@
 
 用法：
   py -3 scripts/rehost-descr-images.py --descr-file in.txt --out-file out.txt
-  py -3 scripts/rehost-descr-images.py --descr-file in.txt --out-file out.txt --apply-check
 """
 
 from __future__ import annotations
 
 import argparse
-import io
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 import requests
+from bsend_media import detect_image_type, upload_pixhost_bytes
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -52,22 +50,13 @@ def fetch(url: str, referer: str) -> bytes:
         raise RuntimeError(f"不是图片：{ct}")
     if len(r.content) < 1024:
         raise RuntimeError(f"图片太小：{len(r.content)} 字节")
+    if detect_image_type(r.content) is None:
+        raise RuntimeError("下载内容不是可识别的图片（文件头不对）")
     return r.content
 
 
 def upload_pixhost(data: bytes, name: str) -> str:
-    r = requests.post(
-        "https://api.pixhost.to/images",
-        data={"content_type": "0", "max_th_size": "420"},
-        files={"img": (name, io.BytesIO(data), "image/jpeg")},
-        headers={"User-Agent": UA, "Accept": "application/json"},
-        timeout=120,
-    )
-    r.raise_for_status()
-    show = (r.json() or {}).get("show_url") or ""
-    if not show:
-        raise RuntimeError(f"pixhost 返回没有 show_url：{r.text[:200]}")
-    return re.sub(r"https://pixhost\.to/show/", "https://img3.pixhost.to/images/", show)
+    return upload_pixhost_bytes(data, name, ua=UA)
 
 
 def main() -> int:
@@ -84,25 +73,28 @@ def main() -> int:
         return 2
 
     mapping: dict[str, str] = {}
-    with tempfile.TemporaryDirectory() as td:
-        for i, url in enumerate(urls, 1):
-            if "pixhost.to/" in url:
-                print(f"[{i}/{len(urls)}] 已是 pixhost，跳过 {url}")
-                continue
-            print(f"[{i}/{len(urls)}] 下载 {url}")
-            data = fetch(url, args.referer)
-            local = Path(td) / f"{i}.jpg"
-            local.write_bytes(data)
-            print(f"        {len(data)} 字节，转存 pixhost")
-            new = upload_pixhost(data, f"descr-{i}.jpg")
-            mapping[url] = new
-            print(f"        -> {new}")
+    for i, url in enumerate(urls, 1):
+        if "pixhost.to/" in url or "pixhost.cc/" in url:
+            print(f"[{i}/{len(urls)}] 已是 pixhost，跳过 {url}")
+            continue
+        print(f"[{i}/{len(urls)}] 下载 {url}")
+        data = fetch(url, args.referer)
+        print(f"        {len(data)} 字节，转存 pixhost")
+        new = upload_pixhost(data, f"descr-{i}.jpg")
+        mapping[url] = new
+        print(f"        -> {new}")
 
     out = text
     for old, new in mapping.items():
         out = out.replace(old, new)
-    left = [u for u in images(out) if "pixhost.to/" not in u]
-    Path(args.out_file).write_text(out, encoding="utf-8", newline="")
+    left = [
+        u
+        for u in images(out)
+        if "pixhost.to/" not in u and "pixhost.cc/" not in u
+    ]
+    out_path = Path(args.out_file)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(out, encoding="utf-8", newline="")
     print(f"替换 {len(mapping)} 张；剩余非 pixhost {len(left)} 张 -> {args.out_file}")
     for u in left:
         print(f"  残留 {u}")
