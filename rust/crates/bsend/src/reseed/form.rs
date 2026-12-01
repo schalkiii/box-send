@@ -2443,9 +2443,11 @@ pub(super) fn blocked_image_host(src: &str, site_url: &str) -> bool {
 }
 
 /// 本机抽帧后上传到 pixhost 的图是发布时注入的可信资产，不参与死图探测。
+/// gifyu 的图片节点只对浏览器 TLS 友好，Python/OpenSSL 探活会误判；手工用它
+/// 传大图时也不要让本机探活把图剪掉（站点侧能否显示需单独看审核结果）。
 pub(super) fn trusted_image_host(src: &str) -> bool {
     let lower = src.to_ascii_lowercase();
-    lower.contains("pixhost.to/") || lower.contains("pixhost.cc/")
+    lower.contains("pixhost.to/") || lower.contains("pixhost.cc/") || lower.contains("gifyu.com/")
 }
 
 /// 剪掉简介里不可访问的 `<img>`（预审逐图校验；只处理绝对 URL）。

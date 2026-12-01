@@ -84,6 +84,97 @@ class FakeResponse:
         return self.payload
 
 
+class UploadSizeTest(unittest.TestCase):
+    def test_limits_are_decimal_bytes(self) -> None:
+        self.assertEqual(bsend_media.upload_limit("pixhost"), 10_000_000)
+        self.assertEqual(bsend_media.upload_limit("imgbox"), 10_000_000)
+        self.assertEqual(bsend_media.upload_limit("gifyu"), 100_000_000)
+        with self.assertRaises(ValueError):
+            bsend_media.upload_limit("unknown")
+
+    def test_oversize_is_rejected_before_network(self) -> None:
+        with patch("bsend_media.requests.post") as post, self.assertRaises(ValueError):
+            bsend_media.upload_pixhost_bytes(
+                b"x" * (bsend_media.upload_limit("pixhost") + 1), "big.jpg"
+            )
+        post.assert_not_called()
+
+    def test_frame_scale_keeps_4k_and_can_keep_original(self) -> None:
+        self.assertEqual(
+            bsend_media.frame_scale_filter(3840),
+            "scale='min(iw,3840)':-2:flags=lanczos",
+        )
+        self.assertIn("trunc(iw/2)", bsend_media.frame_scale_filter(0))
+        self.assertEqual(
+            bsend_media.frame_scale_filter(1920),
+            "scale='min(iw,1920)':-2:flags=lanczos",
+        )
+        with self.assertRaises(ValueError):
+            bsend_media.frame_scale_filter(-1)
+
+
+class GifyuUploadTest(unittest.TestCase):
+    class Page:
+        text = '<script>PF.obj.config.auth_token = "token-123";</script>\n' \
+               '<script>PF.obj.config.json_api = "https://gifyu.com/json";</script>'
+
+        def raise_for_status(self) -> None:
+            return None
+
+    class Reply:
+        text = ""
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"image": {"url": "https://s15.gifyu.com/images/abc.png"}}
+
+    class Session:
+        def __init__(self) -> None:
+            self.headers = {}
+            self.proxies = {}
+            self.posted = None
+
+        def get(self, url: str, timeout: int = 30) -> GifyuUploadTest.Page:
+            return GifyuUploadTest.Page()
+
+        def post(self, url: str, **kwargs) -> GifyuUploadTest.Reply:
+            self.posted = (url, kwargs)
+            return GifyuUploadTest.Reply()
+
+    def test_uses_page_token_and_returns_direct_url(self) -> None:
+        session = self.Session()
+        with patch("bsend_media._gifyu_session", return_value=session):
+            url = bsend_media.upload_gifyu_bytes(
+                b"\x89PNG\r\n\x1a\nrest", "shot.jpg"
+            )
+        self.assertEqual(url, "https://s15.gifyu.com/images/abc.png")
+        api, kwargs = session.posted
+        self.assertEqual(api, "https://gifyu.com/json")
+        self.assertEqual(kwargs["data"]["auth_token"], "token-123")
+        self.assertEqual(kwargs["data"]["action"], "upload")
+        self.assertEqual(kwargs["data"]["nsfw"], "0")
+        name, _, mime = kwargs["files"]["source"]
+        self.assertEqual((name, mime), ("shot.png", "image/png"))
+
+    def test_missing_token_fails_before_post(self) -> None:
+        class EmptyPage:
+            text = "<html>blocked</html>"
+
+            def raise_for_status(self) -> None:
+                return None
+
+        session = self.Session()
+        session.get = lambda url, timeout=30: EmptyPage()
+        with patch("bsend_media._gifyu_session", return_value=session), \
+                self.assertRaises(RuntimeError):
+            bsend_media.upload_gifyu_bytes(
+                b"\x89PNG\r\n\x1a\nrest", "shot.png"
+            )
+        self.assertIsNone(session.posted)
+
+
 class PixhostUploadTest(unittest.TestCase):
     def test_upload_uses_real_mime_and_node(self) -> None:
         response = FakeResponse(

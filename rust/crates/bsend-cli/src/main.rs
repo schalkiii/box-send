@@ -80,7 +80,15 @@ fn main() -> Result<()> {
             yes,
             only,
             site,
-        } => cmd_reseed(&cfg, draft, yes, only.as_deref(), site.as_deref()),
+            auto_images,
+        } => cmd_reseed(
+            &cfg,
+            draft,
+            yes,
+            only.as_deref(),
+            site.as_deref(),
+            auto_images,
+        ),
         Cmd::Pull {
             site,
             url,

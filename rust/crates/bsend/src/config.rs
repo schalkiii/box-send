@@ -135,6 +135,8 @@ pub struct CoverageSettings {
     pub skip_post_check: bool,
     /// 加入下载器时 skip_checking=true（默认 false）：跳过哈希校验
     pub skip_hash_check: bool,
+    /// 发种前从本地视频自动抽帧并上传图床（默认 true）；找不到脚本/视频时退回源图。
+    pub auto_screenshots: bool,
     /// 同一内容 + 同一站点的失败重试冷却小时数（0 = 不冷却，默认 0）。
     /// 手动作业下重试由人决定，冷却只会挡住刚修好问题的验证；需要防连击时
     /// 在 `assist.backoffHours` 填一个小时间数。
@@ -185,6 +187,7 @@ impl Default for CoverageSettings {
             reseed_publish_enabled: false,
             skip_post_check: false,
             skip_hash_check: false,
+            auto_screenshots: true,
             backoff_hours: 0,
             archive_days: 30,
             max_concurrent_sites: 4,
@@ -467,6 +470,7 @@ impl Config {
             reseed_publish_enabled: v_bool(&assist, "publishEnabled", d.reseed_publish_enabled),
             skip_post_check: v_bool(&assist, "skipPostCheck", d.skip_post_check),
             skip_hash_check: v_bool(&assist, "skipHashCheck", d.skip_hash_check),
+            auto_screenshots: v_bool(&assist, "autoScreenshots", d.auto_screenshots),
             archive_days: v_i64(&assist, "archiveDays", d.archive_days).max(0),
             max_concurrent_sites: (v_i64(
                 &assist,
@@ -982,6 +986,7 @@ mod tests {
         assert_eq!(cfg.coverage.miss_ttl_days, 3);
         assert_eq!(cfg.coverage.jitter_sec, 3.0);
         assert!(cfg.coverage.auto_accept_same_files);
+        assert!(cfg.coverage.auto_screenshots);
         assert_eq!(cfg.coverage.reseed_mode, ReseedMode::Draft);
         // 索引路径跟 dataDir
         assert_eq!(

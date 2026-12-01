@@ -23,6 +23,47 @@ UA = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 
+# 各图床的单图上限，单位字节。Pixhost 官方 API 文档写 10 MB；imgbox 实测
+# 也是 10 MB；gifyu 首页写 100 MB。用十进制上界，避免 10 MiB 的歧义。
+UPLOAD_LIMITS = {
+    "pixhost": 10_000_000,
+    "imgbox": 10_000_000,
+    "gifyu": 100_000_000,
+}
+DEFAULT_FRAME_MAX_WIDTH = 3840
+
+
+def upload_limit(uploader: str) -> int:
+    """返回图床的单图上限；未知图床直接报错，避免绕过检查。"""
+    try:
+        return UPLOAD_LIMITS[uploader]
+    except KeyError as exc:
+        raise ValueError(f"未知图床：{uploader}") from exc
+
+
+def ensure_upload_size(size: int, uploader: str, label: str = "") -> None:
+    """上传前检查字节数；超限时给出可执行的缩图建议。"""
+    limit = upload_limit(uploader)
+    if size > limit:
+        name = label or "图片"
+        raise ValueError(
+            f"{name} 为 {size:,} 字节，超过 {uploader} 单图上限 {limit:,} 字节；"
+            "请改用 --format jpg、降低 --max-width，或换用 gifyu"
+        )
+
+
+def frame_scale_filter(max_width: int = DEFAULT_FRAME_MAX_WIDTH) -> str:
+    """生成截图缩放滤镜。
+
+    max_width 为 0 时保留原分辨率；大于 0 时只缩小、不放大，并保证高度为偶数
+    （JPG 的 yuvj420p 要求偶数尺寸）。默认 3840，4K 片源保持 4K，1080p 不放大。
+    """
+    if max_width < 0:
+        raise ValueError("max_width 不能是负数")
+    if max_width == 0:
+        return "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos"
+    return f"scale='min(iw,{max_width})':-2:flags=lanczos"
+
 _IMAGE_TYPES = (
     (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
     (b"\xff\xd8\xff", "image/jpeg", ".jpg"),
@@ -113,6 +154,7 @@ def upload_pixhost_bytes(
     sleep_secs: float = 4.0,
 ) -> str:
     """上传一张图片到 pixhost，返回原图直链；类型和文件名按真实字节纠正。"""
+    ensure_upload_size(len(data), "pixhost", name)
     safe_name, mime, ext = image_name_with_real_ext(name, data)
     last: Exception | None = None
     for attempt in range(attempts):
@@ -139,8 +181,95 @@ def upload_pixhost_bytes(
 
 
 def upload_pixhost_file(path: Path, *, ua: str = UA) -> str:
+    ensure_upload_size(path.stat().st_size, "pixhost", path.name)
     data = path.read_bytes()
     return upload_pixhost_bytes(data, path.name, ua=ua)
+
+
+GIFYU_BASE = "https://gifyu.com"
+
+
+def _gifyu_session(proxy: str = "") -> requests.Session:
+    session = requests.Session()
+    session.headers.update({"User-Agent": UA})
+    if proxy:
+        session.proxies.update({"http": proxy, "https": proxy})
+    return session
+
+
+def upload_gifyu_bytes(
+    data: bytes,
+    name: str,
+    *,
+    ua: str = UA,
+    timeout: int = 120,
+    proxy: str = "",
+) -> str:
+    """按 gifyu 网页上传协议传图，返回原图直链。
+
+    gifyu 是 Chevereto 3：先 GET 首页拿 auth_token，再 POST 到 json_api。
+    这是网页协议，不是公开 API；页面结构变了会明确报错。POST 不自动重试，
+    避免网络中断时重复建图。
+    """
+    ensure_upload_size(len(data), "gifyu", name)
+    safe_name, mime, _ = image_name_with_real_ext(name, data)
+    session = _gifyu_session(proxy)
+    session.headers["User-Agent"] = ua
+    try:
+        page = session.get(GIFYU_BASE + "/", timeout=30)
+        page.raise_for_status()
+    except requests.RequestException as exc:
+        raise RuntimeError(
+            "打不开 gifyu 首页；直连被挡时用 --proxy 或 BOX_SEND_IMAGE_PROXY 配代理"
+        ) from exc
+    token_match = re.search(
+        r'PF\.obj\.config\.auth_token\s*=\s*"([^"]+)"', page.text
+    )
+    api_match = re.search(r'PF\.obj\.config\.json_api\s*=\s*"([^"]+)"', page.text)
+    if not token_match or not api_match:
+        raise RuntimeError("gifyu 首页没有 auth_token/json_api（页面结构变了？）")
+    try:
+        response = session.post(
+            api_match.group(1),
+            data={
+                "action": "upload",
+                "type": "file",
+                "privacy": "public",
+                "nsfw": "0",
+                "timestamp": str(int(time.time() * 1000)),
+                "auth_token": token_match.group(1),
+            },
+            files={"source": (safe_name, io.BytesIO(data), mime)},
+            headers={
+                "Referer": GIFYU_BASE + "/",
+                "Origin": GIFYU_BASE,
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            timeout=timeout,
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        raise RuntimeError(f"gifyu 上传请求失败（未自动重试）：{exc}") from exc
+    try:
+        payload = response.json() or {}
+    except ValueError as exc:
+        raise RuntimeError(f"gifyu 返回不是 JSON：{response.text[:200]}") from exc
+    image = payload.get("image") or {}
+    direct = str(image.get("url") or "")
+    if not direct:
+        nested = image.get("image") or {}
+        direct = str(nested.get("url") or image.get("display_url") or "")
+    if not direct:
+        message = (payload.get("error") or {}).get("message") or payload
+        raise RuntimeError(f"gifyu 回包没有图片直链：{message}")
+    return direct
+
+
+def upload_gifyu_file(path: Path, *, ua: str = UA, proxy: str = "") -> str:
+    ensure_upload_size(path.stat().st_size, "gifyu", path.name)
+    return upload_gifyu_bytes(
+        path.read_bytes(), path.name, ua=ua, proxy=proxy
+    )
 
 
 # ---------------------------------------------------------------------------

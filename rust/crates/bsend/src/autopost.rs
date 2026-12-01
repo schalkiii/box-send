@@ -186,7 +186,9 @@ pub fn run_autopost(
         opts,
         Some(&torrents),
         emit,
-        &mut |cfg, req, log, throttle| reseed::review_reseed(cfg, req, log, throttle),
+        &mut |cfg, req, log, throttle| {
+            reseed::review_reseed_with_options(cfg, req, log, throttle, true)
+        },
         &mut |cfg, req, index, log, throttle, reviewed| match reviewed {
             Some(rep) => reseed::run_reseed_reviewed(cfg, &qb, req, index, log, throttle, rep),
             None => reseed::run_reseed(cfg, &qb, req, index, log, throttle),

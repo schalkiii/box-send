@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 import requests
-from bsend_media import detect_image_type, upload_pixhost_bytes
+from bsend_media import detect_image_type, ensure_upload_size, upload_pixhost_bytes
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -79,6 +79,7 @@ def main() -> int:
             continue
         print(f"[{i}/{len(urls)}] 下载 {url}")
         data = fetch(url, args.referer)
+        ensure_upload_size(len(data), "pixhost", f"简介第 {i} 张图")
         print(f"        {len(data)} 字节，转存 pixhost")
         new = upload_pixhost(data, f"descr-{i}.jpg")
         mapping[url] = new

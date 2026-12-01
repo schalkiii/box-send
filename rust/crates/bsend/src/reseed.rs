@@ -64,7 +64,10 @@ pub use form::{
     PreparedUpload, UploadResult,
 };
 use post::*;
-pub use post::{extract_posted_links, review_reseed, verify_posted, PostedLinks, ReviewReport};
+pub use post::{
+    extract_posted_links, review_reseed, review_reseed_with_options, verify_posted, PostedLinks,
+    ReviewReport,
+};
 use title::{norm_post_title, strip_site_title_badges};
 use upload::*;
 pub use upload::{prepare_upload, submit_upload, upload_release};
@@ -2552,6 +2555,26 @@ fn mediainfo_is_complete(text: &str) -> bool {
     has_duration && has_width && has_height
 }
 
+/// 在 qB 里找这段内容的一个完整视频文件，供本地 MediaInfo / 自动截图共用。
+fn local_media_file(cfg: &Config, req: &ReseedRequest) -> Option<PathBuf> {
+    let index = ContentIndex::load(&cfg.coverage_state_path());
+    let entry = index.contents.get(&req.content_key)?;
+    let (hash, _) = entry.pick_meta()?;
+    let qb = QBittorrent::new(
+        &cfg.downloader.url,
+        &cfg.downloader.username,
+        &cfg.downloader.password,
+    )
+    .ok()?;
+    let path = qb.torrent_content_path(hash).or_else(|| {
+        qb.torrent_meta(hash)
+            .ok()
+            .flatten()
+            .map(|m| join_path(&m.save_path, &m.name))
+    })?;
+    crate::mediainfo::pick_media_file(std::path::Path::new(&path))
+}
+
 /// 源站详情页没有 MediaInfo 块时，从本地文件生成：内容 → 成员种子 → 落地路径 → 代表视频。
 /// 失败只记提示（预检会如实报「MediaInfo 为空」），不阻断审阅。
 fn disk_mediainfo(
@@ -2564,27 +2587,12 @@ fn disk_mediainfo(
         log("本地 MediaInfo：索引里找不到这段内容，跳过");
         return Ok(None);
     };
-    let Some((hash, _)) = entry.pick_meta() else {
+    let Some(_) = entry.pick_meta() else {
         log("本地 MediaInfo：内容没有成员种子，跳过");
         return Ok(None);
     };
-    let qb = QBittorrent::new(
-        &cfg.downloader.url,
-        &cfg.downloader.username,
-        &cfg.downloader.password,
-    )?;
-    let path = qb.torrent_content_path(hash).or_else(|| {
-        qb.torrent_meta(hash)
-            .ok()
-            .flatten()
-            .map(|m| join_path(&m.save_path, &m.name))
-    });
-    let Some(path) = path else {
-        log("本地 MediaInfo：拿不到内容落地路径，跳过");
-        return Ok(None);
-    };
-    let Some(media) = crate::mediainfo::pick_media_file(std::path::Path::new(&path)) else {
-        log(&format!("本地 MediaInfo：目录里没找到视频文件（{path}）"));
+    let Some(media) = local_media_file(cfg, req) else {
+        log("本地 MediaInfo：拿不到完整视频，跳过");
         return Ok(None);
     };
     log(&format!("本地 MediaInfo：代表文件 {}", media.display()));
@@ -2616,10 +2624,13 @@ enum ImageOverrideValue {
         images: Vec<String>,
         #[serde(default)]
         replace: bool,
+        /// 只替换截图段，保留简介里的第一张图（通常是海报）。
+        #[serde(default)]
+        keep_poster: bool,
     },
 }
 
-fn extra_images_for(cfg: &Config, content_key: &str) -> Option<(Vec<String>, bool)> {
+fn extra_images_for(cfg: &Config, content_key: &str) -> Option<(Vec<String>, bool, bool)> {
     let path = cfg
         .coverage_state_path()
         .parent()?
@@ -2628,10 +2639,12 @@ fn extra_images_for(cfg: &Config, content_key: &str) -> Option<(Vec<String>, boo
     let map: std::collections::BTreeMap<String, ImageOverrideValue> =
         serde_json::from_str(&text).ok()?;
     match map.get(content_key)? {
-        ImageOverrideValue::Append(urls) if !urls.is_empty() => Some((urls.clone(), false)),
-        ImageOverrideValue::Replace { images, replace } if !images.is_empty() => {
-            Some((images.clone(), *replace))
-        }
+        ImageOverrideValue::Append(urls) if !urls.is_empty() => Some((urls.clone(), false, false)),
+        ImageOverrideValue::Replace {
+            images,
+            replace,
+            keep_poster,
+        } if !images.is_empty() => Some((images.clone(), *replace, *keep_poster)),
         _ => None,
     }
 }
@@ -2706,10 +2719,170 @@ pub(crate) fn strip_empty_url_wrappers(descr: &str) -> String {
     out
 }
 
+/// 剪掉第一张图之后的所有图片，保留第一张（通常是海报）和它前面的正文。
+/// 自动截图只换截图段时用；源站海报画质通常比视频抽帧更适合当封面。
+fn strip_descr_images_after_first(descr: &str) -> String {
+    let Some(end) = first_image_end(descr) else {
+        return descr.to_string();
+    };
+    let head = &descr[..end];
+    let tail = strip_descr_images(&descr[end..]);
+    format!("{head}{tail}")
+}
+
+/// 返回简介里第一张图标签的结束字节位置（支持 BBCode 和 HTML）。
+fn first_image_end(descr: &str) -> Option<usize> {
+    let lower = descr.to_ascii_lowercase();
+    let bb = lower.find("[img]").or_else(|| lower.find("[img="));
+    let html = lower.find("<img");
+    let (kind, start) = match (bb, html) {
+        (Some(b), Some(h)) if b <= h => ("bb", b),
+        (Some(_), Some(h)) => ("html", h),
+        (Some(b), None) => ("bb", b),
+        (None, Some(h)) => ("html", h),
+        (None, None) => return None,
+    };
+    if kind == "bb" {
+        let open_end = descr[start..].find(']').map(|i| start + i)?;
+        let close = descr[open_end + 1..]
+            .to_ascii_lowercase()
+            .find("[/img]")
+            .map(|i| open_end + 1 + i)?;
+        return Some(close + "[/img]".len());
+    }
+    let after = descr[start + 4..].chars().next();
+    if !matches!(after, Some(c) if c == '>' || c.is_whitespace() || c == '/') {
+        return None;
+    }
+    descr[start..].find('>').map(|i| start + i + 1)
+}
+
+/// 自动截图脚本位置：优先环境变量，其次从可执行文件/当前目录往上找 `scripts/seed-images.py`。
+fn seed_images_script() -> Option<PathBuf> {
+    if let Ok(value) = std::env::var("BOX_SEND_SEED_IMAGES") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        roots.extend(exe.ancestors().map(Path::to_path_buf));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.push(cwd);
+    }
+    for root in roots {
+        let path = root.join("scripts").join("seed-images.py");
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// 从本地视频自动抽帧并上传图床，写 `screenshot-overrides.json`。
+/// 只做一次（清单已存在时由调用方跳过）；失败返回错误，由调用方记日志并继续用源图。
+fn ensure_screenshots(
+    cfg: &Config,
+    req: &ReseedRequest,
+    info: &ReleaseInfo,
+    log: &mut dyn FnMut(&str),
+) -> Result<bool> {
+    if !cfg.coverage.auto_screenshots {
+        return Ok(false);
+    }
+    let Some(media) = local_media_file(cfg, req) else {
+        bail!("qB 里没有完整视频");
+    };
+    let Some(script) = seed_images_script() else {
+        bail!("找不到 scripts/seed-images.py（可用 BOX_SEND_SEED_IMAGES 指定）");
+    };
+    let out = cfg
+        .coverage_state_path()
+        .parent()
+        .context("配置目录不存在，写不了截图清单")?
+        .join("screenshot-overrides.json");
+    let source_images = image_urls_from_descr(&info.descr);
+    // 源简介第一张图通常是海报。先按目标站 Referer 探一次：能打开才保留，
+    // 否则连豆瓣海报一起重抽，避免死海报被剪掉后只剩 3 张、过不了 4 张图底线。
+    let referer = cfg
+        .site_conf(&req.target_site)
+        .map(|site| site.url.clone())
+        .unwrap_or_default();
+    let keep_poster = source_images.first().is_some_and(|url| {
+        !form::blocked_image_host(url, &referer)
+            && form::ImageProbe::new(&referer)
+                .map(|probe| probe.reachable(url))
+                .unwrap_or(false)
+    });
+    // 保留海报时抽 3 张截图；不保留时抽 4 张，尽量满足图片下限。
+    let count = if keep_poster { 3 } else { 4 };
+    log(if keep_poster {
+        "自动截图：源简介首图可访问，保留作海报，另抽 3 张截图"
+    } else {
+        "自动截图：源简介没有可用首图，抽 4 张（有豆瓣条目时优先取海报）"
+    });
+    let (python, prefix) = if cfg!(windows) {
+        ("py", vec!["-3"])
+    } else {
+        ("python3", Vec::new())
+    };
+    log(&format!(
+        "自动截图：{} → {} 张（本地视频 {}）",
+        req.content_key,
+        count,
+        media.display()
+    ));
+    let mut cmd = std::process::Command::new(python);
+    cmd.args(prefix)
+        .arg(&script)
+        .arg("--content")
+        .arg(&req.content_key)
+        .arg("--video")
+        .arg(&media)
+        .arg("--count")
+        .arg(count.to_string())
+        .arg("--format")
+        .arg("jpg")
+        .arg("--uploader")
+        .arg("pixhost")
+        .arg("--replace");
+    if keep_poster {
+        cmd.arg("--keep-poster");
+    }
+    if !keep_poster {
+        if let Some(douban) = info.douban.as_deref() {
+            cmd.arg("--douban").arg(douban);
+        }
+    }
+    cmd.arg("--out").arg(&out);
+    let output = cmd
+        .output()
+        .with_context(|| format!("跑 {} 失败", script.display()))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
+        log(&format!("自动截图｜{line}"));
+    }
+    if !output.status.success() {
+        let tail: Vec<&str> = stderr.lines().rev().take(6).collect();
+        bail!(
+            "seed-images.py 退出码 {:?}：{}",
+            output.status.code(),
+            tail.into_iter().rev().collect::<Vec<_>>().join(" / ")
+        );
+    }
+    if extra_images_for(cfg, &req.content_key).is_none() {
+        bail!("seed-images.py 没有写入截图清单");
+    }
+    Ok(true)
+}
+
 fn prepare_released(
     cfg: &Config,
     req: &ReseedRequest,
     log: &mut dyn FnMut(&str),
+    auto_images: bool,
 ) -> Result<Released> {
     let src = adapter_for(cfg, &req.source_site)?;
     let tgt = adapter_for(cfg, &req.target_site)?;
@@ -2740,13 +2913,24 @@ fn prepare_released(
     }
     // 目标站标题规范先落地，后续预检、审计和提交字段看到的是同一版标题。
     info.name = normalize_title_for_site(&info.name, &req.target_site);
-    // 源页图片不足时，读取程序化截图清单（key → 公网图片 URL），注入简介。
-    if let Some((urls, replace)) = extra_images_for(cfg, &req.content_key) {
+    // 源页图片不足时，先尝试从本地视频自动抽帧并上传（只影响实际发布/审阅前的准备，
+    // 失败只记日志，不挡发布），再读取程序化截图清单注入简介。
+    if auto_images && extra_images_for(cfg, &req.content_key).is_none() {
+        if let Err(e) = ensure_screenshots(cfg, req, &info, log) {
+            log(&format!("自动截图跳过：{e:#}"));
+        }
+    }
+    if let Some((urls, replace, keep_poster)) = extra_images_for(cfg, &req.content_key) {
         if replace {
             let before = image_urls_from_descr(&info.descr).len();
-            info.descr = strip_descr_images(&info.descr);
+            info.descr = if keep_poster {
+                strip_descr_images_after_first(&info.descr)
+            } else {
+                strip_descr_images(&info.descr)
+            };
+            let after = image_urls_from_descr(&info.descr).len();
             log(&format!(
-                "简介按截图覆盖清单替换：剪掉源图 {before} 张，改用本机上传的图片"
+                "简介按截图覆盖清单替换：剪掉源图 {before} 张，保留 {after} 张，改用本机上传的图片"
             ));
         }
         let mut add = String::new();
@@ -3085,7 +3269,7 @@ fn run_reseed_inner(
             };
             (rel, Some(rep.prepared))
         }
-        None => (prepare_released(cfg, req, log)?, None),
+        None => (prepare_released(cfg, req, log, true)?, None),
     };
     if !rel.preflight.ok() {
         for e in &rel.preflight.errors {

@@ -2848,6 +2848,17 @@ fn prune_keeps_injected_pixhost_without_probe() {
 }
 
 #[test]
+fn prune_keeps_manual_gifyu_image_without_probe() {
+    let html = r#"<img src="https://s15.gifyu.com/images/abc.jpg"><img src="https://unknown.example/b.jpg">"#;
+    let (out, n) = prune_dead_images_with(html, &mut |_| false);
+    assert_eq!(n, 1);
+    assert!(
+        out.contains("gifyu.com") && !out.contains("unknown.example"),
+        "{out}"
+    );
+}
+
+#[test]
 fn prune_imgbox_on_ubits_but_not_other_sites() {
     let html = r#"<img src="https://images4.imgbox.com/a.jpg">"#;
     let (out, n) =
@@ -5400,6 +5411,63 @@ fn strip_descr_images_removes_html_and_bbcode_keeps_text() {
     // 有文字的正常外链保留
     let normal = "[url=https://a/page]看这里[/url]";
     assert_eq!(strip_descr_images(normal), normal);
+}
+
+#[test]
+fn seed_images_script_is_found_from_repo_layout() {
+    let path = seed_images_script().expect("仓库里应能找到 scripts/seed-images.py");
+    assert!(
+        path.ends_with("scripts/seed-images.py"),
+        "{}",
+        path.display()
+    );
+    assert!(path.is_file(), "{}", path.display());
+}
+
+#[test]
+fn screenshot_override_reads_replace_and_keep_poster() {
+    let dir = std::env::temp_dir().join(format!("bsend-shot-override-{}", now_unix()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"{{"dataDir": {}, "sourceSites": [], "downloader": {{"url": "http://x"}}}}"#,
+            serde_json::to_string(&dir).unwrap()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("screenshot-overrides.json"),
+        r#"{"k": {"images": ["https://img3.pixhost.to/a.jpg"], "replace": true, "keep_poster": true}}"#,
+    )
+    .unwrap();
+    let cfg = Config::load(&cfg_path).unwrap();
+    assert_eq!(
+        extra_images_for(&cfg, "k"),
+        Some((
+            vec!["https://img3.pixhost.to/a.jpg".to_string()],
+            true,
+            true
+        ))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn strip_descr_images_after_first_keeps_poster_only() {
+    let descr = "海报[img]https://a/poster.jpg[/img]\n截图<img src=\"https://a/1.jpg\">\n[img=1280x720]https://a/2.jpg[/img]\n结尾";
+    let out = strip_descr_images_after_first(descr);
+    assert_eq!(image_urls_from_descr(&out), vec!["https://a/poster.jpg"]);
+    assert!(out.contains("海报"));
+    assert!(out.contains("结尾"));
+    // 第一张是 HTML 图时同样只留它
+    let html = "<img src=\"https://a/poster.jpg\">正文[img]https://a/1.jpg[/img]";
+    let out = strip_descr_images_after_first(html);
+    assert_eq!(image_urls_from_descr(&out), vec!["https://a/poster.jpg"]);
+    assert!(out.contains("正文"));
+    // 没有图时原样返回
+    assert_eq!(strip_descr_images_after_first("只有正文"), "只有正文");
 }
 
 #[test]
