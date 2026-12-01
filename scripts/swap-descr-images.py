@@ -22,8 +22,8 @@ import pathlib
 import re
 import sys
 
-BB = re.compile(r"(\[img\])([^\[\]]+)(\[/img\])", re.I)
-HTML = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', re.I)
+BB = re.compile(r"(\[img\])([^\[\]]+)(\[/img\])", re.IGNORECASE)
+HTML = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', re.IGNORECASE)
 
 
 def targets(text: str) -> tuple[str, list[re.Match[str]]]:
@@ -60,7 +60,7 @@ def main() -> int:
     out = "".join(pieces)
 
     pathlib.Path(args.out).write_text(out, encoding="utf-8", newline="")
-    left = [u for u in re.findall(r'src="([^"]+)"', out) + re.findall(r"\[img\]([^\[\]]+)", out, re.I) if "imgbox" not in u]
+    left = [u for u in re.findall(r'src="([^"]+)"', out) + re.findall(r"\[img\]([^\[\]]+)", out, re.IGNORECASE) if "imgbox" not in u]
     print(f"替换 {len(urls)} 处；非 imgbox 残留 {len(left)} 处")
     print(f"新简介 {len(out)} 字符 -> {args.out}")
     return 0

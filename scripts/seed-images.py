@@ -81,7 +81,7 @@ def duration(ffprobe: Path, video: Path) -> float:
     p = subprocess.run(
         [str(ffprobe), "-v", "error", "-show_entries", "format=duration",
          "-of", "default=noprint_wrappers=1:nokey=1", str(video)],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True, timeout=60, check=False,
     )
     try:
         return float(p.stdout.strip())
@@ -95,7 +95,7 @@ def extract_frame(ffmpeg: Path, video: Path, at: float, out: Path) -> None:
         [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.3f}",
          "-i", str(video), "-frames:v", "1", "-vf", "scale=1280:-2",
          "-q:v", "2", "-y", str(out)],
-        capture_output=True, text=True, timeout=240,
+        capture_output=True, text=True, timeout=240, check=False,
     )
     if p.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
         raise RuntimeError(f"抽帧失败：{video} @ {at:.1f}s\n{p.stderr[-800:]}")
@@ -121,7 +121,7 @@ def upload_pixhost(path: Path) -> str:
             # show 页 https://pixhost.to/show/7443/815...jpg
             # 原图直链 https://img3.pixhost.to/images/7443/815...jpg
             return re.sub(r"https://pixhost\.to/show/", "https://img3.pixhost.to/images/", show)
-        except Exception as e:  # 实测 api.pixhost.to 偶发读超时，重试可恢复
+        except Exception as e:  # noqa: BLE001 - 实测 api.pixhost.to 偶发读超时，重试可恢复
             last = e
             if attempt < 5:
                 time.sleep(4)
@@ -214,7 +214,7 @@ def qb_videos(content_key: str) -> list[Path]:
     entry = idx["contents"].get(content_key)
     if not entry:
         raise SystemExit(f"coverage.json 里没有内容键 {content_key}")
-    for h, meta in entry.get("torrents", {}).items():
+    for h in entry.get("torrents", {}):
         info = s.get(base + "/api/v2/torrents/info", params={"hashes": h}, timeout=30).json()
         if not info:
             continue

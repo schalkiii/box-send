@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import os
 import re
@@ -211,12 +210,12 @@ class Bbcode(HTMLParser):
         if tag == "a":
             href = (a.get("href") or "").strip()
             if href and href != "#":
-                self.open("a", "[url=%s]" % href.replace("]", "%5D"), "[/url]")
+                self.open("a", f"[url={href.replace(']', '%5D')}]", "[/url]")
             return
         if tag == "img":
             u = clean_url(a.get("src"))
             if u.startswith(("http://", "https://")):
-                self.out.append("[img]%s[/img]" % u)
+                self.out.append(f"[img]{u}[/img]")
             return
         if tag == "font":
             color = (a.get("color") or "").strip()
@@ -224,10 +223,10 @@ class Bbcode(HTMLParser):
             opens = ""
             closes = ""
             if color:
-                opens += "[color=%s]" % color
+                opens += f"[color={color}]"
                 closes += "[/color]"
             if size.isdigit() and 1 <= int(size) <= 7:
-                opens += "[size=%s]" % size
+                opens += f"[size={size}]"
                 closes = "[/size]" + closes
             if opens:
                 self.open("font", opens, closes)
@@ -235,7 +234,7 @@ class Bbcode(HTMLParser):
         if tag == "span":
             color = css_color(a.get("style"))
             if color:
-                self.open("span", "[color=%s]" % color, "[/color]")
+                self.open("span", f"[color={color}]", "[/color]")
 
     def handle_endtag(self, tag):
         tag = tag.lower()
@@ -345,7 +344,7 @@ def fix_one(site: str, url: str, apply: bool, cookies: dict) -> dict:
     r = s.get(edit_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
     row["http"] = r.status_code
     if r.status_code != 200:
-        row["note"] = "编辑页 HTTP %s" % r.status_code
+        row["note"] = f"编辑页 HTTP {r.status_code}"
         return row
     form = FormParser()
     form.feed(r.text)
@@ -415,32 +414,31 @@ def main() -> int:
     coverage = json.loads((BASE / "coverage.json").read_text(encoding="utf-8"))
     cookies = json.loads((BASE / "cookies.json").read_text(encoding="utf-8"))
     rows = []
-    for _, content in coverage["contents"].items():
+    for content in coverage["contents"].values():
         for site, rec in (content.get("coverage") or {}).items():
             if rec.get("status") != "reseeded" or not rec.get("url"):
                 continue
             if args.site and site not in args.site:
                 continue
             rows.append((site, rec["url"]))
-    print("待检查 %d 条；%s" % (len(rows), "真提交" if args.apply else "只读演练"))
+    print(f"待检查 {len(rows)} 条；{'真提交' if args.apply else '只读演练'}")
     results = []
     for site, url in sorted(rows):
         try:
             row = fix_one(site, url, args.apply, cookies)
-        except Exception as exc:  # 单站失败不拖垮整批
+        except Exception as exc:  # noqa: BLE001 - 单站失败不拖垮整批
             row = {"site": site, "url": url, "status": "error", "note": str(exc)}
         results.append(row)
-        print("%-10s %-10s %s" % (site, row["status"], row.get("note", "")), flush=True)
+        print(f"{site:<10} {row['status']:<10} {row.get('note', '')}", flush=True)
     print("\n汇总：")
     for row in results:
         print(json.dumps(row, ensure_ascii=False))
     fixed = sum(r["status"] == "fixed" for r in results)
-    print("\nfixed=%d check=%d skip=%d error=%d" % (
-        fixed,
-        sum(r["status"] == "check" for r in results),
-        sum(r["status"] == "skip" for r in results),
-        sum(r["status"] == "error" for r in results),
-    ))
+    print(
+        f"\nfixed={fixed} check={sum(r['status'] == 'check' for r in results)} "
+        f"skip={sum(r['status'] == 'skip' for r in results)} "
+        f"error={sum(r['status'] == 'error' for r in results)}"
+    )
     return 0 if all(r["status"] in ("fixed", "skip", "would-fix") for r in results) else 1
 
 

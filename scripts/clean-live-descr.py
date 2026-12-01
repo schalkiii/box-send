@@ -57,7 +57,7 @@ def fetch_descr(site: str, tid: str) -> tuple[str, str]:
         timeout=(10, 30),
     )
     r.raise_for_status()
-    m = re.search(r'<textarea[^>]*name="descr"[^>]*>(.*?)</textarea>', r.text, re.S | re.I)
+    m = re.search(r'<textarea[^>]*name="descr"[^>]*>(.*?)</textarea>', r.text, re.DOTALL | re.IGNORECASE)
     if not m:
         raise SystemExit("编辑页没有 descr 文本域，可能没登录或不是可编辑种子")
     return url, html.unescape(m.group(1))
@@ -76,7 +76,7 @@ def strip_source_quotes(text: str) -> tuple[str, int]:
             return "\n"
         return block
 
-    out = re.sub(r"\[quote\]([\s\S]*?)\[/quote\]", repl, text, flags=re.I)
+    out = re.sub(r"\[quote\]([\s\S]*?)\[/quote\]", repl, text, flags=re.IGNORECASE)
     return out, n
 
 
@@ -96,7 +96,7 @@ def unwrap_image_urls(text: str) -> tuple[str, int]:
         r"\[url=([^\]\s]+)\]\s*\[img\]([^\[\]]+)\[/img\]\s*\[/url\]",
         repl,
         text,
-        flags=re.I,
+        flags=re.IGNORECASE,
     )
     return out, n
 
@@ -110,14 +110,14 @@ def strip_tech_block(text: str) -> tuple[str, int]:
         r"\[hide\][\s\S]*?MediaInfo[\s\S]*?\[/hide\]",
     ]
     for p in patterns:
-        text, k = re.subn(p, "\n", text, flags=re.I)
+        text, k = re.subn(p, "\n", text, flags=re.IGNORECASE)
         n += k
     return text, n
 
 
 def check_images(text: str) -> list[tuple[str, str]]:
     out = []
-    for m in re.finditer(r"\[img\]([^\[\]]+)\[/img\]", text, re.I):
+    for m in re.finditer(r"\[img\]([^\[\]]+)\[/img\]", text, re.IGNORECASE):
         u = m.group(1).strip()
         try:
             r = requests.get(
@@ -151,8 +151,8 @@ def main() -> int:
         descr, t = strip_tech_block(descr)
     descr = re.sub(r"\n{3,}", "\n\n", descr).strip() + "\n"
 
-    out_dir = HERE.parent / "artifacts"
-    out_dir.mkdir(exist_ok=True)
+    out_dir = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "evidence"
+    out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"clean-descr-{args.site}-{args.id}.txt"
     out.write_text(descr, encoding="utf-8")
 

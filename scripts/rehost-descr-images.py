@@ -17,7 +17,6 @@ import re
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import urlparse
 
 import requests
 
@@ -26,8 +25,8 @@ UA = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 
-BB = re.compile(r"(\[img(?:=[^\]]*)?\])([^\[\]]+)(\[/img\])", re.I)
-HTML = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', re.I)
+BB = re.compile(r"(\[img(?:=[^\]]*)?\])([^\[\]]+)(\[/img\])", re.IGNORECASE)
+HTML = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', re.IGNORECASE)
 
 
 def images(text: str) -> list[str]:

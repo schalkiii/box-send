@@ -19,7 +19,6 @@ import importlib.util
 import json
 import os
 import re
-import sys
 import time
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlparse
@@ -85,17 +84,17 @@ def one_field(data: dict[str, str], prefix: str) -> str | None:
 def option_exists(page: str, field: str, value: str) -> bool:
     """确认下拉里真有这个 value，防把无效值写进表单。"""
     for block in re.findall(
-        rf'<select[^>]*name="{re.escape(field)}"[^>]*>.*?</select>', page, re.I | re.S
+        rf'<select[^>]*name="{re.escape(field)}"[^>]*>.*?</select>', page, re.IGNORECASE | re.DOTALL
     ):
-        if re.search(rf'<option[^>]*value="{re.escape(str(value))}"', block, re.I):
+        if re.search(rf'<option[^>]*value="{re.escape(str(value))}"', block, re.IGNORECASE):
             return True
     return False
 
 
 def find_tag_field(page: str) -> str | None:
     """不同站标签字段名不一样（tags[] / tags[4][]），按实际表单字段写。"""
-    for tag in re.findall(r"<input[^>]*>", page, re.I):
-        m = re.search(r'name=["\']([^"\']*tags[^"\']*)["\']', tag, re.I)
+    for tag in re.findall(r"<input[^>]*>", page, re.IGNORECASE):
+        m = re.search(r'name=["\']([^"\']*tags[^"\']*)["\']', tag, re.IGNORECASE)
         if m:
             return m.group(1)
     return None
@@ -149,7 +148,7 @@ def main() -> int:
             print(f"编辑页 HTTP {r.status_code} len={len(r.text)}")
             if r.status_code == 200:
                 break
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - 网络错误要保留重试机会
             print(f"编辑页读取失败（第 {attempt + 1} 次）：{type(e).__name__}: {str(e)[:100]}")
             time.sleep(4)
     if r is None or r.status_code != 200:

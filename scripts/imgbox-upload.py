@@ -122,7 +122,7 @@ def main() -> int:
         s, csrf = create_session()
         gallery = create_gallery(s, csrf)
         data = upload(s, csrf, gallery, paths)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - 上传链路任何异常都要转成可读错误
         print(f"上传失败：{exc}", file=sys.stderr)
         return 1
     out = {

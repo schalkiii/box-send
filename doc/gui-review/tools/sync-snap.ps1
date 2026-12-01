@@ -3,8 +3,8 @@
 #       用 HEAD 版引擎 + 当前 GUI 源码做视觉验证，主树恢复后再做一次正式构建。
 param([switch]$Build)
 
-$repo = "C:\Users\Schal\WorkBuddy\2026-11-17-20-52-34"
-$snap = "C:\Users\Schal\WorkBuddy\guisnap"
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$snap = Join-Path (Split-Path -Parent $repo) 'guisnap'
 
 robocopy "$repo\rust\crates\bsend-gui" "$snap\rust\crates\bsend-gui" /MIR /NFL /NDL /NJH /NJS | Out-Null
 Copy-Item "$repo\rust\Cargo.toml" "$snap\rust\Cargo.toml" -Force

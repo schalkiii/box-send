@@ -1,4 +1,11 @@
-import json, time, requests, re, sys
+import contextlib
+import json
+import os
+import time
+from pathlib import Path
+
+import requests
+
 DAEMON='http://127.0.0.1:10086/command'
 SESSION='pt-inbox-20261128'
 UA='Mozilla/5.0'
@@ -19,10 +26,10 @@ def check(site,base):
         out['raw']=ev
         try:
             val=json.loads(ev.get('data',{}).get('value') or ev.get('value') or '{}')
-        except Exception:
+        except (ValueError, TypeError):
             val={}
         out.update(val)
-    except Exception as e:
+    except (requests.RequestException, ValueError) as e:
         out['error']=str(e)[:300]
     print(json.dumps(out,ensure_ascii=False),flush=True)
     return out
@@ -44,6 +51,10 @@ sites=[
 res=[]
 for s,b in sites:
     res.append(check(s,b))
-json.dump(res,open(r'C:\Users\Schal\WorkBuddy\2026-11-17-20-52-34\artifacts\browser-inbox-20261128.json','w',encoding='utf-8'),ensure_ascii=False,indent=1)
-try: call('close_session',{},30)
-except Exception: pass
+out_dir = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "evidence"
+out_dir.mkdir(parents=True, exist_ok=True)
+out_path = out_dir / f"browser-inbox-{time.strftime('%Y%m%d')}.json"
+with out_path.open("w", encoding="utf-8") as f:
+    json.dump(res, f, ensure_ascii=False, indent=1)
+with contextlib.suppress(requests.RequestException, ValueError):
+    call('close_session',{},30)

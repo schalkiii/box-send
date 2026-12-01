@@ -69,7 +69,7 @@ def main() -> int:
     raw = form.data[descr_key]
     (OUT / f"{site}-{sid}-descr.txt").write_text(raw, encoding="utf-8")
     print(f"简介字段 {descr_key}，长度 {len(raw)}")
-    print("含 BBCode [img]:", bool(re.search(r"\[img", raw, re.I)), "含 <img:", "<img" in raw.lower())
+    print("含 BBCode [img]:", bool(re.search(r"\[img", raw, re.IGNORECASE)), "含 <img:", "<img" in raw.lower())
     print("贴图库张数:", len(re.findall(r"tietuku", raw)))
     # 预览前 160 字，换行压成空格
     print("开头:", re.sub(r"\s+", " ", raw[:160]))
