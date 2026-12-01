@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
+import tempfile
 import time
 from dataclasses import dataclass
 from html import escape
@@ -32,6 +34,24 @@ UPLOAD_LIMITS = {
     "gifyu": 100_000_000,
 }
 DEFAULT_FRAME_MAX_WIDTH = 3840
+VIDEO_EXTS = {
+    ".mkv",
+    ".mp4",
+    ".ts",
+    ".m2ts",
+    ".mts",
+    ".mov",
+    ".avi",
+    ".wmv",
+    ".webm",
+    ".flv",
+    ".rmvb",
+}
+
+
+def is_video_file_name(name: str) -> bool:
+    """按扩展名判断 qB 文件清单里的条目是不是可抽帧的视频。"""
+    return Path(name).suffix.lower() in VIDEO_EXTS
 
 
 def upload_limit(uploader: str) -> int:
@@ -51,6 +71,30 @@ def ensure_upload_size(size: int, uploader: str, label: str = "") -> None:
             f"{name} 为 {size:,} 字节，超过 {uploader} 单图上限 {limit:,} 字节；"
             "请改用 --format jpg、降低 --max-width，或换用 gifyu"
         )
+
+
+def write_json_atomic(path: Path, data: dict) -> None:
+    """把 JSON 写到同目录临时文件，fsync 后再原子替换目标文件。
+
+    截图清单是发布流程的输入；直接 write_text 遇到断电、磁盘满或进程被杀时，
+    可能留下半截 JSON，下一次审阅会把它当损坏文件拒绝读取。临时文件放在同目录，
+    os.replace 才能保证同一文件系统内原子替换。
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(data, ensure_ascii=False, indent=2))
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+        tmp_name = ""
+    finally:
+        if tmp_name:
+            Path(tmp_name).unlink(missing_ok=True)
 
 
 def frame_scale_filter(max_width: int = DEFAULT_FRAME_MAX_WIDTH) -> str:

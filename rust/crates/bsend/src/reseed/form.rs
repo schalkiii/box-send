@@ -2596,6 +2596,101 @@ impl ImageProbe {
             })
             .unwrap_or(false)
     }
+
+    /// 首图能不能当海报：能打开，且不是明显横版截图。
+    /// 源站有时把 16:9 截图放在第一张；只看“能打开”会把横图留作封面，
+    /// 再追加 3 张截图，目标站仍会认为没有海报。宽高比读不出来时按可保留处理，
+    /// 不因为解码失败把原本能用的图丢掉。
+    pub(super) fn poster_like(&self, url: &str) -> bool {
+        let Ok(response) = self.client.get(url).send() else {
+            return false;
+        };
+        if !response.status().is_success()
+            || !content_type_is_image(
+                response
+                    .headers()
+                    .get(CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok()),
+            )
+        {
+            return false;
+        }
+        let Ok(bytes) = response.bytes() else {
+            return true;
+        };
+        image_looks_like_poster(&bytes).unwrap_or(true)
+    }
+}
+
+fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || !bytes[12..16].eq(b"IHDR") {
+        return None;
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut i = 2;
+    while i + 1 < bytes.len() {
+        if bytes[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let mut marker_at = i + 1;
+        while marker_at < bytes.len() && bytes[marker_at] == 0xFF {
+            marker_at += 1;
+        }
+        if marker_at >= bytes.len() {
+            return None;
+        }
+        let marker = bytes[marker_at];
+        // 无长度的独立标记：TEM、RST0..RST7、SOI、EOI。
+        if marker == 0x01 || (0xD0..=0xD9).contains(&marker) {
+            i = marker_at + 1;
+            continue;
+        }
+        if marker_at + 2 >= bytes.len() {
+            return None;
+        }
+        let len = u16::from_be_bytes([bytes[marker_at + 1], bytes[marker_at + 2]]) as usize;
+        if len < 2 {
+            return None;
+        }
+        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF)
+            && marker_at + 7 < bytes.len()
+        {
+            let height = u16::from_be_bytes([bytes[marker_at + 4], bytes[marker_at + 5]]) as u32;
+            let width = u16::from_be_bytes([bytes[marker_at + 6], bytes[marker_at + 7]]) as u32;
+            return (width > 0 && height > 0).then_some((width, height));
+        }
+        i = marker_at + 1 + len;
+    }
+    None
+}
+
+fn gif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 10 || !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return None;
+    }
+    let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+    let height = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    png_dimensions(bytes)
+        .or_else(|| jpeg_dimensions(bytes))
+        .or_else(|| gif_dimensions(bytes))
+}
+
+/// `Some(true)` 是海报/方图，`Some(false)` 是明显横版截图，`None` 是读不出尺寸。
+pub(super) fn image_looks_like_poster(bytes: &[u8]) -> Option<bool> {
+    image_dimensions(bytes).map(|(width, height)| u64::from(width) * 100 <= u64::from(height) * 115)
 }
 
 pub(super) fn prune_dead_images(html: &str, referer: &str) -> (String, usize) {

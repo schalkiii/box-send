@@ -150,6 +150,57 @@ pub fn review_reseed_with_options(
     };
     apply_site_rules(&mut prepared, &rules, Some(&ctx));
     enforce_chinese_sub_tag(&mut prepared, &rel.info, &req.target_site);
+    // 自动截图原先只在“完全没有清单”时触发；源图被剪死图后可能只剩 1–2 张，
+    // 这时清单存在但图片仍低于站点底线。审阅阶段按最终提交字段再查一次，
+    // 只重抽自动清单（auto: true），手工清单保留不动，避免覆盖人工挑图。
+    if auto_images {
+        let floor = crate::gates::image_floor(&req.target_site).unwrap_or(0);
+        // 没有硬性图数门槛的站也至少留 3 张：自动截图本来就是这个目标，
+        // 源图被剪掉后只剩 1–2 张时仍值得补一次，不能只盯有 floor 的站。
+        let wanted = floor.max(3);
+        let final_images = crate::gates::image_count(submitted_descr(&prepared, ""));
+        let all_pruned = prepared
+            .required_gaps
+            .iter()
+            .any(|gap| gap.contains("简介图片全被剪掉"));
+        if final_images < wanted || all_pruned {
+            let override_info = extra_images_for(cfg, &req.content_key);
+            let auto_owned = match &override_info {
+                None => true,
+                Some((_, _, _, auto)) => *auto,
+            };
+            if !auto_owned {
+                log("自动补图跳过：已有手工截图清单，保留手工图，图片不足交给门禁拦截");
+            } else {
+                log(&format!(
+                    "图片不足：最终 {final_images} 张（自动补图目标 {wanted} 张），尝试重新抽帧补图"
+                ));
+                match ensure_screenshots(cfg, req, &rel.info, log) {
+                    Ok(true) => {
+                        if apply_image_override(cfg, req, &mut rel.info, log) {
+                            log("补图后重新构造提交字段…");
+                            prepared = prepare_upload(&rel.tgt, &rel.info)?;
+                            prepare_category_fields(&rel.tgt, &mut prepared, &rel.info, &rules)?;
+                            // ctx 里存的是补图前的 info；段序/海报前置等规则必须看新简介，
+                            // 否则会把刚注入的截图按旧简介重排掉。
+                            let refreshed_ctx = DescrOrderCtx {
+                                source_label: rel.src.site_name.clone(),
+                                source_url: req.source_url.clone(),
+                                target_label: rel.tgt.site_name.clone(),
+                                info: rel.info.clone(),
+                            };
+                            apply_site_rules(&mut prepared, &rules, Some(&refreshed_ctx));
+                            enforce_chinese_sub_tag(&mut prepared, &rel.info, &req.target_site);
+                        } else {
+                            log("补图后截图清单仍为空，保留原提交字段");
+                        }
+                    }
+                    Ok(false) => log("自动补图没有执行（自动截图开关关闭），保留原提交字段"),
+                    Err(e) => log(&format!("自动补图失败：{e:#}")),
+                }
+            }
+        }
+    }
     // 必填缺口 / 图片全剪这类本地硬阻断要计入预检结论，不能只在字段列表下面提示。
     for gap in &prepared.required_gaps {
         rel.preflight.errors.push(gap.clone());

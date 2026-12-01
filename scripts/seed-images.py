@@ -65,6 +65,7 @@ from bsend_media import (
     frame_scale_filter,
     frame_stats,
     is_hdr_stream,
+    is_video_file_name,
     pick_spread_candidates,
     render_sheet,
     score_frame,
@@ -73,6 +74,7 @@ from bsend_media import (
     upload_gifyu_file,
     upload_limit,
     upload_pixhost_file,
+    write_json_atomic,
 )
 
 BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
@@ -410,7 +412,7 @@ def qb_videos(content_key: str) -> list[Path]:
         vids = [
             f
             for f in files
-            if f.get("name", "").lower().endswith((".mkv", ".mp4", ".ts"))
+            if is_video_file_name(f.get("name", ""))
             and int(f.get("size") or 0) > 0
         ]
         paths = [
@@ -541,6 +543,11 @@ def main() -> int:
         "--keep-poster",
         action="store_true",
         help="配合 --replace：保留简介第一张图（通常是海报），只替换后面的截图",
+    )
+    ap.add_argument(
+        "--auto",
+        action="store_true",
+        help="标记为自动截图清单；发种流程发现图片仍不足时会重抽覆盖。手工清单不要加",
     )
     ap.add_argument("--out", default=str(BASE / "screenshot-overrides.json"))
     ap.add_argument("--sheet", help="把抽出的图写成一张本地 HTML 预览页（素材工作台）")
@@ -747,6 +754,7 @@ def main() -> int:
                     "format": args.format,
                     "max_width": args.max_width,
                     "oversize": oversize,
+                    "auto": args.auto,
                     "sheet": sheet_path,
                 },
                 ensure_ascii=False,
@@ -774,10 +782,12 @@ def main() -> int:
             value: dict[str, object] = {"images": urls, "replace": True}
             if args.keep_poster:
                 value["keep_poster"] = True
+            if args.auto:
+                value["auto"] = True
             old[key] = value
         else:
             old[key] = urls
-    out.write_text(json.dumps(old, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_json_atomic(out, old)
     print(
         json.dumps(
             {
@@ -787,6 +797,7 @@ def main() -> int:
                 "images": urls,
                 "replace": args.replace,
                 "keep_poster": args.keep_poster,
+                "auto": args.auto,
                 "manifest": str(out),
                 "plan": plan,
                 "format": args.format,

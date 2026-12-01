@@ -2555,24 +2555,43 @@ fn mediainfo_is_complete(text: &str) -> bool {
     has_duration && has_width && has_height
 }
 
+/// 依次尝试多个落地路径，跳过不存在或没有视频的目录。
+fn first_media_in_paths(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    paths
+        .into_iter()
+        .find_map(|path| crate::mediainfo::pick_media_file(&path))
+}
+
 /// 在 qB 里找这段内容的一个完整视频文件，供本地 MediaInfo / 自动截图共用。
+///
+/// 一个内容键可能挂着多个站点的成员种子，任意一条的路径都可能被移动或清掉；
+/// 不能只取 `pick_meta()` 的第一条，否则第一条失效就会误报“没有完整视频”。
 fn local_media_file(cfg: &Config, req: &ReseedRequest) -> Option<PathBuf> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
     let entry = index.contents.get(&req.content_key)?;
-    let (hash, _) = entry.pick_meta()?;
     let qb = QBittorrent::new(
         &cfg.downloader.url,
         &cfg.downloader.username,
         &cfg.downloader.password,
     )
     .ok()?;
-    let path = qb.torrent_content_path(hash).or_else(|| {
-        qb.torrent_meta(hash)
+    let paths = entry.torrents.keys().filter_map(|hash| {
+        let complete = qb
+            .torrent_progress(hash)
             .ok()
             .flatten()
-            .map(|m| join_path(&m.save_path, &m.name))
-    })?;
-    crate::mediainfo::pick_media_file(std::path::Path::new(&path))
+            .is_some_and(|(progress, _)| progress >= 0.999);
+        if !complete {
+            return None;
+        }
+        qb.torrent_content_path(hash).or_else(|| {
+            qb.torrent_meta(hash)
+                .ok()
+                .flatten()
+                .map(|m| join_path(&m.save_path, &m.name))
+        })
+    });
+    first_media_in_paths(paths.map(PathBuf::from))
 }
 
 /// 豆影 JSON 里的剧情字段。接口失败时可能没有 success 或直接给 error。
@@ -2798,10 +2817,14 @@ enum ImageOverrideValue {
         /// 只替换截图段，保留简介里的第一张图（通常是海报）。
         #[serde(default)]
         keep_poster: bool,
+        /// 由自动截图脚本生成；只有这种清单允许在图片不足时重抽覆盖。
+        /// 手工清单没有这个字段，永远不自动覆盖。
+        #[serde(default)]
+        auto: bool,
     },
 }
 
-fn extra_images_for(cfg: &Config, content_key: &str) -> Option<(Vec<String>, bool, bool)> {
+fn extra_images_for(cfg: &Config, content_key: &str) -> Option<(Vec<String>, bool, bool, bool)> {
     let path = cfg
         .coverage_state_path()
         .parent()?
@@ -2810,12 +2833,15 @@ fn extra_images_for(cfg: &Config, content_key: &str) -> Option<(Vec<String>, boo
     let map: std::collections::BTreeMap<String, ImageOverrideValue> =
         serde_json::from_str(&text).ok()?;
     match map.get(content_key)? {
-        ImageOverrideValue::Append(urls) if !urls.is_empty() => Some((urls.clone(), false, false)),
+        ImageOverrideValue::Append(urls) if !urls.is_empty() => {
+            Some((urls.clone(), false, false, false))
+        }
         ImageOverrideValue::Replace {
             images,
             replace,
             keep_poster,
-        } if !images.is_empty() => Some((images.clone(), *replace, *keep_poster)),
+            auto,
+        } if !images.is_empty() => Some((images.clone(), *replace, *keep_poster, *auto)),
         _ => None,
     }
 }
@@ -2953,7 +2979,9 @@ fn seed_images_script() -> Option<PathBuf> {
 }
 
 /// 从本地视频自动抽帧并上传图床，写 `screenshot-overrides.json`。
-/// 只做一次（清单已存在时由调用方跳过）；失败返回错误，由调用方记日志并继续用源图。
+/// 正常准备阶段只在清单不存在时调用；审阅后发现最终图片仍低于站点底线时，
+/// 调用方可以再调一次覆盖自动清单（只认 `auto: true`，不碰手工清单）。
+/// 失败返回错误，由调用方记日志并继续用源图。
 fn ensure_screenshots(
     cfg: &Config,
     req: &ReseedRequest,
@@ -2984,15 +3012,17 @@ fn ensure_screenshots(
     let keep_poster = source_images.first().is_some_and(|url| {
         !form::blocked_image_host(url, &referer)
             && form::ImageProbe::new(&referer)
-                .map(|probe| probe.reachable(url))
+                .map(|probe| probe.poster_like(url))
                 .unwrap_or(false)
     });
     // 保留海报时抽 3 张截图；不保留时抽 4 张，尽量满足图片下限。
     let count = if keep_poster { 3 } else { 4 };
     log(if keep_poster {
-        "自动截图：源简介首图可访问，保留作海报，另抽 3 张截图"
+        "自动截图：源简介首图是竖版/方图且可访问，保留作海报，另抽 3 张截图"
+    } else if source_images.is_empty() {
+        "自动截图：源简介没有图，抽 4 张（有豆瓣条目时优先取海报）"
     } else {
-        "自动截图：源简介没有可用首图，抽 4 张（有豆瓣条目时优先取海报）"
+        "自动截图：源简介首图不可访问或像横版截图，不保留，抽 4 张（有豆瓣条目时优先取海报）"
     });
     let (python, prefix) = if cfg!(windows) {
         ("py", vec!["-3"])
@@ -3018,7 +3048,8 @@ fn ensure_screenshots(
         .arg("jpg")
         .arg("--uploader")
         .arg("pixhost")
-        .arg("--replace");
+        .arg("--replace")
+        .arg("--auto");
     if keep_poster {
         cmd.arg("--keep-poster");
     }
@@ -3055,6 +3086,39 @@ fn ensure_screenshots(
         bail!("seed-images.py 没有写入截图清单");
     }
     Ok(true)
+}
+
+/// 把截图清单注入简介：`replace` 时先剪源图，`keep_poster` 只留第一张海报。
+/// 返回是否真的注入；清单不存在或为空时返回 false。
+pub(super) fn apply_image_override(
+    cfg: &Config,
+    req: &ReseedRequest,
+    info: &mut ReleaseInfo,
+    log: &mut dyn FnMut(&str),
+) -> bool {
+    let Some((urls, replace, keep_poster, _)) = extra_images_for(cfg, &req.content_key) else {
+        return false;
+    };
+    if replace {
+        let before = image_urls_from_descr(&info.descr).len();
+        info.descr = if keep_poster {
+            strip_descr_images_after_first(&info.descr)
+        } else {
+            strip_descr_images(&info.descr)
+        };
+        let after = image_urls_from_descr(&info.descr).len();
+        log(&format!(
+            "简介按截图覆盖清单替换：剪掉源图 {before} 张，保留 {after} 张，改用本机上传的图片"
+        ));
+    }
+    let mut add = String::new();
+    let n = urls.len();
+    for u in urls {
+        add.push_str(&format!("<br/><img src=\"{u}\" />"));
+    }
+    info.descr.push_str(&add);
+    log(&format!("注入本机视频截图 {n} 张"));
+    true
 }
 
 fn prepare_released(
@@ -3101,27 +3165,7 @@ fn prepare_released(
             log(&format!("自动截图跳过：{e:#}"));
         }
     }
-    if let Some((urls, replace, keep_poster)) = extra_images_for(cfg, &req.content_key) {
-        if replace {
-            let before = image_urls_from_descr(&info.descr).len();
-            info.descr = if keep_poster {
-                strip_descr_images_after_first(&info.descr)
-            } else {
-                strip_descr_images(&info.descr)
-            };
-            let after = image_urls_from_descr(&info.descr).len();
-            log(&format!(
-                "简介按截图覆盖清单替换：剪掉源图 {before} 张，保留 {after} 张，改用本机上传的图片"
-            ));
-        }
-        let mut add = String::new();
-        let n = urls.len();
-        for u in urls {
-            add.push_str(&format!("<br/><img src=\"{u}\" />"));
-        }
-        info.descr.push_str(&add);
-        log(&format!("注入本机视频截图 {n} 张"));
-    }
+    apply_image_override(cfg, req, &mut info, log);
     log(&format!(
         "发布要素：标题「{}」｜副标题「{}」｜MediaInfo {} 字节｜IMDb {:?}｜豆瓣 {:?}",
         info.name,
