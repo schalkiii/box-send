@@ -137,6 +137,8 @@ pub struct CoverageSettings {
     pub skip_hash_check: bool,
     /// 发种前从本地视频自动抽帧并上传图床（默认 true）；找不到脚本/视频时退回源图。
     pub auto_screenshots: bool,
+    /// 图床上传代理（`assist.imageProxy`）：pixhost 直连，失败后的 gifyu 备用走这个代理。
+    pub image_proxy: Option<String>,
     /// 豆影 API Key（`assist.doubaninfoKey`）：只用于补剧情和海报，留空就不启用。
     pub doubaninfo_key: Option<String>,
     /// 豆影免 Key 网页接口（`assist.doubaninfoApi`）：POST 表单，返回带海报和剧情的 BBCode。
@@ -194,6 +196,7 @@ impl Default for CoverageSettings {
             skip_post_check: false,
             skip_hash_check: false,
             auto_screenshots: true,
+            image_proxy: None,
             doubaninfo_key: None,
             doubaninfo_api: "https://doubaninfo.com/api.php".into(),
             doubaninfo_json_api: "https://doubaninfo.com/api/v1_douban.php".into(),
@@ -480,6 +483,11 @@ impl Config {
             skip_post_check: v_bool(&assist, "skipPostCheck", d.skip_post_check),
             skip_hash_check: v_bool(&assist, "skipHashCheck", d.skip_hash_check),
             auto_screenshots: v_bool(&assist, "autoScreenshots", d.auto_screenshots),
+            image_proxy: assist
+                .get("imageProxy")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             doubaninfo_key: assist
                 .get("doubaninfoKey")
                 .and_then(|v| v.as_str())
@@ -1068,6 +1076,28 @@ mod tests {
         assert_eq!(by["gtk"], Some("http://127.0.0.1:7890"));
         assert_eq!(by["empty"], None, "空串/纯空白按直连处理");
         assert_eq!(by["plain"], None, "没配 proxy 保持直连");
+    }
+
+    #[test]
+    fn image_proxy_is_trimmed_and_optional() {
+        let json = r#"{
+          "dataDir": "/tmp/bsend-image-proxy",
+          "sourceSites": [
+            {"id": "gtk", "name": "GTK", "url": "https://pt.gtkpw.xyz/", "framework": "NexusPHP", "enabled": true}
+          ],
+          "downloader": {"id": "main", "type": "qbittorrent", "url": "http://127.0.0.1:8080",
+                         "username": "u", "password": "p", "skipChecking": true},
+          "assist": {"siteIDs": ["gtk"], "imageProxy": " http://127.0.0.1:7890 "}
+        }"#;
+        let cfg = Config::load(&write_temp("boxsend-image-proxy.json", json)).unwrap();
+        assert_eq!(
+            cfg.coverage.image_proxy.as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+
+        let no_proxy = json.replace(r#", "imageProxy": " http://127.0.0.1:7890 ""#, "");
+        let cfg = Config::load(&write_temp("boxsend-no-image-proxy.json", &no_proxy)).unwrap();
+        assert_eq!(cfg.coverage.image_proxy, None);
     }
 
     #[test]

@@ -15,6 +15,7 @@
 - **超大种子在提交前按已知站点上限拦截（2026-12-02）**：itzmx 实测 `torrent_too_large` 上限 266,240 字节，现在构造完提交字段、POST 之前就按长度拦截，落 `pending_offers`（待走候选入口），不再把种子发上去才等站点回跳候选页。
 - **审阅报告补最终简介图片数（2026-12-02）**：`reseed` 审阅在标签勾选后直接给出“简介图片：N 张（按最终提交的简介统计）”，人工核对时不用再翻 `descr` 长字段数图。
 - **LuckPT 中字标签映射修正（2026-12-02）**：内置默认配置的 `chinese_sub` 从 23 改成 6（23 是「原创」，6 才是「中字」），与站表实测值对齐；当前代码仍按表单标签文案匹配，配置映射同步纠正。
+- **gifyu 备用图床走本机代理可用（2026-12-02）**：gifyu 直连被 Cloudflare 403 challenge 挡住，但走本机 `127.0.0.1:7890` 代理时首页返回 200 且能拿到上传令牌，已真实上传一张 1920×1080 JPG 得到 `https://s15.gifyu.com/images/bcJTu.jpg`。`seed-images.py` 新增 `--fallback-uploader gifyu`，pixhost 失败时自动换 gifyu；配置新增 `assist.imageProxy`，自动截图会把它传给脚本。新增 1 条配置解析测试；全 workspace **757 条**测试、格式、Clippy、Python 66 条测试和 Ruff 通过。
 
 ### Fixed
 
