@@ -137,6 +137,12 @@ pub struct CoverageSettings {
     pub skip_hash_check: bool,
     /// 发种前从本地视频自动抽帧并上传图床（默认 true）；找不到脚本/视频时退回源图。
     pub auto_screenshots: bool,
+    /// 豆影 API Key（`assist.doubaninfoKey`）：只用于补剧情和海报，留空就不启用。
+    pub doubaninfo_key: Option<String>,
+    /// 豆影免 Key 网页接口（`assist.doubaninfoApi`）：POST 表单，返回带海报和剧情的 BBCode。
+    pub doubaninfo_api: String,
+    /// 豆影带 Key 的 JSON 接口（`assist.doubaninfoJsonApi`）；只有配了 Key 才用。
+    pub doubaninfo_json_api: String,
     /// 同一内容 + 同一站点的失败重试冷却小时数（0 = 不冷却，默认 0）。
     /// 手动作业下重试由人决定，冷却只会挡住刚修好问题的验证；需要防连击时
     /// 在 `assist.backoffHours` 填一个小时间数。
@@ -188,6 +194,9 @@ impl Default for CoverageSettings {
             skip_post_check: false,
             skip_hash_check: false,
             auto_screenshots: true,
+            doubaninfo_key: None,
+            doubaninfo_api: "https://doubaninfo.com/api.php".into(),
+            doubaninfo_json_api: "https://doubaninfo.com/api/v1_douban.php".into(),
             backoff_hours: 0,
             archive_days: 30,
             max_concurrent_sites: 4,
@@ -471,6 +480,23 @@ impl Config {
             skip_post_check: v_bool(&assist, "skipPostCheck", d.skip_post_check),
             skip_hash_check: v_bool(&assist, "skipHashCheck", d.skip_hash_check),
             auto_screenshots: v_bool(&assist, "autoScreenshots", d.auto_screenshots),
+            doubaninfo_key: assist
+                .get("doubaninfoKey")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            doubaninfo_api: assist
+                .get("doubaninfoApi")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| d.doubaninfo_api.clone()),
+            doubaninfo_json_api: assist
+                .get("doubaninfoJsonApi")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| d.doubaninfo_json_api.clone()),
             archive_days: v_i64(&assist, "archiveDays", d.archive_days).max(0),
             max_concurrent_sites: (v_i64(
                 &assist,
@@ -992,6 +1018,28 @@ mod tests {
         assert_eq!(
             cfg.coverage_state_path(),
             PathBuf::from("/tmp/bsend-data/coverage.json")
+        );
+    }
+
+    #[test]
+    fn doubaninfo_key_and_api_are_optional() {
+        let p = write_temp(
+            "boxsend-doubaninfo.json",
+            r#"{
+              "dataDir": "/tmp/bsend-doubaninfo",
+              "sourceSites": [
+                {"id": "hdsky", "name": "天空", "url": "https://hdsky.me/", "framework": "NexusPHP", "enabled": true}
+              ],
+              "downloader": {"url": "http://127.0.0.1:8080"},
+              "assist": {"doubaninfoKey": "k-123", "doubaninfoApi": "http://127.0.0.1:9/api"}
+            }"#,
+        );
+        let cfg = Config::load(&p).unwrap();
+        assert_eq!(cfg.coverage.doubaninfo_key.as_deref(), Some("k-123"));
+        assert_eq!(cfg.coverage.doubaninfo_api, "http://127.0.0.1:9/api");
+        assert_eq!(
+            cfg.coverage.doubaninfo_json_api,
+            "https://doubaninfo.com/api/v1_douban.php"
         );
     }
 

@@ -932,6 +932,165 @@ fn mediainfo_block_detection() {
 }
 
 #[test]
+fn doubaninfo_summary_reads_only_success_payloads() {
+    assert_eq!(
+        doubaninfo_summary_from_json(r#"{"success":true,"summary":"  一段剧情。  "}"#),
+        Some("一段剧情。".to_string())
+    );
+    assert_eq!(
+        doubaninfo_summary_from_json(r#"{"success":false,"summary":"不该用"}"#),
+        None
+    );
+    assert_eq!(doubaninfo_summary_from_json(r#"{"success":true}"#), None);
+    assert_eq!(doubaninfo_summary_from_json("not json"), None);
+}
+
+#[test]
+fn doubaninfo_summary_reads_bbcode_plot_until_next_section() {
+    let text = "◎片　　名　Movie\n\n◎简　　介\n\n　　第一段剧情。\n　　第二段剧情。\n\n◎获奖情况\n\n不该带进来。\n";
+    assert_eq!(
+        doubaninfo_summary_from_bbcode(text),
+        Some("第一段剧情。\n第二段剧情。".to_string())
+    );
+    assert_eq!(doubaninfo_summary_from_bbcode("◎片　　名　Movie"), None);
+}
+
+#[test]
+fn plot_summary_is_inserted_before_screenshot_section() {
+    let mut descr =
+        "◎片　　名　Movie\n\n【截图】\n[img]https://img.example/a.jpg[/img]".to_string();
+    insert_plot_summary(&mut descr, "一段剧情。");
+    assert!(
+        descr.starts_with("◎片　　名　Movie\n\n一段剧情。\n\n【截图】"),
+        "{descr}"
+    );
+    let order = vec!["【简介】".to_string(), "【截图】".to_string()];
+    assert!(descr_plain_text(&descr, &order).contains("一段剧情。"));
+    assert!(!descr_plain_text(&descr, &order).contains("【截图】"));
+}
+
+#[test]
+fn descr_has_plot_ignores_technical_fields_and_short_text() {
+    let technical =
+        "◎片　　名　Movie\n◎年　　代　2025\n\nGeneral\nFormat : Matroska\nFile size : 8 GiB\n";
+    assert!(!descr_has_plot(technical));
+    assert!(!descr_has_plot("◎简　　介\n\n很短的一句话。"));
+    let plot = "一名侦探在雨夜接到委托，沿着旧城区的线索追查失踪的胶片。\
+                他发现每个证人都隐瞒了同一段往事，最后在废弃影院里找到真相。";
+    assert!(descr_has_plot(plot));
+}
+
+#[test]
+fn ensure_plot_uses_free_web_endpoint_without_key() {
+    let server = MockServer::start(|_, _| {
+        raw_http_response(
+            200,
+            "◎片　　名　Movie\n\n◎简　　介\n\n　　一名侦探在雨夜追查失踪胶片，最后在废弃影院找到真相。\n\n◎获奖情况\n\n不该带进来。\n"
+                .as_bytes(),
+        )
+    });
+    let dir = std::env::temp_dir().join(format!("bsend-doubaninfo-web-{}", now_unix()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"{{
+              "dataDir": "{}",
+              "sourceSites": [
+                {{"id": "mock", "name": "Mock", "url": "http://x/", "framework": "NexusPHP", "enabled": true}}
+              ],
+              "downloader": {{"url": "http://x"}},
+              "assist": {{"doubaninfoApi": "{}/api.php"}}
+            }}"#,
+            dir.display().to_string().replace('\\', "/"),
+            server.base
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load(&cfg_path).unwrap();
+    assert!(cfg.coverage.doubaninfo_key.is_none());
+    let mut info = ReleaseInfo {
+        descr: "◎片　　名　Movie\n\nGeneral\nFormat : Matroska\n".into(),
+        douban: Some("30433456".into()),
+        ..ReleaseInfo::default()
+    };
+    ensure_plot(&cfg, &mut info, &mut |_| {});
+    assert!(
+        info.descr.contains("一名侦探在雨夜追查失踪胶片"),
+        "{}",
+        info.descr
+    );
+    assert!(!info.descr.contains("不该带进来"), "{}", info.descr);
+    let requests = server.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.starts_with("POST /api.php")),
+        "{requests:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ensure_plot_appends_doubaninfo_summary_only_when_missing() {
+    let server = MockServer::start(|_, _| {
+        raw_http_response(
+            200,
+            r#"{"success":true,"summary":"一名侦探在雨夜追查失踪胶片，最后在废弃影院找到真相。"}"#
+                .as_bytes(),
+        )
+    });
+    let dir = std::env::temp_dir().join(format!("bsend-doubaninfo-{}", now_unix()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"{{
+              "dataDir": "{}",
+              "sourceSites": [
+                {{"id": "mock", "name": "Mock", "url": "http://x/", "framework": "NexusPHP", "enabled": true}}
+              ],
+              "downloader": {{"url": "http://x"}},
+              "assist": {{"doubaninfoKey": "test-key", "doubaninfoApi": "{1}/web", "doubaninfoJsonApi": "{1}/api"}}
+            }}"#,
+            dir.display().to_string().replace('\\', "/"),
+            server.base
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load(&cfg_path).unwrap();
+    let mut info = ReleaseInfo {
+        descr: "◎片　　名　Movie\n\nGeneral\nFormat : Matroska\n".into(),
+        douban: Some("30433456".into()),
+        ..ReleaseInfo::default()
+    };
+    let mut logs = Vec::new();
+    ensure_plot(&cfg, &mut info, &mut |line| logs.push(line.to_string()));
+    assert!(info.descr.contains("废弃影院"), "{}", info.descr);
+    assert!(
+        logs.iter().any(|line| line.contains("已补一段")),
+        "{logs:?}"
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(requests[0].contains("key=test-key"), "{requests:?}");
+    assert!(requests[0].contains("url=30433456"), "{requests:?}");
+    // 源简介已经有剧情时不再请求。
+    let mut existing = ReleaseInfo {
+        descr: "一名侦探在雨夜接到委托，沿着旧城区的线索追查失踪的胶片。\
+                他发现每个证人都隐瞒了同一段往事，最后在废弃影院里找到真相。"
+            .into(),
+        douban: Some("30433456".into()),
+        ..ReleaseInfo::default()
+    };
+    ensure_plot(&cfg, &mut existing, &mut |_| {});
+    assert_eq!(server.requests().len(), 1, "有剧情时不应再请求豆影");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn empty_upload_response_is_reported_as_timeout_not_unknown() {
     let msg = extract_upload_error("", 200);
     assert!(

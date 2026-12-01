@@ -64,7 +64,7 @@
 
 ### 2.6 2026-12-01 审计与代码质量收口
 
-- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 737 条测试；`README.md`、`AGENTS.md`、本文件已同步。
+- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 749 条测试；`README.md`、`AGENTS.md`、本文件已同步。
 - E6 已复核关闭：`.markdownlint.json`、`.markdownlintignore` 和 CI 的 `markdown` job 都已落地；E7、E8、G5 仍按 11-30 报告的 pending 处理，不重复登记。
 - 代码质量：`index.rs` 去掉刚赋值后的 `unwrap`，`report.rs` 把跨段 `expect` 改成显式跳过，`form.rs` 把 `SpecificCat` / `District` 的兜底抽成 `region_or_default`；`region_from_metadata` 补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 的回归用例。行为不变，737 条测试、fmt、Clippy 均通过。
 - P3 清场已完成（2026-12-01）：`artifacts/` 按用户明确确认整目录删除，删除前 692 个文件、90.28 MB；当前 `artifacts/` 不存在，忽略目录只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/`。三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支此前已经不存在。
@@ -338,6 +338,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 5. **挂回前归一 tracker 别名 + 发布前自动补图**（解锁 qilin 1 站，并消除要图站的死图退回）
    - 挂回前把同站 announce 别名归一（如 `hdkylin.top` ↔ `hdkyl.in`），只有真的别的站 tracker 才拒绝；发布前死图剪完不足时，自动从正片抽帧或取海报、传 pixhost 再写回简介，接进自动流水而不是靠手工脚本。
    - **2026-12-01 进度**：自动截图已接进自动发种真实轮次；触发条件是 `screenshot-overrides.json` 里没有该内容键，不是按剪死图后的实际缺口动态触发。源简介首图先按目标站 Referer 探活，能打开才保留作海报，否则重抽 4 张（有豆瓣条目时优先取海报）。失败只记日志，不阻断发布。按缺口动态补图仍待做。
+   - **豆影兜底（2026-12-01）**：源简介正文仍是底稿；只有正文没有像样剧情时，才用豆影补一段。默认走免 Key 网页接口 `https://doubaninfo.com/api.php`，配了 Key 才走 JSON 接口。海报也先试豆影，失败退回豆瓣。接口失败或返回空只记日志，不挡发布；真实站点审核验证还没做。
    - 验收：qilin 480763 按别名核对后能挂回；sbpt/hdbao/hdfans 死图条目 dry-run 能补足图数，补不足的明确落人工；补图动作在自动发种流程里自动触发。
 
 ### 7.6 只能半自动 + 人工兜底的站及原因

@@ -30,6 +30,8 @@ r"""给“源站简介没有图”的种子补图：本机视频抽帧（可选�
     gifyu 作为超过 10MB 的 4K 大图备用，直连被挡时用 --proxy。
   - 截图默认最大宽度 3840，4K 片源保留 4K，1080p 不放大；--max-width 0 保留原分辨率。
   - 上传前会按图床单图上限检查字节数，超限直接报错，不会进入重试。
+  - 豆影默认走免 Key 网页接口；配了 BOX_SEND_DOUBANINFO_KEY 才走带 Key 的 JSON 接口。
+    豆影取不到海报时再退回豆瓣。
   - `--replace --keep-poster` 只换截图段，保留简介第一张图（通常是海报）。
   - 抽帧用本机 ffmpeg；脚本按常见 MoviePilot 路径找，找不到时用 FFMPEG 环境变量。
   - 默认自动挑帧：先抽候选，再按亮度、对比度、锐度和色彩打分，避开黑场和纯色。
@@ -58,6 +60,7 @@ from bsend_media import (
     candidate_fractions,
     choose_chinese_subtitle,
     detect_image_type,
+    doubaninfo_poster_from_text,
     ensure_upload_size,
     frame_scale_filter,
     frame_stats,
@@ -76,6 +79,8 @@ BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
 REPO = Path(__file__).resolve().parent
 OUT = Path(tempfile.gettempdir()) / "bsend-seed-images"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0"
+DOUBANINFO_API = "https://doubaninfo.com/api.php"
+DOUBANINFO_JSON_API = "https://doubaninfo.com/api/v1_douban.php"
 FFMPEG_CANDIDATES = [
     Path("C:/CommonTools/MoviePilot-v3/runtime/ffmpeg/ffmpeg.exe"),
 ]
@@ -298,9 +303,51 @@ def douban_subject_id(value: str) -> str:
     return m.group(1)
 
 
+def doubaninfo_poster(value: str, key: str, api: str, json_api: str) -> str:
+    """用豆影取海报。没有 Key 走免 Key 网页接口，有 Key 走 JSON 接口。"""
+    subject = douban_subject_id(value)
+    if key:
+        response = requests.get(
+            json_api,
+            params={"url": subject, "key": key},
+            headers={"User-Agent": UA},
+            timeout=30,
+        )
+    else:
+        response = requests.post(
+            api,
+            data={"url": subject, "douban": "1"},
+            headers={
+                "User-Agent": UA,
+                "Referer": "https://doubaninfo.com/",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            timeout=30,
+        )
+    if response.status_code != 200:
+        raise RuntimeError(f"豆影 HTTP {response.status_code}")
+    poster = doubaninfo_poster_from_text(response.text)
+    if not poster:
+        raise RuntimeError("豆影没有返回海报")
+    return poster
+
+
 def douban_poster(value: str) -> str:
     """从豆瓣移动接口取条目海报原图。电影和剧集各试一次，只取 pic.large。"""
     subject = douban_subject_id(value)
+    key = os.environ.get("BOX_SEND_DOUBANINFO_KEY", "").strip()
+    api = (
+        os.environ.get("BOX_SEND_DOUBANINFO_API", "").strip()
+        or DOUBANINFO_API
+    )
+    json_api = (
+        os.environ.get("BOX_SEND_DOUBANINFO_JSON_API", "").strip()
+        or DOUBANINFO_JSON_API
+    )
+    try:
+        return doubaninfo_poster(subject, key, api, json_api)
+    except (RuntimeError, requests.RequestException) as exc:
+        print(f"豆影海报取不到，改用豆瓣：{exc}", file=sys.stderr)
     last = ""
     for kind in ("movie", "tv"):
         url = DOUBAN_API.format(kind=kind, subject=subject)

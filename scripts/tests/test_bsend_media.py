@@ -84,6 +84,39 @@ class FakeResponse:
         return self.payload
 
 
+class DoubanInfoPosterTest(unittest.TestCase):
+    def test_reads_poster_or_cover(self) -> None:
+        self.assertEqual(
+            bsend_media.doubaninfo_poster_from_text(
+                '{"success":true,"poster":"https://img.example/p.jpg"}'
+            ),
+            "https://img.example/p.jpg",
+        )
+        self.assertEqual(
+            bsend_media.doubaninfo_poster_from_text(
+                '{"success":true,"cover":"https://img.example/c.jpg"}'
+            ),
+            "https://img.example/c.jpg",
+        )
+
+    def test_reads_first_bbcode_image(self) -> None:
+        text = "[img]https://doubaninfo.com/dbposter/x.jpg[/img]\n\n[img]https://example.com/s.png[/img]"
+        self.assertEqual(
+            bsend_media.doubaninfo_poster_from_text(text),
+            "https://doubaninfo.com/dbposter/x.jpg",
+        )
+
+    def test_rejects_failed_or_empty_payload(self) -> None:
+        for text in (
+            '{"success":false,"poster":"https://img.example/p.jpg"}',
+            '{"success":true,"poster":""}',
+            '{"success":true}',
+            "not json",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(bsend_media.doubaninfo_poster_from_text(text), "")
+
+
 class UploadSizeTest(unittest.TestCase):
     def test_limits_are_decimal_bytes(self) -> None:
         self.assertEqual(bsend_media.upload_limit("pixhost"), 10_000_000)

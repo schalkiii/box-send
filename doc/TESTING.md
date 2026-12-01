@@ -85,21 +85,23 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-01 当前基线**：`cargo test --workspace` 共 **737 条**全绿
-（核心库 623、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
-CLI 27、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
+**2026-12-01 当前基线**：`cargo test --workspace` 共 **749 条**全绿
+（核心库 634、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+CLI 28、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。2026-12-01 又给地区别名用例补了
 `United Kingdom`、`United States`、`New Zealand`、`Mainland China`
-四个断言；新增的是断言，不新增测试函数，所以总数仍是 737。
+四个断言；新增的是断言，不新增测试函数。当天随后加了截图/豆影相关用例：
+`autoScreenshots` 配置、`--auto-images` 审阅开关、截图覆盖清单的
+`keep_poster`、首图保留、gifyu 可信图床、豆影剧情解析与补全、豆影海报解析。
 
 本轮审计新增的保护包括：损坏索引在 qB/站点请求前阻断、同清单不同 pieces
 不自动推送、真实上传结果统一计日限额、qB 409 不误记已辅种、严格做种证据、
 锁 token 丢失后停止 worker、上传最多一次 POST、302/303 与 307/308 分流、
 截断回包按状态码分类、最终上传页 URL 解析、GUI 当前审阅凭据、Cookie
 损坏保护、上传请求的本地构造错误和 DNS/连接失败明确判失败、Cookie 当前
-文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **10 条**
+文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **59 条**
 Python 行为测试，`scripts.yml` 会先做 `py_compile` 和 `ruff check scripts`，
 再跑 `unittest`。
 
