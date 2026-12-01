@@ -420,9 +420,9 @@ python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?
 | `assist.allowOtherVersion` | `true` | 站上有同名其他版本时照样发 |
 | `assist.skipKeywords` | 16 个词 | 标题黑名单，命中不占额度 |
 | `assist.autoScreenshots` | `true` | 自动发种前从本地视频抽帧、传 pixhost、写截图清单；失败只记日志不阻断。源简介第一张图会先下载看宽高：竖版/方图才保留作海报，横版截图或打不开就重抽 4 张。审阅后最终图片仍低于底线时会再重抽一次；只覆盖 `auto: true` 的清单，不碰手工清单。人工审阅和 dry-run 不触发 |
-| `assist.doubaninfoKey` | 空 | 可选。填了才走带 Key 的豆影 JSON 接口；不填走免 Key 网页接口。只用于补剧情和取海报 |
+| `assist.doubaninfoKey` | 空 | 可选。填了先走带 Key 的豆影 JSON 接口，Key 放 `X-API-KEY` 请求头；Key 失效/额度用完/没返回剧情时自动退回免 Key 网页接口。只用于补剧情和取海报 |
 | `assist.doubaninfoApi` | `https://doubaninfo.com/api.php` | 豆影免 Key 网页接口；需要走自建代理或测试环境时才改 |
-| `assist.doubaninfoJsonApi` | `https://doubaninfo.com/api/v1_douban.php` | 豆影带 Key 的 JSON 接口；只有配了 `doubaninfoKey` 才用 |
+| `assist.doubaninfoJsonApi` | `https://doubaninfo.com/api/v1_douban.php` | 豆影带 Key 的 JSON 接口；只有配了 `doubaninfoKey` 才先试它 |
 | `assist.reseedRules` | 42 条 | 站点级字段映射和下拉选项覆盖 |
 | `assist.skipPostCheck` | `true` | 跳过发后自检；小批量验证时应关掉 |
 

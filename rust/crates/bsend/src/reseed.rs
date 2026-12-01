@@ -2594,13 +2594,15 @@ fn local_media_file(cfg: &Config, req: &ReseedRequest) -> Option<PathBuf> {
     first_media_in_paths(paths.map(PathBuf::from))
 }
 
-/// 豆影 JSON 里的剧情字段。接口失败时可能没有 success 或直接给 error。
+/// 豆影 JSON 里的剧情字段。豆瓣条目用 `summary`，IMDb 条目用 `plot`。
 #[derive(Debug, serde::Deserialize)]
 struct DoubanInfoResponse {
     #[serde(default)]
     success: Option<bool>,
     #[serde(default)]
     summary: Option<String>,
+    #[serde(default)]
+    plot: Option<String>,
 }
 
 fn doubaninfo_summary_from_json(text: &str) -> Option<String> {
@@ -2609,6 +2611,7 @@ fn doubaninfo_summary_from_json(text: &str) -> Option<String> {
         return None;
     }
     body.summary
+        .or(body.plot)
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
@@ -2619,7 +2622,10 @@ fn doubaninfo_summary_from_bbcode(text: &str) -> Option<String> {
     let mut in_summary = false;
     for line in text.lines() {
         let line = line.trim();
-        if line.starts_with("◎简") && line.contains('介') {
+        if (line.starts_with("◎简") && line.contains('介'))
+            || line.starts_with("◎ Description")
+            || line.starts_with("◎ Plot")
+        {
             in_summary = true;
             continue;
         }
@@ -2686,19 +2692,44 @@ fn descr_has_plot(descr: &str) -> bool {
     chinese >= 40 && stops >= 1
 }
 
-fn fetch_doubaninfo_summary(cfg: &Config, lookup: &str) -> Result<Option<String>> {
+/// 带 Key 的 JSON 接口。Key 放请求头，不拼进 URL：URL 会进日志/浏览器历史，
+/// 泄露面比请求头大。返回 `None` 表示接口成功但没有剧情，调用方再走免 Key 网页接口。
+fn fetch_doubaninfo_json_summary(
+    client: &reqwest::blocking::Client,
+    api: &str,
+    key: &str,
+    lookup: &str,
+) -> Result<Option<String>> {
+    let response = client
+        .get(api)
+        .header("X-API-KEY", key)
+        .query(&[("url", lookup)])
+        .send()?;
+    if !response.status().is_success() {
+        bail!("豆影 JSON 接口 HTTP {}", response.status());
+    }
+    Ok(doubaninfo_summary_from_json(&response.text()?))
+}
+
+/// 豆影剧情：有 Key 先走 JSON 接口，Key 失效/额度用完/没返回剧情时退回免 Key 网页接口。
+/// 两个接口都失败才返回错误；只要有一个给出剧情就返回。
+fn fetch_doubaninfo_summary(
+    cfg: &Config,
+    lookup: &str,
+    log: &mut dyn FnMut(&str),
+) -> Result<Option<String>> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()?;
     if let Some(key) = cfg.coverage.doubaninfo_key.as_deref() {
-        let response = client
-            .get(&cfg.coverage.doubaninfo_json_api)
-            .query(&[("url", lookup), ("key", key)])
-            .send()?;
-        if !response.status().is_success() {
-            bail!("豆影接口 HTTP {}", response.status());
+        match fetch_doubaninfo_json_summary(&client, &cfg.coverage.doubaninfo_json_api, key, lookup)
+        {
+            Ok(Some(summary)) => return Ok(Some(summary)),
+            Ok(None) => log("豆影剧情：带 Key 接口没有返回剧情，改用免 Key 网页接口"),
+            Err(e) => log(&format!(
+                "豆影剧情：带 Key 接口失败（{e:#}），改用免 Key 网页接口"
+            )),
         }
-        return Ok(doubaninfo_summary_from_json(&response.text()?));
     }
     let response = client
         .post(&cfg.coverage.doubaninfo_api)
@@ -2707,7 +2738,7 @@ fn fetch_doubaninfo_summary(cfg: &Config, lookup: &str) -> Result<Option<String>
         .form(&[("url", lookup), ("douban", "1")])
         .send()?;
     if !response.status().is_success() {
-        bail!("豆影接口 HTTP {}", response.status());
+        bail!("豆影免 Key 接口 HTTP {}", response.status());
     }
     Ok(doubaninfo_summary_from_bbcode(&response.text()?))
 }
@@ -2755,7 +2786,7 @@ fn ensure_plot(cfg: &Config, info: &mut ReleaseInfo, log: &mut dyn FnMut(&str)) 
         log("豆影剧情：源页没有豆瓣/IMDb 条目，跳过");
         return;
     };
-    match fetch_doubaninfo_summary(cfg, lookup) {
+    match fetch_doubaninfo_summary(cfg, lookup, log) {
         Ok(Some(summary)) => {
             insert_plot_summary(&mut info.descr, &summary);
             log("豆影剧情：源简介没有剧情，已补一段");

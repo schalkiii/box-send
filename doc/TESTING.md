@@ -85,8 +85,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-01 当前基线**：`cargo test --workspace` 共 **754 条**全绿
-（核心库 639、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+**2026-12-02 当前基线**：`cargo test --workspace` 共 **756 条**全绿
+（核心库 641、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
 CLI 28、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
@@ -100,7 +100,9 @@ CLI 28、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 会拒绝 16:9 横版截图，同时让竖版、方图和读不出尺寸的图继续保留；WebP
 （有损、无损、扩展格式）也能读出宽高，不再把横版 WebP 当海报。另加 1 条
 收件箱巡检站点选择测试：只选自动发种白名单里、配置中真实存在的站，
-大写站名能归一，未选中的站不进扫描清单。
+大写站名能归一，未选中的站不进扫描清单。2026-12-02 又加 2 条：带 Key
+豆影接口失败后自动退回免 Key 网页接口、IMDb 的 `plot` 与英文 `◎ Description`
+解析；itzmx 的 266,240 字节上限在提交前拦截并归入 `pending_offers`。
 
 本轮审计新增的保护包括：损坏索引在 qB/站点请求前阻断、同清单不同 pieces
 不自动推送、真实上传结果统一计日限额、qB 409 不误记已辅种、严格做种证据、

@@ -942,6 +942,10 @@ fn doubaninfo_summary_reads_only_success_payloads() {
         None
     );
     assert_eq!(doubaninfo_summary_from_json(r#"{"success":true}"#), None);
+    assert_eq!(
+        doubaninfo_summary_from_json(r#"{"success":true,"plot":"  IMDb plot.  "}"#),
+        Some("IMDb plot.".to_string())
+    );
     assert_eq!(doubaninfo_summary_from_json("not json"), None);
 }
 
@@ -953,6 +957,11 @@ fn doubaninfo_summary_reads_bbcode_plot_until_next_section() {
         Some("第一段剧情。\n第二段剧情。".to_string())
     );
     assert_eq!(doubaninfo_summary_from_bbcode("◎片　　名　Movie"), None);
+    let imdb = "◎ Original Title:　Movie\n\n◎ Description　\n\n　　An English plot.\n\n◎ Actors:　Someone\n";
+    assert_eq!(
+        doubaninfo_summary_from_bbcode(imdb),
+        Some("An English plot.".to_string())
+    );
 }
 
 #[test]
@@ -1075,7 +1084,11 @@ fn ensure_plot_appends_doubaninfo_summary_only_when_missing() {
     );
     let requests = server.requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
-    assert!(requests[0].contains("key=test-key"), "{requests:?}");
+    assert_eq!(requests[0], "GET /api?url=30433456", "{requests:?}");
+    assert!(
+        !requests[0].contains("key="),
+        "Key 不能拼进 URL：{requests:?}"
+    );
     assert!(requests[0].contains("url=30433456"), "{requests:?}");
     // 源简介已经有剧情时不再请求。
     let mut existing = ReleaseInfo {
@@ -1087,6 +1100,59 @@ fn ensure_plot_appends_doubaninfo_summary_only_when_missing() {
     };
     ensure_plot(&cfg, &mut existing, &mut |_| {});
     assert_eq!(server.requests().len(), 1, "有剧情时不应再请求豆影");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ensure_plot_falls_back_to_free_web_endpoint_when_key_api_fails() {
+    let server = MockServer::start(|_, path| {
+        if path.starts_with("/api") {
+            return raw_http_response(500, b"upstream failed");
+        }
+        raw_http_response(
+            200,
+            "◎片　　名　Movie\n\n◎简　　介\n\n　　一名侦探在雨夜追查失踪胶片，最后在废弃影院找到真相。\n\n◎获奖情况\n\n不该带进来。\n"
+                .as_bytes(),
+        )
+    });
+    let dir = std::env::temp_dir().join(format!("bsend-doubaninfo-fallback-{}", now_unix()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"{{
+              "dataDir": "{}",
+              "sourceSites": [
+                {{"id": "mock", "name": "Mock", "url": "http://x/", "framework": "NexusPHP", "enabled": true}}
+              ],
+              "downloader": {{"url": "http://x"}},
+              "assist": {{"doubaninfoKey": "bad-key", "doubaninfoApi": "{1}/web", "doubaninfoJsonApi": "{1}/api"}}
+            }}"#,
+            dir.display().to_string().replace('\\', "/"),
+            server.base
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load(&cfg_path).unwrap();
+    let mut info = ReleaseInfo {
+        descr: "◎片　　名　Movie\n\nGeneral\nFormat : Matroska\n".into(),
+        douban: Some("30433456".into()),
+        ..ReleaseInfo::default()
+    };
+    let mut logs = Vec::new();
+    ensure_plot(&cfg, &mut info, &mut |line| logs.push(line.to_string()));
+    assert!(info.descr.contains("废弃影院"), "{}", info.descr);
+    assert!(
+        logs.iter().any(|line| line.contains("改用免 Key 网页接口")),
+        "{logs:?}"
+    );
+    let requests = server.requests();
+    assert_eq!(
+        requests,
+        vec!["GET /api?url=30433456", "POST /web"],
+        "{requests:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1466,6 +1532,23 @@ fn too_large_torrent_is_a_site_limit_not_an_unknown_response() {
         note: msg,
     });
     assert_eq!(outcome.audit_result(), "pending_offers");
+}
+
+#[test]
+fn known_torrent_limit_blocks_before_upload_and_stays_pending_offers() {
+    assert_eq!(known_torrent_limit("itzmx"), Some(266_240));
+    assert_eq!(known_torrent_limit("unknown-site"), None);
+    let msg = format!(
+        "[too_large] 站点判定种子过大：{} 字节超过已知上限 {} 字节（offers.php 候选入口）；未提交上传，程序不自动重试",
+        300_000,
+        266_240
+    );
+    assert!(site_rejects_size(&msg), "{msg}");
+    assert_eq!(
+        site_block_kind(&msg),
+        None,
+        "体积上限不是账号/验证类站侧阻塞，交给 pending_offers"
+    );
 }
 
 #[test]
@@ -1893,6 +1976,7 @@ fn review_render_lists_fields() {
     assert!(t.contains("descr = "));
     assert!(t.contains("…（共 "), "{t}");
     assert!(t.contains("标签勾选：cnsub"));
+    assert!(t.contains("简介图片：") && t.contains("张"), "{t}");
 }
 
 #[test]
