@@ -3053,6 +3053,35 @@ fn image_content_type_rejects_hotlink_pages() {
     assert!(content_type_is_image(None));
 }
 
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = vec![0u8; 24];
+    bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    bytes[8..12].copy_from_slice(&13u32.to_be_bytes());
+    bytes[12..16].copy_from_slice(b"IHDR");
+    bytes[16..20].copy_from_slice(&width.to_be_bytes());
+    bytes[20..24].copy_from_slice(&height.to_be_bytes());
+    bytes
+}
+
+#[test]
+fn poster_detection_rejects_landscape_screenshots() {
+    // 竖版海报、方图都该保留；16:9 横版截图不能占着第一张的位置冒充海报。
+    assert_eq!(image_looks_like_poster(&png_header(600, 900)), Some(true));
+    assert_eq!(image_looks_like_poster(&png_header(800, 800)), Some(true));
+    assert_eq!(
+        image_looks_like_poster(&png_header(1920, 1080)),
+        Some(false)
+    );
+    // JPEG 也走同一套宽高比判断，不能只认 PNG。
+    let jpeg = [
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x03, 0x20,
+        0x02, 0x58,
+    ];
+    assert_eq!(image_looks_like_poster(&jpeg), Some(true));
+    // 读不出尺寸时不硬判横图，保持原来的保留行为。
+    assert_eq!(image_looks_like_poster(b"not an image"), None);
+}
+
 #[test]
 fn upload_dump_gate_is_off_by_default_and_env_gated() {
     // 默认关闭：未设置 / 空串 / 0 / 无关值都不落盘
@@ -5584,6 +5613,27 @@ fn seed_images_script_is_found_from_repo_layout() {
 }
 
 #[test]
+fn first_media_in_paths_skips_missing_and_uses_next() {
+    // 一个内容键可能有多个成员种子；第一条路径被移动/清掉时，必须继续找下一条，
+    // 不能因为第一条失效就误判“qB 里没有完整视频”。
+    let dir = std::env::temp_dir().join(format!(
+        "bsend-media-paths-{}-{}",
+        std::process::id(),
+        now_unix()
+    ));
+    let missing = dir.join("missing");
+    let ok = dir.join("ok");
+    std::fs::create_dir_all(&ok).unwrap();
+    let movie = ok.join("movie.m2ts");
+    std::fs::write(&movie, b"fake video").unwrap();
+
+    let picked = first_media_in_paths(vec![missing, ok.clone()]).expect("应找到第二条路径");
+    assert_eq!(picked, movie);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn screenshot_override_reads_replace_and_keep_poster() {
     let dir = std::env::temp_dir().join(format!("bsend-shot-override-{}", now_unix()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -5598,7 +5648,8 @@ fn screenshot_override_reads_replace_and_keep_poster() {
     .unwrap();
     std::fs::write(
         dir.join("screenshot-overrides.json"),
-        r#"{"k": {"images": ["https://img3.pixhost.to/a.jpg"], "replace": true, "keep_poster": true}}"#,
+        r#"{"k": {"images": ["https://img3.pixhost.to/a.jpg"], "replace": true, "keep_poster": true},
+            "auto": {"images": ["https://img3.pixhost.to/b.jpg"], "replace": true, "auto": true}}"#,
     )
     .unwrap();
     let cfg = Config::load(&cfg_path).unwrap();
@@ -5607,9 +5658,70 @@ fn screenshot_override_reads_replace_and_keep_poster() {
         Some((
             vec!["https://img3.pixhost.to/a.jpg".to_string()],
             true,
+            true,
+            false
+        ))
+    );
+    assert_eq!(
+        extra_images_for(&cfg, "auto"),
+        Some((
+            vec!["https://img3.pixhost.to/b.jpg".to_string()],
+            true,
+            false,
             true
         ))
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn auto_image_override_keeps_poster_and_appends_generated_shots() {
+    let dir = std::env::temp_dir().join(format!(
+        "bsend-shot-apply-{}-{}",
+        std::process::id(),
+        now_unix()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"{{"dataDir": {}, "sourceSites": [], "downloader": {{"url": "http://x"}}}}"#,
+            serde_json::to_string(&dir).unwrap()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("screenshot-overrides.json"),
+        r#"{"k": {"images": ["https://img3.pixhost.to/1.jpg", "https://img3.pixhost.to/2.jpg"], "replace": true, "keep_poster": true, "auto": true}}"#,
+    )
+    .unwrap();
+    let cfg = Config::load(&cfg_path).unwrap();
+    let req = ReseedRequest {
+        content_key: "k".into(),
+        source_site: "src".into(),
+        source_url: "https://src.example/details.php?id=1".into(),
+        target_site: "tgt".into(),
+        name: "test".into(),
+    };
+    let mut info = ReleaseInfo {
+        descr: "海报[img]https://img.example/poster.jpg[/img]\n截图[img]https://img.example/dead.jpg[/img]".into(),
+        ..ReleaseInfo::default()
+    };
+    let mut logs = Vec::new();
+    let mut log = |msg: &str| logs.push(msg.to_string());
+    assert!(apply_image_override(&cfg, &req, &mut info, &mut log));
+    assert_eq!(
+        image_urls_from_descr(&info.descr),
+        vec![
+            "https://img.example/poster.jpg",
+            "https://img3.pixhost.to/1.jpg",
+            "https://img3.pixhost.to/2.jpg"
+        ]
+    );
+    assert!(logs
+        .iter()
+        .any(|line| line.contains("注入本机视频截图 2 张")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

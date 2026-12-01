@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -392,6 +393,36 @@ class SheetTest(unittest.TestCase):
         self.assertIn("a.png", html)
         self.assertIn("plain", html)
         self.assertIn("m:&lt;test&gt;", html)
+
+
+class VideoNameTest(unittest.TestCase):
+    def test_accepts_bluray_stream_files(self) -> None:
+        self.assertTrue(bsend_media.is_video_file_name("BDMV/STREAM/00007.m2ts"))
+        self.assertTrue(bsend_media.is_video_file_name("movie.MKV"))
+        self.assertFalse(bsend_media.is_video_file_name("BDMV/PLAYLIST/00000.mpls"))
+        self.assertFalse(bsend_media.is_video_file_name("poster.jpg"))
+
+
+class AtomicJsonTest(unittest.TestCase):
+    def test_replaces_existing_file_and_cleans_temp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "screenshot-overrides.json"
+            path.write_text('{"old": 1}', encoding="utf-8")
+            bsend_media.write_json_atomic(path, {"new": 2})
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"new": 2})
+            self.assertEqual(list(path.parent.glob(".screenshot-overrides.json.*.tmp")), [])
+
+    def test_keeps_old_file_when_replace_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "screenshot-overrides.json"
+            path.write_text('{"old": 1}', encoding="utf-8")
+            with (
+                patch("bsend_media.os.replace", side_effect=OSError("disk full")),
+                self.assertRaises(OSError),
+            ):
+                bsend_media.write_json_atomic(path, {"new": 2})
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"old": 1})
+            self.assertEqual(list(path.parent.glob(".screenshot-overrides.json.*.tmp")), [])
 
 
 if __name__ == "__main__":

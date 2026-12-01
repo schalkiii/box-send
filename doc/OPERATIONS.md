@@ -229,7 +229,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `bsend reseed --draft N --auto-images`：审阅一条草稿时先跑自动截图（真发总是自动，这个开关只给审阅用）；会真实上传 Pixhost 并写截图清单，但不 POST 种子。
 - `seeding-audit.ps1`：看哪里卡住了。
 - `scripts/live-smoke.ps1`：跑一遍真站只读巡检，核对已发种子的详情页、上传量和 tracker 回包。
-- `scripts/seed-images.py`：源站简介没有图时，按内容键从本地视频抽帧（默认 3 张，可多条视频各取一帧），也可用 `--douban <条目id>` 自动取海报（先试豆影，再退回豆瓣移动接口）或传 `--poster-url`；上传 pixhost 后写 `screenshot-overrides.json`；`--dry-run` 只抽帧不上传，`--sheet <html>` 另写一张本地素材预览页。默认按 `--max-width 3840` 只缩不放，4K 保留 3840、1080p 不放大；`--max-width 0` 保留原分辨率。默认 JPG；Pixhost/imgbox 单图按 10,000,000 字节、gifyu 按 100,000,000 字节在上传前检查，超限直接报错，`--dry-run` 会把超限项列进 `oversize`。`--replace --keep-poster` 只换截图段、保留简介第一张源图；正常发布时 `assist.autoScreenshots` 会按内容键自动做这一步，人工审阅不触发。默认会先抽 2–3 倍候选帧，按亮度、对比度、锐度和色彩打分，避开黑场和纯色，再按时间间隔取；剧集包优先 S01E01 这类正片，不拿最大文件赌花絮。`--format png|jpg` 输出真实格式，不是改后缀；HDR/杜比视界默认用 libplacebo 映射到 SDR，失败回退 zscale，再不行回退普通缩放；`--burn-subtitles` 会挑一条中文文本字幕烧进截图，PGS/VobSub 等图形字幕不做。同一部剧有多个内容键（如 HDTV 和 WEB-DL）时，用 `--also-content <内容键>` 逐个带齐，或 `--for-name <名称片段>` 在覆盖记录里找齐同名内容键；不要只补一个键。
+- `scripts/seed-images.py`：源站简介没有图时，按内容键从本地视频抽帧（默认 3 张，可多条视频各取一帧），也可用 `--douban <条目id>` 自动取海报（先试豆影，再退回豆瓣移动接口）或传 `--poster-url`；上传 pixhost 后写 `screenshot-overrides.json`，写入用同目录临时文件 + 原子替换，不会留下半截 JSON。`--auto` 把清单标成自动生成，发种审阅发现最终图片仍不足时会重抽覆盖；手工挑图不要加。`--dry-run` 只抽帧不上传，`--sheet <html>` 另写一张本地素材预览页。默认按 `--max-width 3840` 只缩不放，4K 保留 3840、1080p 不放大；`--max-width 0` 保留原分辨率。默认 JPG；Pixhost/imgbox 单图按 10,000,000 字节、gifyu 按 100,000,000 字节在上传前检查，超限直接报错，`--dry-run` 会把超限项列进 `oversize`。`--replace --keep-poster` 只换截图段、保留简介第一张源图；正常发布时 `assist.autoScreenshots` 会按内容键自动做这一步，人工审阅不触发。默认会先抽 2–3 倍候选帧，按亮度、对比度、锐度和色彩打分，避开黑场和纯色，再按时间间隔取；剧集包优先 S01E01 这类正片，不拿最大文件赌花絮。`--format png|jpg` 输出真实格式，不是改后缀；HDR/杜比视界默认用 libplacebo 映射到 SDR，失败回退 zscale，再不行回退普通缩放；`--burn-subtitles` 会挑一条中文文本字幕烧进截图，PGS/VobSub 等图形字幕不做。不传 `--video` 时会从 qB 找成员种子的落地路径，蓝光原盘的 `.m2ts`/`.mts` 也算视频；一个内容有多条成员种子时会逐条试。同一部剧有多个内容键（如 HDTV 和 WEB-DL）时，用 `--also-content <内容键>` 逐个带齐，或 `--for-name <名称片段>` 在覆盖记录里找齐同名内容键；不要只补一个键。
 - `scripts/bdinfo.py`：本地蓝光 BDInfo 工具，输入含 `BDMV` 的目录或 `.iso`，调用外部 `BDInfo.exe` 扫全盘，自动取时长最长的播放列表报告；`--playlist 00800.MPLS` 只扫指定播放列表，`--out` 写报告，`--json` 给摘要，`--dry-run` 只打印命令。BDInfo 可执行文件用 `--bdinfo` 或 `BDINFO` 环境变量指定；BDInfoCLI 是 LGPL-2.1，只调外部 exe，不打包进仓库。
 - `scripts/preflight-pressure.py`：批量发种前只读检查可用内存和 qB 登录/读种子的耗时，按 `--base-concurrency` 给出建议的 `scanConcurrency`；内存低于阈值或 qB 响应超过阈值就建议减半，不改 qB 全局参数、不改配置。`--json` 给脚本消费，`--skip-qb` 只查内存。
 - `scripts/imgbox-upload.py`：把本地海报/截图传到 imgbox，输出原图直链；匿名、无需 API key、单图 10MB。当前常规图床是 pixhost，imgbox 只作历史兼容，UBits 会把 imgbox 当死图。
@@ -417,7 +417,7 @@ python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?
 | `assist.uploadBudget` | 10 | 每轮最多真正发出多少次上传请求；发出请求就算一次，站点回“重复/已存在”也一样。日限额只管 `posted` 和 `posted_verifying`，两者分开算 |
 | `assist.allowOtherVersion` | `true` | 站上有同名其他版本时照样发 |
 | `assist.skipKeywords` | 16 个词 | 标题黑名单，命中不占额度 |
-| `assist.autoScreenshots` | `true` | 自动发种前从本地视频抽帧、传 pixhost、写截图清单；失败只记日志不阻断。人工审阅和 dry-run 不触发 |
+| `assist.autoScreenshots` | `true` | 自动发种前从本地视频抽帧、传 pixhost、写截图清单；失败只记日志不阻断。源简介第一张图会先下载看宽高：竖版/方图才保留作海报，横版截图或打不开就重抽 4 张。审阅后最终图片仍低于底线时会再重抽一次；只覆盖 `auto: true` 的清单，不碰手工清单。人工审阅和 dry-run 不触发 |
 | `assist.doubaninfoKey` | 空 | 可选。填了才走带 Key 的豆影 JSON 接口；不填走免 Key 网页接口。只用于补剧情和取海报 |
 | `assist.doubaninfoApi` | `https://doubaninfo.com/api.php` | 豆影免 Key 网页接口；需要走自建代理或测试环境时才改 |
 | `assist.doubaninfoJsonApi` | `https://doubaninfo.com/api/v1_douban.php` | 豆影带 Key 的 JSON 接口；只有配了 `doubaninfoKey` 才用 |
