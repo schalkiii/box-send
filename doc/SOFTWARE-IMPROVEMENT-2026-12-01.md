@@ -36,6 +36,7 @@
 ### 3. CI 接入
 
 - `.github/workflows/scripts.yml` 的 `syntax` job 增加 `ruff==0.16.10`，跑 `ruff check scripts`；放在 `py_compile` 之后、行为测试之前。
+- Linux CI 还会报 `EXE001`：16 个带 shebang 的脚本在 Git 里没有可执行位，本地 Windows 不复现。已把这 16 个文件在 Git 索引里改成 `100755`，不改内容。
 - 以后新增脚本告警会直接让 `scripts` workflow 变红。
 
 ## 验证

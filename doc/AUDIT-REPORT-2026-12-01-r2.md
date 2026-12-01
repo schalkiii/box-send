@@ -126,7 +126,7 @@
 - A2：`scan-site-messages.py`、`browser-inbox-check.py`、`clean-live-descr.py`、`live-smoke.ps1` 输出统一改到 `%LOCALAPPDATA%\BoxSend\evidence`，写前自动建目录；`sync-snap.ps1` 改用 `$PSScriptRoot` 推导路径。Python 10 条测试通过。
 - A3：`AGENTS.md`、`doc/OPERATIONS.md`、`doc/ROADMAP.md`、`doc/SITES.md`、`README.md` 已清理现役 `artifacts/` 引用；历史报告里的引用保留，并在 `doc/README.md` 说明是已删除的当时证据。
 - A4：`AGENTS.md`、`doc/OPERATIONS.md` 改用 `%LOCALAPPDATA%`；GUI 注释示例用户名改成 `<name>`。
-- A5：`ruff check scripts --fix` 自动修复 22 条，手工处理 17 条；`ruff check scripts` 零告警；`.github/workflows/scripts.yml` 增加 `ruff==0.16.10` 门禁。
+- A5：`ruff check scripts --fix` 自动修复 22 条，手工处理 17 条；`ruff check scripts` 零告警；`.github/workflows/scripts.yml` 增加 `ruff==0.16.10` 门禁。Linux CI 另报 16 个 `EXE001`（shebang 无可执行位），已在 Git 索引补 `100755`。
 - A6：新增 `doc/README.md`；根 `README.md` 文档表收缩为索引入口。
 - A7：`doc/SITE-REVIEW-2026-11-28.md` 顶部加历史报告标记。
 - A8：写入隐私报告，作为后续夹具规范，本轮不改现有夹具。
