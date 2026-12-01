@@ -11,7 +11,7 @@
 - 仓库：`https://github.com/schalkiii/box-send`
 - 可见性：公开（`visibility=public`）
 - 当前分支：`master`
-- 当前 HEAD：`0b4c80f`
+- 核查时 HEAD：`0b4c80f`（处理后已推送 `940b8b9`；历史风险不因新提交消失）
 - 受版本控制文件：426 个
 - GitHub secret scanning alerts：`[]`（空）
 - Issues：仓库已关闭 Issues；无公开 PR；无 Release 资产
