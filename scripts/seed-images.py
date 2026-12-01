@@ -378,6 +378,22 @@ def upload(path: Path, uploader: str, proxy: str = "") -> str:
     return upload_imgbox(path)
 
 
+def upload_with_fallback(
+    path: Path, uploader: str, proxy: str = "", fallback: str = ""
+) -> tuple[str, str]:
+    """先走主图床；主图床失败时再走备用图床，返回 (直链, 实际图床)。"""
+    try:
+        return upload(path, uploader, proxy), uploader
+    except (requests.RequestException, RuntimeError, ValueError) as exc:
+        if not fallback or fallback == uploader:
+            raise
+        print(
+            f"{uploader} 上传失败（{exc}），改用备用图床 {fallback}",
+            file=sys.stderr,
+        )
+        return upload(path, fallback, proxy), fallback
+
+
 DOUBAN_API = "https://m.douban.com/rexxar/api/v2/{kind}/{subject}"
 DOUBAN_HEADERS = {
     "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
@@ -631,6 +647,12 @@ def main() -> int:
     ap.add_argument("--poster-file", help="本机已有海报文件，直接上传，不再下载")
     ap.add_argument("--douban", help="豆瓣条目 id 或 subject URL；自动取条目海报")
     ap.add_argument("--uploader", choices=["pixhost", "imgbox", "gifyu"], default="pixhost")
+    ap.add_argument(
+        "--fallback-uploader",
+        choices=["pixhost", "imgbox", "gifyu"],
+        default="",
+        help="主图床失败时改用的备用图床；留空表示不换",
+    )
     ap.add_argument(
         "--proxy",
         default=os.environ.get("BOX_SEND_IMAGE_PROXY", ""),
@@ -900,16 +922,26 @@ def main() -> int:
     urls: list[str] = []
     reused = 0
     for p in shots:
-        key = upload_cache_key(args.uploader, file_sha256(p))
-        cached = "" if args.refresh_uploads else cache.get(key, "")
+        digest = file_sha256(p)
+        keys = [upload_cache_key(args.uploader, digest)]
+        if args.fallback_uploader and args.fallback_uploader != args.uploader:
+            keys.append(upload_cache_key(args.fallback_uploader, digest))
+        cached = ""
+        if not args.refresh_uploads:
+            for key in keys:
+                cached = cache.get(key, "")
+                if cached:
+                    break
         if cached:
             print(f"沿用已上传：{p.name} -> {cached}", file=sys.stderr)
             urls.append(cached)
             reused += 1
             continue
-        uploaded = upload(p, args.uploader, args.proxy)
+        uploaded, used = upload_with_fallback(
+            p, args.uploader, args.proxy, args.fallback_uploader
+        )
         urls.append(uploaded)
-        cache[key] = uploaded
+        cache[upload_cache_key(used, digest)] = uploaded
         try:
             save_upload_cache(cache_path, cache)
         except OSError as exc:

@@ -3079,8 +3079,13 @@ fn ensure_screenshots(
         .arg("jpg")
         .arg("--uploader")
         .arg("pixhost")
+        .arg("--fallback-uploader")
+        .arg("gifyu")
         .arg("--replace")
         .arg("--auto");
+    if let Some(proxy) = cfg.coverage.image_proxy.as_deref() {
+        cmd.arg("--proxy").arg(proxy);
+    }
     if keep_poster {
         cmd.arg("--keep-poster");
     }
