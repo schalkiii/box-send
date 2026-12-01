@@ -109,11 +109,13 @@ CLI 28、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 锁 token 丢失后停止 worker、上传最多一次 POST、302/303 与 307/308 分流、
 截断回包按状态码分类、最终上传页 URL 解析、GUI 当前审阅凭据、Cookie
 损坏保护、上传请求的本地构造错误和 DNS/连接失败明确判失败、Cookie 当前
-文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **66 条**
+文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **67 条**
 Python 行为测试，`scripts.yml` 会先做 `py_compile` 和 `ruff check scripts`，
 再跑 `unittest`。新增的是蓝光影音文件扩展名识别、截图清单原子写入
 （成功写入、失败保留旧文件、临时文件不残留）、上传缓存键与损坏缓存拒绝，
-以及豆影接口对 5xx/429 的重试和 403/404 不重试。
+以及豆影接口对 5xx/429 的重试和 403/404 不重试；另加 1 条仓库卫生测试，
+直接查 Git 索引，带 shebang 的文件不是 100755 就失败，防止 Linux CI 的
+Ruff `EXE001` 再因 Windows 本地看不出可执行位而漏掉。
 
 **MSRV**：`rust/Cargo.toml` 声明 `rust-version = "1.88"`，CI 的 `MSRV 1.88` job 跑 `cargo check -p bsend -p bsend-cli`。本地已用 `cargo +1.88.0-x86_64-pc-windows-gnu check -p bsend -p bsend-cli` 验证通过；1.88 是当前依赖（`cookie_store`、`icu_*`、`time`）的真实下限，1.82/1.85 已证实不够。
 
