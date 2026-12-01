@@ -530,6 +530,84 @@ fn alias_position(hay: &str, alias: &str) -> Option<usize> {
     None
 }
 
+/// 从简介的「译名/又名/别名」行取备选片名，用来按别名再查一次目标站。
+///
+/// 豆瓣格式是 `◎译　　名　中文名 / 英文名 / 别名(台)`：标签中间夹全角空格，
+/// 所以先按第一个「名」字切出标签，再去掉空白认「译 / 又 / 别 / 其他译」。
+/// 以 `/`（全角也算）分词，去掉末尾 `(台)` 这类地区备注；最多取 2 个：
+/// 第一个名字（通常是中文名）加第一个纯英文名。韩文原名等其余别名不查，
+/// 避免多花检索预算又查不到中文站常用的英文发布名。
+pub(super) fn alternate_titles(descr: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for line in descr.lines() {
+        let Some(rest) = line.trim_start().strip_prefix('◎') else {
+            continue;
+        };
+        let Some(pos) = rest.find('名') else {
+            continue;
+        };
+        let label: String = rest[..pos].chars().filter(|c| !c.is_whitespace()).collect();
+        if !matches!(
+            label.as_str(),
+            "译" | "又" | "别" | "其他译" | "其它译" | "其他別" | "其它別"
+        ) {
+            continue;
+        }
+        let value = rest[pos + '名'.len_utf8()..].trim_start_matches([' ', '　', ':', '：', '\t']);
+        for part in value.split(['/', '／']) {
+            let title = clean_alternate_title(part);
+            if !title.is_empty() && !all.iter().any(|t| t.eq_ignore_ascii_case(&title)) {
+                all.push(title);
+            }
+        }
+    }
+    let mut picked: Vec<String> = Vec::new();
+    if let Some(first) = all.first() {
+        picked.push(first.clone());
+    }
+    // 第一个是中文名时再补一个英文名；第一个已经是英文名就不重复查。
+    if !picked.iter().any(|t| t.is_ascii()) {
+        if let Some(latin) = all
+            .iter()
+            .find(|t| t.is_ascii() && !t.chars().all(|c| c.is_ascii_digit()))
+        {
+            picked.push(latin.clone());
+        }
+    }
+    picked
+}
+
+/// 单个备选片名：去掉首尾空白、方括号和末尾的 `(台)/(港)` 地区备注；
+/// 太短、太长或带链接的丢弃，避免把简介里的说明文字当片名去检索。
+fn clean_alternate_title(part: &str) -> String {
+    let stripped: String = part
+        .chars()
+        .filter(|c| !matches!(c, '【' | '】' | '《' | '》' | '"' | '“' | '”'))
+        .collect();
+    let mut title = stripped.trim();
+    let last = title.chars().last();
+    if matches!(last, Some(')') | Some('）')) {
+        let close = last.unwrap();
+        let open = if close == '）' { '（' } else { '(' };
+        if let Some(i) = title.rfind(open) {
+            let inner = &title[i + open.len_utf8()..title.len() - close.len_utf8()];
+            if !inner.is_empty() && inner.chars().count() <= 12 {
+                title = title[..i].trim();
+            }
+        }
+    }
+    let count = title.chars().count();
+    if !(4..=80).contains(&count)
+        || title.contains("http")
+        || title.contains('[')
+        || title.contains(']')
+        || title.contains('=')
+    {
+        return String::new();
+    }
+    title.to_string()
+}
+
 /// 按站点规则补分类下 JS 异步注入的附加必填字段。
 ///
 /// 静态上传页里没有这些控件（页面 JS 再从分类片段接口拉）；规则由

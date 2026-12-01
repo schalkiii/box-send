@@ -228,12 +228,15 @@ pub enum SearchOutcome {
     BudgetExhausted,
 }
 
-/// 「同名其他版本」核对结果。`checked=false` 表示没查完（预算/网络/限流），
+/// 「同片其他版本」核对结果。`checked=false` 表示没查完（预算/网络/限流），
 /// 调用方只能写“未核对”，不能当成“站内没有其他版本”。
+/// `same_size` 是按译名命中且大小接近的条目：很可能就是待发的同一条内容，
+/// 调用方要当判重命中处理，不能只当“另一个版本”。
 #[derive(Debug, Clone, Default)]
 pub struct OtherVersions {
     pub checked: bool,
     pub versions: Vec<SearchHit>,
+    pub same_size: Vec<SearchHit>,
     pub note: Option<String>,
 }
 
@@ -694,83 +697,123 @@ impl NexusPhp {
     }
 
     /// 只查一次全名结果页，列出“同名但大小对不上”的其他版本。
-    /// 仅用于发种前人工核对提示，不改变判重结论；查询失败只回 `checked=false`。
+    /// 按给定片名（第一个是发布名，其余是简介里的译名）各查一次结果页，
+    /// 列出“同名/同片但大小对不上”的其他版本，并把大小接近的条目单独放进
+    /// `same_size` 交给调用方按判重命中处理。最多查 3 个名字。
+    /// 仅用于发种前核对；任一查询失败只回 `checked=false`。
     pub fn search_other_versions(
         &self,
-        name: &str,
+        names: &[String],
         subtitle: &str,
         expected_size: Option<i64>,
         gate: &mut dyn FnMut() -> bool,
     ) -> OtherVersions {
-        if expected_size.is_none() {
+        let Some(expected) = expected_size else {
             return OtherVersions {
                 checked: false,
                 versions: Vec::new(),
+                same_size: Vec::new(),
                 note: Some("没有本地总大小，分不出同名版本".into()),
             };
-        }
-        let Some(q) = query_pairs(name, subtitle, false)
-            .into_iter()
-            .next()
-            .map(|(q, _)| q)
-        else {
-            return OtherVersions {
-                checked: false,
-                versions: Vec::new(),
-                note: Some("发布名为空".into()),
-            };
         };
-        if !gate() {
+        let mut queries: Vec<(String, String)> = Vec::new();
+        let mut seen_queries: HashSet<String> = HashSet::new();
+        for name in names {
+            let Some((q, _)) = query_pairs(name, subtitle, false).into_iter().next() else {
+                continue;
+            };
+            if seen_queries.insert(normalize_search_name(&q)) {
+                queries.push((q, name.clone()));
+            }
+            if queries.len() >= 3 {
+                break;
+            }
+        }
+        if queries.is_empty() {
             return OtherVersions {
                 checked: false,
                 versions: Vec::new(),
-                note: Some("检索预算用完，本轮没核对".into()),
+                same_size: Vec::new(),
+                note: Some("发布名为空".into()),
             };
         }
         let tmpl = self
             .search_url_tmpl
             .clone()
             .unwrap_or_else(|| "torrents.php?search={name}&notnewword=1".to_string());
-        let url = self.build_search_url(&tmpl, &q, "");
-        let fetched: Result<(u16, String)> = if self.uses_kimi_search() {
-            (|| {
-                let kimi = crate::kimi::KimiBrowser::new("bsend-audiences")?;
-                kimi.prepare_search_page(self.base.as_str())?;
-                let html = kimi.fetch_search_html(&url)?;
-                Ok((200, html))
-            })()
-        } else {
-            retry_fetch(&url, &mut |u: &str| self.fetch_search_page(u))
-        };
-        let (status, html) = match fetched {
-            Ok(pair) => pair,
-            Err(e) => {
+        let mut versions: Vec<SearchHit> = Vec::new();
+        let mut same_size: Vec<SearchHit> = Vec::new();
+        let mut seen_hits: HashSet<String> = HashSet::new();
+        for (q, source_name) in &queries {
+            if !gate() {
                 return OtherVersions {
                     checked: false,
-                    versions: Vec::new(),
-                    note: Some(format!("{e:#}")),
+                    versions,
+                    same_size,
+                    note: Some("检索预算用完，本轮没核对完".into()),
+                };
+            }
+            let url = self.build_search_url(&tmpl, q, "");
+            let fetched: Result<(u16, String)> = if self.uses_kimi_search() {
+                (|| {
+                    let kimi = crate::kimi::KimiBrowser::new("bsend-audiences")?;
+                    kimi.prepare_search_page(self.base.as_str())?;
+                    let html = kimi.fetch_search_html(&url)?;
+                    Ok((200, html))
+                })()
+            } else {
+                retry_fetch(&url, &mut |u: &str| self.fetch_search_page(u))
+            };
+            let (status, html) = match fetched {
+                Ok(pair) => pair,
+                Err(e) => {
+                    return OtherVersions {
+                        checked: false,
+                        versions,
+                        same_size,
+                        note: Some(format!("{e:#}")),
+                    }
+                }
+            };
+            if status != 200 {
+                return OtherVersions {
+                    checked: false,
+                    versions,
+                    same_size,
+                    note: Some(format!("检索页 HTTP {status}")),
+                };
+            }
+            if let Some(notice) = block_notice(&html) {
+                return OtherVersions {
+                    checked: false,
+                    versions,
+                    same_size,
+                    note: Some(format!("站点限流（{notice}）")),
+                };
+            }
+            let base = Url::parse(&url).unwrap_or_else(|_| self.base.clone());
+            let matched = match_names(q, source_name);
+            for hit in matched_results(&html, &matched, &base) {
+                let Some(actual) = hit.size_bytes else {
+                    continue;
+                };
+                if !seen_hits.insert(hit.detail_url.clone()) {
+                    continue;
+                }
+                if sizes_close_with_slack(actual, expected, hit.size_slack_bytes) {
+                    same_size.push(hit);
+                } else {
+                    versions.push(hit);
                 }
             }
-        };
-        if status != 200 {
-            return OtherVersions {
-                checked: false,
-                versions: Vec::new(),
-                note: Some(format!("检索页 HTTP {status}")),
-            };
+            if versions.len() >= 5 || !same_size.is_empty() {
+                break;
+            }
         }
-        if let Some(notice) = block_notice(&html) {
-            return OtherVersions {
-                checked: false,
-                versions: Vec::new(),
-                note: Some(format!("站点限流（{notice}）")),
-            };
-        }
-        let base = Url::parse(&url).unwrap_or_else(|_| self.base.clone());
-        let names = match_names(&q, name);
         OtherVersions {
             checked: true,
-            versions: other_versions_in_results(&html, &names, &base, expected_size),
+            versions,
+            same_size,
             note: None,
         }
     }
@@ -1727,6 +1770,16 @@ mod tests {
         );
         assert_eq!(versions[0].size_bytes, Some(1024 * 1024 * 1024));
 
+        // 中文别名不足 8 个字也要能按“整段包含”命中
+        let cn_html = r#"<table>
+        <tr><td><a href="details.php?id=3004">下一个素熙 2022 1080p BluRay x265-WiKi</a></td><td>4.00 GB</td></tr>
+        <tr><td><a href="details.php?id=3005">无关影片 2020 1080p</a></td><td>4.00 GB</td></tr>
+        </table>"#;
+        let cn_names = vec!["下一个素熙".to_string()];
+        let cn = other_versions_in_results(cn_html, &cn_names, &base, Some(2 * 1024 * 1024 * 1024));
+        assert_eq!(cn.len(), 1, "{cn:?}");
+        assert_eq!(cn[0].detail_url, "https://hdsky.me/details.php?id=3004");
+
         // 没有本地总大小时分不出同名版本，宁可返回空
         assert!(other_versions_in_results(html, &names, &base, None).is_empty());
         // 结果行没解析出大小的不算“另一个版本”
@@ -1734,6 +1787,28 @@ mod tests {
         assert!(
             other_versions_in_results(no_size, &names, &base, Some(2 * 1024 * 1024 * 1024))
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn other_versions_read_size_from_card_layout() {
+        // LuckPT 卡片式结果页：标题锚后面的 `</tr>` 在大小列之前，
+        // 大小单独放在 `data-col="size"` 单元格里，不能因为整行截断读不到。
+        let base = Url::parse("https://pt.luckpt.de/search.php?search=x").unwrap();
+        let html = r#"
+        <table><tr><td><a title="Show.Name.2026.2160p.BluRay" href="details.php?id=3010&amp;hit=1"><b>Show.Name.2026</b></a></td></tr>
+        <tr><td class="rowfollow" data-col="size" data-label="大小">8.88<br />GB</td></tr>
+        </table>"#;
+        let names = vec!["Show.Name.2026.2160p.BluRay".to_string()];
+        let versions = other_versions_in_results(html, &names, &base, Some(2 * 1024 * 1024 * 1024));
+        assert_eq!(versions.len(), 1, "{versions:?}");
+        assert_eq!(
+            versions[0].detail_url,
+            "https://pt.luckpt.de/details.php?id=3010&hit=1"
+        );
+        assert_eq!(
+            versions[0].size_bytes,
+            Some((8.88f64 * 1024.0 * 1024.0 * 1024.0).round() as i64)
         );
     }
 

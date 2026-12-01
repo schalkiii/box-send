@@ -73,6 +73,15 @@ fn all_anchors(doc: &Html) -> Vec<(String, String)> {
 }
 
 /// 候选匹配打分（越高越优先）：精确相等 3 > 候选包含发布名 2 > 发布名包含候选 1 >
+/// 中文别名常常只有 4–6 个字，`candidate_score` 的 8 字下限会直接拒掉。
+/// 这类名字只做“整段包含”判断，且要求至少 4 个非 ASCII 字符，
+/// 避免两三个字的常用词命中无关标题。
+fn short_cjk_name_contained(candidate: &str, name: &str) -> bool {
+    let c = normalize_search_name(candidate);
+    let n = normalize_search_name(name);
+    n.chars().count() >= 4 && n.chars().all(|ch| !ch.is_ascii()) && c.contains(&n)
+}
+
 /// 词元容忍 0。同档按覆盖比例（更接近发布名者优先）。None = 不匹配。
 /// 多候选择优：同一查询常同时命中同一部片的不同版本/合集，优先取名称最贴近的。
 fn candidate_score(candidate: &str, release_name: &str, relaxed: bool) -> Option<(u8, f64)> {
@@ -101,7 +110,28 @@ fn candidate_score(candidate: &str, release_name: &str, relaxed: bool) -> Option
 /// 结果页一行里的大小：先截取详情锚所在 `<tr>` 的上下文，再剥标签找 `12.34 GB`。
 /// 版式不固定时找不到就返回 None，后续由详情页大小复核兜底。
 fn result_row_size(html: &str, href: &str) -> Option<DisplaySize> {
-    let pos = html.find(href)?;
+    // 选择器把 `&amp;` 还原成 `&`，原始 HTML 里仍是转义写法；
+    // 两种都要试，否则 `details.php?id=1&amp;hit=1` 永远定位不到行。
+    let escaped;
+    let pos = match html.find(href) {
+        Some(pos) => pos,
+        None => {
+            escaped = href.replace('&', "&amp;");
+            html.find(&escaped)?
+        }
+    };
+    // 卡片式布局（LuckPT）把标题和大小拆在两层 `<tr>`，锚后第一个 `</tr>`
+    // 落在大小列之前，按整行截会永远读不到大小；先认同行的 `data-col="size"`。
+    if let Some(offset) = html[pos..].find("data-col=\"size\"") {
+        let cell_start = pos + offset;
+        let cell_end = html[cell_start..]
+            .find("</td>")
+            .map(|i| cell_start + i + 5)
+            .unwrap_or_else(|| (cell_start + 240).min(html.len()));
+        if let Some(size) = human_size_in_text(&strip_cells(&html[cell_start..cell_end])) {
+            return Some(size);
+        }
+    }
     let start = html[..pos]
         .rfind("<tr")
         .unwrap_or_else(|| pos.saturating_sub(600));
@@ -109,7 +139,14 @@ fn result_row_size(html: &str, href: &str) -> Option<DisplaySize> {
         .find("</tr>")
         .map(|i| pos + i + 5)
         .unwrap_or_else(|| (pos + 800).min(html.len()));
-    human_size_in_text(&strip_tags(&html[start..end]))
+    human_size_in_text(&strip_cells(&html[start..end]))
+}
+
+/// 剥标签前给单元格之间补空格：`</td><td>` 直接相连会把标题尾部的 `5.1`
+/// 和大小 `2.00` 粘成 `5.12.00`，解析出 12 GB 这种假大小。
+fn strip_cells(html: &str) -> String {
+    let spaced = html.replace("</td>", "</td> ").replace("</tr>", "</tr> ");
+    strip_tags(&spaced)
 }
 
 fn human_size_in_text(text: &str) -> Option<DisplaySize> {
@@ -258,26 +295,35 @@ pub fn other_versions_in_results(
     let Some(expected) = expected_size else {
         return Vec::new();
     };
+    let mut out: Vec<SearchHit> = matched_results(html, release_names, base)
+        .into_iter()
+        .filter(|hit| {
+            let Some(actual) = hit.size_bytes else {
+                return false;
+            };
+            !sizes_close_with_slack(actual, expected, hit.size_slack_bytes)
+        })
+        .collect();
+    out.truncate(5);
+    out
+}
+
+/// 结果页里名称命中（含中文短名）的所有条目，保留原始大小供调用方区分
+/// “同一条”和“另一个版本”。大小没解析出来的也保留，由调用方决定是否忽略。
+pub fn matched_results(html: &str, release_names: &[String], base: &Url) -> Vec<SearchHit> {
     let mut out: Vec<(String, SearchHit)> = Vec::new();
     for (href, text, size) in result_candidates(html) {
-        let Some(actual) = size else {
-            continue;
-        };
-        if sizes_close_with_slack(actual.bytes, expected, Some(actual.slack_bytes)) {
-            continue;
-        }
-        if !release_names
-            .iter()
-            .any(|name| candidate_score(&text, name, false).is_some())
-        {
+        if !release_names.iter().any(|name| {
+            candidate_score(&text, name, false).is_some() || short_cjk_name_contained(&text, name)
+        }) {
             continue;
         }
         let url = resolve_url(&href, base);
         let hit = SearchHit {
             detail_url: url.clone(),
             title: text.clone(),
-            size_bytes: Some(actual.bytes),
-            size_slack_bytes: Some(actual.slack_bytes),
+            size_bytes: size.map(|s| s.bytes),
+            size_slack_bytes: size.map(|s| s.slack_bytes),
         };
         // 同一个详情页的锚文本和 title 各来一条：保留更长的那条标题
         match out.iter_mut().find(|(seen, _)| *seen == url) {
@@ -286,7 +332,7 @@ pub fn other_versions_in_results(
             None => out.push((url, hit)),
         }
     }
-    out.into_iter().take(5).map(|(_, hit)| hit).collect()
+    out.into_iter().map(|(_, hit)| hit).collect()
 }
 
 /// `h1#top` 是提示语而不是种子名：`existed=1` 页面会写“该种子已存在！”。
@@ -1232,6 +1278,35 @@ mod tests {
         let base = Url::parse(url).unwrap();
         assert!(
             parse_flux_torrent_page("<html><body>普通页面</body></html>", url, &base).is_none()
+        );
+    }
+}
+
+#[cfg(test)]
+mod result_size_tests {
+    use super::*;
+
+    #[test]
+    fn card_row_size_ignores_title_numbers() {
+        // 标题尾部 `5.1` 和大小 `2.00` 在 `</td><td>` 处直接相连，
+        // 旧版会粘成 `5.12.00 GB` 解析出 12 GB；必须在单元格之间补空格。
+        let html = r#"<table><tr><td><a href="details.php?id=7002">Next Sohee 2022 1080p FRA Blu-ray AVC DTS-HD MA 5.1</a></td><td>2.00 GB</td></tr></table>"#;
+        let size = result_row_size(html, "details.php?id=7002").unwrap();
+        assert_eq!(size.bytes, 2 * 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn card_row_size_prefers_size_cell_after_title_row_closed() {
+        // LuckPT 卡片布局：锚所在 `</tr>` 在大小列之前，大小在后面的
+        // `data-col="size"` 单元格里，不能只看第一段。
+        let html = r#"<table>
+        <tr><td><a title="Show.Name.2026.2160p" href="details.php?id=3010&amp;hit=1">Show.Name.2026</a></td></tr>
+        <tr><td class="rowfollow" data-col="size" data-label="大小">8.88<br />GB</td></tr>
+        </table>"#;
+        let size = result_row_size(html, "details.php?id=3010&hit=1").unwrap();
+        assert_eq!(
+            size.bytes,
+            (8.88f64 * 1024.0 * 1024.0 * 1024.0).round() as i64
         );
     }
 }

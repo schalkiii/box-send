@@ -85,17 +85,19 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-02 当前基线**：`cargo test --workspace` 共 **760 条**全绿
-（核心库 644、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+**2026-12-02 当前基线**：`cargo test --workspace` 共 **765 条**全绿
+（核心库 649、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
 CLI 29、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。2026-12-02 新增 `preflight` 的 CLI 参数测试，
 覆盖 `--draft`、`--site` 和 `--json` 的组合；同一条审阅渲染测试还补了
-JSON 脱敏和判重命中阻断的断言。当天稍晚又加 2 条：结果页里“同名但大小
-不同”的条目会单独列成同名其他版本、没有总大小或解析不出大小就不列；
-`preflight` 把同名其他版本写进文本和 JSON，但不阻断提交，没核对完只写
-“未核对”并进警告。此前 2026-12-01 给地区别名用例补了
+JSON 脱敏和判重命中阻断的断言。当天稍晚又加 5 条：结果页里“同片但大小
+不同”的条目会单独列成其他版本、没有总大小或解析不出大小就不列；中文
+短名按整段包含命中；`preflight` 按简介译名补查，译名同名且大小接近时
+按判重命中阻断，其他版本只提示、没核对完写“未核对”并进警告；LuckPT
+卡片式结果页能从标题之后的 `data-col="size"` 单元格读到大小，相邻
+单元格之间补空格，避免 `5.1` 和 `2.00 GB` 粘成 `5.12.00`。此前 2026-12-01 给地区别名用例补了
 `United Kingdom`、`United States`、`New Zealand`、`Mainland China`
 四个断言；新增的是断言，不新增测试函数。当天随后加了截图/豆影相关用例：
 `autoScreenshots` 配置、`--auto-images` 审阅开关、截图覆盖清单的
