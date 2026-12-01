@@ -1,5 +1,7 @@
 # BoxSend 项目审计报告（2026-11-30）
 
+> 后续复核（2026-12-01）：E6 的 `.markdownlint.json` / `.markdownlintignore` 和 CI `markdown` job 已落地，E6 关闭；E7、E8、G5 仍按本文 pending 处理。当前测试基线 737 条，当前审计见 `AUDIT-REPORT-2026-12-01.md`。
+
 ## 1. 现状描述
 
 - 审计基线：`master = b1c8ded`，审计开始时工作区干净。
@@ -476,6 +478,6 @@
 - 验证：全 workspace 705 条测试、格式、Clippy、MSRV 1.88、发布版 CLI
   冒烟通过；Python 9 条行为测试、Ruff、Flake8、Shell 语法通过。
 - 限制：G5 的 Swift/.NET 实链因本机无 Swift 与 .NET SDK，仅完成静态核对。
-- pending：E6 Markdown 存量债务、E7 第三方未来兼容警告、E8 历史 passkey 若曾有效需逐站轮换。
+- pending：E7 第三方未来兼容警告、E8 历史 passkey 若曾有效需逐站轮换；E6 已于 2026-12-01 复核关闭。
 - 文档收尾：常驻文档已按当前代码更新。
 - 提交推送：进行中；提交后先完成推送前安全审查，再推远端。

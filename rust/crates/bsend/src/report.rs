@@ -169,7 +169,11 @@ impl CoverageReport {
         let mut drafts = Vec::new();
         let mut per_site: HashMap<String, usize> = HashMap::new();
         for (key, entry) in candidates {
-            let src = entry.source.as_ref().expect("上面已过滤");
+            // 上面的过滤已保证 source 是 resolved；这里再显式兜底，避免以后
+            // 改动过滤条件时把跨段不变式变成 panic。
+            let Some(src) = entry.source.as_ref() else {
+                continue;
+            };
             let src_site = src.site_id.as_str();
             let hosts = live_hosts.get(key).map(|v| v.as_slice()).unwrap_or(&[]);
             for site in sites {

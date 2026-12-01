@@ -52,7 +52,7 @@
 - Python 改格子脚本的跨进程锁补上心跳：持锁每 60 秒刷新锁文件时间，超过 2 小时的长任务不会被别的进程当成崩溃残留；刷新前复核 token，锁被接管后旧进程不再续命。
 - 常驻 Markdown 文档接入 `markdownlint-cli 0.50.0`，`.markdownlint.json` / `.markdownlintignore` 把中文长行、历史日期报告等原有写法固定为例外；CI 新增 `markdown` job。
 - `haoxue`（FluxTorrent/Next.js）详情页不再只认 NexusPHP 的 `download.php` 锚点：从 `h1.td-head__name` 取标题，下载地址按 `/api/v1/torrents/<id>/download` 拼；审核角标从详情主体读，不再被 `<script>` 里的转义副本带偏。待审期回访从“打不开”改为“仍在等审核”。
-- 全 workspace 713 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过；`48fe79a` 之后的 `1999ebc` 远端 rust 四个 job 和 scripts 的 syntax + markdown 均 success。
+- 当时全 workspace 713 条测试、格式、Clippy、MSRV 1.88 和发布版 CLI 冒烟通过；`48fe79a` 之后的 `1999ebc` 远端 rust 四个 job 和 scripts 的 syntax + markdown 均 success。
 - 保留并记录的行为：
   - `form_action` 继续拒绝跨 origin 的绝对提交地址；当前 13City、城市等站的表单都在本站域名下，没有实例被破坏。以后真遇到独立上传域名，先加显式白名单，不放宽默认。
   - `resolver.rs` 的名字检索仍把 `SameFiles`（文件清单全等、pieces 未核对）当源种草稿；这条只生成转种草稿，必须人工确认，最终 `push_target_torrent` / `matching_local_member` 还会按 pieces 和文件清单复核，不会自动发布。彻底收紧要另加“无法核对 pieces 就转人工”的结果类型，暂不作为本轮阻断项。
@@ -61,6 +61,14 @@
   - E8：历史提交里若出现过真实 passkey，必须由用户在对应站点逐个轮换；当前夹具和公开文件已脱敏。
   - G5：本机没有 Swift 和 .NET SDK，Swift/.NET 遗留包只做了静态核对，真实链路未跑。
   - Ruff/Flake8 对 `scripts/` 的存量告警仍未纳入 CI，本轮没有扩大范围处理。
+
+### 2.6 2026-12-01 审计与代码质量收口
+
+- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 737 条测试；`README.md`、`AGENTS.md`、本文件已同步。
+- E6 已复核关闭：`.markdownlint.json`、`.markdownlintignore` 和 CI 的 `markdown` job 都已落地；E7、E8、G5 仍按 11-30 报告的 pending 处理，不重复登记。
+- 代码质量：`index.rs` 去掉刚赋值后的 `unwrap`，`report.rs` 把跨段 `expect` 改成显式跳过，`form.rs` 把 `SpecificCat` / `District` 的兜底抽成 `region_or_default`；`region_from_metadata` 补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 的回归用例。行为不变，737 条测试、fmt、Clippy 均通过。
+- P3 清场候选按当前实测更新：`artifacts/` 约 90.28 MB，里面有 6 个含 passkey 的 torrent；三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支已经不存在。删除前仍需用户明确确认，确认前保留现场。
+- 未做：`scripts/` 的 53 条 Ruff 告警（存量债务，清到零后再进 CI）；G5 的 Swift/.NET 真实链路（本机仍无 Swift，`dotnet` 只有运行时没有 SDK）。
 
 ## 3. 正在做的
 
@@ -98,7 +106,7 @@
 
 ### 3.2 文档里的站点数据
 
-`SITES.md` 的 147 站表来自配置和上一次表单检查，不是实时状态。站点改版、关站、权限变化后要重新生成，不要拿旧表当现在能不能发的依据。
+`SITES.md` 的 148 站表来自配置和上一次表单检查，不是实时状态。站点改版、关站、权限变化后要重新生成，不要拿旧表当现在能不能发的依据。
 
 ## 4. 还没做的
 
@@ -183,13 +191,13 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 拆分只移动代码，不改行为；拆分时全量 565 条、`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过。
 
-### 4.8 后续优化（r3 审计给出；P1、P2 已完成，P3 待做）
+### 4.8 后续优化（r3 审计给出；P1、P2 已完成，P3 代码项已完成，清场待确认）
 
 - **P1 qB 种子列表分页（已完成）**：`qbittorrent.rs` 新增 `all_torrents()`，按 `limit=50000&offset=` 满页继续取，`list_torrents`、`existing_hashes`、`announce_for_hosts`、`all_tracker_urls` 全部改走分页；新增假服务端 50,001 条用例 `existing_hashes_pages_past_the_50000_item_limit`。当前 42,470 条真实 `bsend status` 已跑通，全量 536 条、fmt/clippy 绿，见 `artifacts/status-20261127-final32.txt`。
 - **P2 真站只读巡检脚本（已完成）**：新增 `scripts/live-smoke.ps1`，只读查 city13/hdvideo/pthome 的详情页、tracker、上传量、审核标记，不发布、不挂种；配合 `doc/OPERATIONS.md`。详见 r3 S2。
 - **P2 覆盖率落盘基准（已完成，2026-11-29 复测）**：用 `rust/crates/bsend/examples/coverage-bench.rs` 测真实 `coverage.json`。2026-11-29 文件 23,032,563 bytes、3,388 段内容，三次测得 `load_ms` 64–77、`save_ms` 61–77，峰值仍按 11-27 实测约 81.2 MB 量级；加载加保存远低于一轮总时长的 5%，**不分片、不改增量写**。初测数据、再分片阈值和 `artifacts/coverage-bench-20261129.txt` 证据见 `doc/COVERAGE-BENCH-2026-11-27.md`。
-- **P3 剩余生产路径 `unwrap/expect`**：按 r3 S5 的逐处判断清理，先改一处跑一处测试。
-- **P3 清场与分支**：`artifacts/` 的 40.87 MB 证据、8 个含 passkey 的 torrent、三个 `reseed.rs` 备份、根目录 47 个一次性 ignored 文件（`.workbuddy/`、`artifacts/`、`rust/target/` 不删），以及已合并的 `main`/`rust/coverage` 分支，等用户看完 r3 与洁癖汇报后明确确认再删。
+- **P3 剩余生产路径 `unwrap/expect`（已完成，2026-12-01 复核）**：r3 S5 列出的生产路径已清理；本轮又去掉 `index.rs` 刚赋值后的 `unwrap` 和 `report.rs` 的跨段 `expect`。剩下的是固定选择器 `Selector::parse("a").expect(...)`、GUI 启动失败提示和示例程序，属于已知且可接受的边界，不再重复排期。
+- **P3 清场与分支（待用户确认）**：当前只剩 `artifacts/` 约 90.28 MB 历史证据和 6 个含 passkey 的 torrent（`hdvideo-26007`、`hdvideo-74646`、`pthome-285043`、`sbpt-21692`、`sbpt-21693`、`sbpt-21786`）；三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支已经不存在。`.ruff_cache/`、`.workbuddy/`、`artifacts/`、`rust/target/` 四个忽略目录保留。删除前按洁癖规则等用户看完汇报后明确确认，本轮不删。
 
 ## 5. 已知问题
 

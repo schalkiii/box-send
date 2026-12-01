@@ -392,6 +392,10 @@ fn region_from_metadata_prefers_first_country_and_ignores_longer_words() {
     assert_eq!(region_from_metadata("◎产　　地　美国 / 德国"), Some("美国"));
     assert_eq!(region_from_metadata("地区: Ukraine"), None);
     assert_eq!(region_from_metadata("国家: South Korea"), Some("韩国"));
+    assert_eq!(region_from_metadata("国家: United Kingdom"), Some("英国"));
+    assert_eq!(region_from_metadata("国家: United States"), Some("美国"));
+    assert_eq!(region_from_metadata("国家: New Zealand"), Some("新西兰"));
+    assert_eq!(region_from_metadata("地区: Mainland China"), Some("大陆"));
     assert_eq!(region_from_metadata("地区: 中国大陆"), Some("大陆"));
     assert_eq!(region_from_metadata("地区: 中国香港"), Some("香港"));
 }

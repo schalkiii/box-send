@@ -90,7 +90,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 CLI 27、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
-命令处理在 `commands.rs`。
+命令处理在 `commands.rs`。2026-12-01 又给地区别名用例补了
+`United Kingdom`、`United States`、`New Zealand`、`Mainland China`
+四个断言；新增的是断言，不新增测试函数，所以总数仍是 737。
 
 本轮审计新增的保护包括：损坏索引在 qB/站点请求前阻断、同清单不同 pieces
 不自动推送、真实上传结果统一计日限额、qB 409 不误记已辅种、严格做种证据、

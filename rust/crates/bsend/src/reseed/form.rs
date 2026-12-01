@@ -503,7 +503,8 @@ pub(super) fn region_from_metadata(hay: &str) -> Option<&'static str> {
     None
 }
 
-/// 别名在文本里的位置。英文别名按整词匹配，避免 `UK` 命中 `Ukraine`、
+/// 别名在文本里的位置。`hay` 传入的是已去掉空白的行（见 [`region_from_metadata`]），
+/// 英文别名也按去空白后的形式匹配；按整词边界匹配，避免 `UK` 命中 `Ukraine`、
 /// `Korea` 命中 `Korean`；中文别名直接按子串匹配。
 fn alias_position(hay: &str, alias: &str) -> Option<usize> {
     if !alias.is_ascii() {
@@ -639,9 +640,7 @@ pub(super) fn apply_category_rule_fields(
                     .find(|r| hay.contains(**r))
                     .map(|r| r.to_string())
                     .or_else(|| region_from_metadata(&hay).map(str::to_string));
-                let value = region
-                    .or_else(|| f.default.clone())
-                    .unwrap_or_else(|| "其他".to_string());
+                let value = region_or_default(region, &f.default);
                 set_field(fields, &f.field, value);
             }
             crate::gates::CategoryFieldKind::District => {
@@ -650,10 +649,8 @@ pub(super) fn apply_category_rule_fields(
                 }
                 // 电影分类只认简介里的产地/国家行；标题里的地名可能只是片名，
                 // 剧集标签（美剧/英剧）也不是站点电影分类接受的地区值。
-                let value = region_from_metadata(&info.descr)
-                    .map(str::to_string)
-                    .or_else(|| f.default.clone())
-                    .unwrap_or_else(|| "其他".to_string());
+                let region = region_from_metadata(&info.descr).map(str::to_string);
+                let value = region_or_default(region, &f.default);
                 set_field(fields, &f.field, value);
             }
             crate::gates::CategoryFieldKind::Checkbox => {
@@ -665,6 +662,14 @@ pub(super) fn apply_category_rule_fields(
             }
         }
     }
+}
+
+/// 地区字段的兜底：先用来简介/站点标签推出的值，再用规则默认值，最后才是“其他”。
+/// `SpecificCat` 和 `District` 共用，避免两处默认值以后改漏一处。
+fn region_or_default(region: Option<String>, default: &Option<String>) -> String {
+    region
+        .or_else(|| default.clone())
+        .unwrap_or_else(|| "其他".to_string())
 }
 
 pub(super) fn first_bracket_name(s: &str) -> Option<String> {
