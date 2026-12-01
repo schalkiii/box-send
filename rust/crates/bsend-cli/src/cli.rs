@@ -91,6 +91,9 @@ pub(crate) enum Cmd {
         /// 真提交（预检 → 上传 → 发后自检 → 推种校验）；不带则只审阅
         #[arg(long)]
         yes: bool,
+        /// 审阅时先从本地视频抽帧、传图床并写截图清单（真发总是自动，这个开关只给审阅用）
+        #[arg(long)]
+        auto_images: bool,
     },
     /// 覆盖报告：逐站覆盖率、未覆盖最多清单、草稿与待找源（可导出 JSON）
     Report {
@@ -300,12 +303,24 @@ mod tests {
                 site,
                 yes,
                 only,
+                auto_images,
             } => {
                 assert_eq!(draft, Some(7));
                 assert_eq!(site.as_deref(), Some("iloli"));
                 assert!(yes);
                 assert!(only.is_none());
+                assert!(!auto_images);
             }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn reseed_accepts_auto_images_for_review() {
+        let cli =
+            Cli::try_parse_from(["bsend", "reseed", "--draft", "7", "--auto-images"]).unwrap();
+        match cli.cmd {
+            Cmd::Reseed { auto_images, .. } => assert!(auto_images),
             other => panic!("unexpected command: {other:?}"),
         }
     }

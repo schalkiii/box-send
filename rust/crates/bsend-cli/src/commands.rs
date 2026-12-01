@@ -520,6 +520,7 @@ pub(super) fn cmd_reseed(
     yes: bool,
     only: Option<&str>,
     site: Option<&str>,
+    auto_images: bool,
 ) -> Result<()> {
     if yes {
         bsend::config::ensure_publish_enabled(cfg)?;
@@ -603,7 +604,8 @@ pub(super) fn cmd_reseed(
     );
     let mut log = |line: &str| println!("  {line}");
     if !yes {
-        let rep = bsend::reseed::review_reseed(cfg, &req, &mut log, None)?;
+        let rep =
+            bsend::reseed::review_reseed_with_options(cfg, &req, &mut log, None, auto_images)?;
         println!();
         println!("{}", rep.render(200));
         println!("以上为审阅（未提交）。确认无误后加 `--yes` 真提交。");

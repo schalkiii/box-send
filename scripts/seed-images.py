@@ -26,7 +26,11 @@ r"""给“源站简介没有图”的种子补图：本机视频抽帧（可选�
   py -3 scripts/seed-images.py --content m:... --video ... --dry-run
 
 说明：
-  - 默认上传 pixhost.to（UBITS 明确接受；tey 也可用）。imgbox 作为可选备选。
+  - 默认上传 pixhost.to（UBITS 明确接受；tey 也可用）。imgbox 作为可选备选；
+    gifyu 作为超过 10MB 的 4K 大图备用，直连被挡时用 --proxy。
+  - 截图默认最大宽度 3840，4K 片源保留 4K，1080p 不放大；--max-width 0 保留原分辨率。
+  - 上传前会按图床单图上限检查字节数，超限直接报错，不会进入重试。
+  - `--replace --keep-poster` 只换截图段，保留简介第一张图（通常是海报）。
   - 抽帧用本机 ffmpeg；脚本按常见 MoviePilot 路径找，找不到时用 FFMPEG 环境变量。
   - 默认自动挑帧：先抽候选，再按亮度、对比度、锐度和色彩打分，避开黑场和纯色。
   - 默认 JPG；`--format png` 输出真 PNG。HDR/杜比视界自动映射到 SDR。
@@ -49,10 +53,13 @@ from pathlib import Path
 
 import requests
 from bsend_media import (
+    DEFAULT_FRAME_MAX_WIDTH,
     FrameCandidate,
     candidate_fractions,
     choose_chinese_subtitle,
     detect_image_type,
+    ensure_upload_size,
+    frame_scale_filter,
     frame_stats,
     is_hdr_stream,
     pick_spread_candidates,
@@ -60,6 +67,8 @@ from bsend_media import (
     score_frame,
     select_main_videos,
     subtitle_filter,
+    upload_gifyu_file,
+    upload_limit,
     upload_pixhost_file,
 )
 
@@ -197,13 +206,14 @@ def extract_frame(
     hdr: bool,
     tonemap: str,
     subtitle: str = "",
+    max_width: int = DEFAULT_FRAME_MAX_WIDTH,
 ) -> str:
     out.parent.mkdir(parents=True, exist_ok=True)
     chains: list[tuple[str, str]] = []
 
     def add(label: str, tonemap_filter: str, burn: bool) -> None:
         parts = [tonemap_filter] if tonemap_filter else []
-        parts.append("scale=1280:-2:flags=lanczos")
+        parts.append(frame_scale_filter(max_width))
         if burn and subtitle:
             # -ss 在输入前会把时间戳归零；字幕滤镜按原片时间取字幕，需要把 PTS 加回去。
             parts.append(f"setpts=PTS+{at:.6f}/TB")
@@ -265,9 +275,11 @@ def upload_imgbox(path: Path) -> str:
     return files[0].get("original_url") or files[0].get("url")
 
 
-def upload(path: Path, uploader: str) -> str:
+def upload(path: Path, uploader: str, proxy: str = "") -> str:
     if uploader == "pixhost":
         return upload_pixhost_file(path, ua=UA)
+    if uploader == "gifyu":
+        return upload_gifyu_file(path, ua=UA, proxy=proxy)
     return upload_imgbox(path)
 
 
@@ -456,21 +468,39 @@ def main() -> int:
     ap.add_argument("--candidates", type=int, default=0, help="单条视频先抽多少张候选来打分（默认按张数自动）")
     ap.add_argument("--fractions", default="", help="手动指定时间比例，逗号分隔；不给则自动挑帧")
     ap.add_argument("--format", choices=["png", "jpg"], default="jpg", help="截图真实格式（默认 jpg）")
+    ap.add_argument(
+        "--max-width",
+        type=int,
+        default=DEFAULT_FRAME_MAX_WIDTH,
+        help="截图最大宽度：默认 3840（4K 片源保留 4K，1080p 不放大）；0 表示保留原分辨率",
+    )
     ap.add_argument("--tonemap", choices=["auto", "off"], default="auto", help="HDR/杜比视界是否映射到 SDR")
     ap.add_argument("--burn-subtitles", action="store_true", help="把一条中文文本字幕烧进截图")
     ap.add_argument("--poster-url", help="海报原图 URL（豆瓣图会带 Referer 下载）")
     ap.add_argument("--poster-file", help="本机已有海报文件，直接上传，不再下载")
     ap.add_argument("--douban", help="豆瓣条目 id 或 subject URL；自动取条目海报")
-    ap.add_argument("--uploader", choices=["pixhost", "imgbox"], default="pixhost")
+    ap.add_argument("--uploader", choices=["pixhost", "imgbox", "gifyu"], default="pixhost")
+    ap.add_argument(
+        "--proxy",
+        default=os.environ.get("BOX_SEND_IMAGE_PROXY", ""),
+        help="上传代理，例如 http://127.0.0.1:7890；gifyu 直连被挡时用",
+    )
     ap.add_argument(
         "--replace",
         action="store_true",
         help="提交时先剪掉源简介全部图片，只用这批图（源图本机能开、目标站打不开时用）",
     )
+    ap.add_argument(
+        "--keep-poster",
+        action="store_true",
+        help="配合 --replace：保留简介第一张图（通常是海报），只替换后面的截图",
+    )
     ap.add_argument("--out", default=str(BASE / "screenshot-overrides.json"))
     ap.add_argument("--sheet", help="把抽出的图写成一张本地 HTML 预览页（素材工作台）")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if args.keep_poster and not args.replace:
+        raise SystemExit("--keep-poster 要和 --replace 一起用")
 
     content = args.content or (resolve_content_key(args.find_url) if args.find_url else "")
     if not content:
@@ -518,7 +548,13 @@ def main() -> int:
     safe = content.replace(":", "_")
     suffix = ".png" if args.format == "png" else ".jpg"
 
-    poster_url = args.poster_url or (douban_poster(args.douban) if args.douban else "")
+    poster_url = args.poster_url
+    if args.douban:
+        try:
+            poster_url = douban_poster(args.douban)
+        except SystemExit as exc:
+            print(f"豆瓣海报取不到，继续只用视频截图：{exc}", file=sys.stderr)
+            poster_url = ""
     if args.poster_file and poster_url:
         raise SystemExit("--poster-file 和 --poster-url/--douban 只能选一个")
     poster: Path | None = None
@@ -603,6 +639,7 @@ def main() -> int:
             hdr=hdr_flags[video_index],
             tonemap=args.tonemap,
             subtitle=sub,
+            max_width=args.max_width,
         )
         if hdr_flags[video_index] and args.tonemap == "auto" and chain == "plain":
             print(
@@ -624,6 +661,25 @@ def main() -> int:
     print(f"内容键 {content}；生成 {len(shots)} 张素材：", file=sys.stderr)
     for p in shots:
         print(f"  {p} ({p.stat().st_size} 字节)", file=sys.stderr)
+
+    oversize: list[str] = []
+    for p in shots:
+        try:
+            ensure_upload_size(p.stat().st_size, args.uploader, p.name)
+        except ValueError as exc:
+            oversize.append(str(exc))
+    if oversize:
+        print("上传前检查不通过：", file=sys.stderr)
+        for item in oversize:
+            print(f"  {item}", file=sys.stderr)
+        if not args.dry_run:
+            raise SystemExit("图片超过图床上限，未上传；按上面的提示缩图后重跑")
+    else:
+        print(
+            f"上传前检查通过：每张都不超过 {upload_limit(args.uploader):,} 字节",
+            file=sys.stderr,
+        )
+
     sheet_path = ""
     if args.sheet:
         sheet = Path(args.sheet)
@@ -642,6 +698,8 @@ def main() -> int:
                     "local": [str(p) for p in shots],
                     "plan": plan,
                     "format": args.format,
+                    "max_width": args.max_width,
+                    "oversize": oversize,
                     "sheet": sheet_path,
                 },
                 ensure_ascii=False,
@@ -649,7 +707,7 @@ def main() -> int:
         )
         return 0
 
-    urls = [upload(p, args.uploader) for p in shots]
+    urls = [upload(p, args.uploader, args.proxy) for p in shots]
     print("上传结果：", file=sys.stderr)
     for p, u in zip(shots, urls):
         print(f"  {p.name} -> {u}", file=sys.stderr)
@@ -665,7 +723,13 @@ def main() -> int:
     if not isinstance(old, dict):
         raise SystemExit(f"{out} 顶层不是对象，拒绝覆盖")
     for key in targets:
-        old[key] = {"images": urls, "replace": True} if args.replace else urls
+        if args.replace:
+            value: dict[str, object] = {"images": urls, "replace": True}
+            if args.keep_poster:
+                value["keep_poster"] = True
+            old[key] = value
+        else:
+            old[key] = urls
     out.write_text(json.dumps(old, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
         json.dumps(
@@ -675,9 +739,11 @@ def main() -> int:
                 "contents": targets,
                 "images": urls,
                 "replace": args.replace,
+                "keep_poster": args.keep_poster,
                 "manifest": str(out),
                 "plan": plan,
                 "format": args.format,
+                "max_width": args.max_width,
                 "sheet": sheet_path,
             },
             ensure_ascii=False,

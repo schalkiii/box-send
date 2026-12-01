@@ -115,12 +115,24 @@ pub fn review_reseed(
     log: &mut dyn FnMut(&str),
     throttle: Option<&SiteThrottle>,
 ) -> Result<ReviewReport> {
+    review_reseed_with_options(cfg, req, log, throttle, false)
+}
+
+/// 审阅时是否先准备本地截图。自动发种的真实轮次传 true；演练/人工审阅传 false，
+/// 避免只看字段时也去上传图床。
+pub fn review_reseed_with_options(
+    cfg: &Config,
+    req: &ReseedRequest,
+    log: &mut dyn FnMut(&str),
+    throttle: Option<&SiteThrottle>,
+    auto_images: bool,
+) -> Result<ReviewReport> {
     if let Some(t) = throttle {
         if !t.acquire(&req.source_site, BudgetKind::Source) {
             bail!("审阅预算用完（源站定位），本轮跳过该草稿");
         }
     }
-    let mut rel = prepare_released(cfg, req, log)?;
+    let mut rel = prepare_released(cfg, req, log, auto_images)?;
     if let Some(t) = throttle {
         if !t.acquire(&req.target_site, BudgetKind::Search) {
             bail!("审阅预算用完（目标站上传页），本轮跳过该草稿");

@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 import requests
+from bsend_media import ensure_upload_size
 
 BASE = "https://imgbox.com"
 UA = (
@@ -70,6 +71,8 @@ def create_gallery(s: requests.Session, csrf: str) -> dict:
 
 
 def upload(s: requests.Session, csrf: str, gallery: dict, paths: list[Path]) -> dict:
+    for p in paths:
+        ensure_upload_size(p.stat().st_size, "imgbox", p.name)
     files = []
     handles = []
     try:
