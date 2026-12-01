@@ -188,6 +188,15 @@ pub(super) fn augment_upload_error_with_dump(site_id: &str, body: &str, msg: &st
     }
 }
 
+/// 已实测到的站点种子体积上限（字节）。只放有回包证据的站；没证据的站不猜。
+pub(super) fn known_torrent_limit(site_id: &str) -> Option<usize> {
+    match site_id {
+        // itzmx 回 `torrent_too_large` 的实测上限：266,240 bytes。
+        "itzmx" => Some(266_240),
+        _ => None,
+    }
+}
+
 /// 用已构造好的字段提交（`prepare_upload` 的产出）。官方预审、审阅与
 /// 正式转种共用同一份字段，永不漂移。
 pub fn submit_upload(
@@ -197,6 +206,15 @@ pub fn submit_upload(
     filename: &str,
     dump_dir: Option<&Path>,
 ) -> Result<UploadResult> {
+    if let Some(limit) = known_torrent_limit(&target.site_id) {
+        if torrent_data.len() > limit {
+            bail!(
+                "[too_large] 站点判定种子过大：{} 字节超过已知上限 {} 字节（offers.php 候选入口）；未提交上传，程序不自动重试",
+                torrent_data.len(),
+                limit
+            );
+        }
+    }
     // 成功消息末尾追加标签警告（若有）
     let note_suffix = prep
         .tag_warn

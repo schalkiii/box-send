@@ -63,6 +63,10 @@ impl ReviewReport {
                 self.prepared.picked_tags.join("、")
             ));
         }
+        out.push_str(&format!(
+            "简介图片：{} 张（按最终提交的简介统计）\n",
+            crate::gates::image_count(submitted_descr(&self.prepared, ""))
+        ));
         let picks = select_summary(&self.prepared);
         if !picks.is_empty() {
             out.push_str(&format!("选档：{picks}\n"));

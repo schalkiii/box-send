@@ -20,7 +20,7 @@ extension SiteOverride {
         subtitleField: "small_descr",
         sourceLabel: "LuckPT",
         tagField: "tags[4][]",
-        tagMap: ["chinese_sub": "23", "hdr10": "20", "hdr10plus": "19", "dovi": "21", "forbid": "8"],
+        tagMap: ["chinese_sub": "6", "hdr10": "20", "hdr10plus": "19", "dovi": "21", "forbid": "8"],
         teamField: "team_sel[4]",
         teamOtherValue: 5,
         teamPatterns: ["LuckWeb": 7, "LuckMusic": 8, "FRDS": 9, "StarfallWeb": 10, "LuckAni": 11, "LuckDIY": 12, "LuckDocu": 13]

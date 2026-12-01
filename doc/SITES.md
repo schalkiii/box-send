@@ -162,7 +162,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 **站点侧限制（程序不绕过，也不该硬填）**
 
 - tey 的媒介下拉只有 WEB-DL / HDTV / DVDR / CD / Track，没有 Blu-ray；蓝光/Remux 不能硬填 HDTV。
-- itzmx 的 `.torrent` 文件上限 266,240 bytes，大合集会被业务错误框拒绝；选种先看种子文件大小。
+- itzmx 的 `.torrent` 文件上限 266,240 bytes，大合集会被业务错误框拒绝；选种先看种子文件大小。程序现在会在提交前按这个已知上限拦截，直接落 `pending_offers`（待走候选入口），不再把超限种子 POST 上去。
 - ubits 拒 imgbox，简介图要换 pixhost 等站允许的图床；不是网络故障。
 - audiences 的判重检索必须走 Kimi WebBridge 的真实浏览器；Cloudflare Turnstile 在后台标签页不会渲染，页面 `visibilityState=hidden` 时要先切前台。
 - luckpt 有官方 LuckAudit 预审，预审不过不发；藏宝阁/优堡/太乙/麒麟/熊猫的图会被逐张审。

@@ -394,28 +394,40 @@ def douban_subject_id(value: str) -> str:
 
 
 def doubaninfo_poster(value: str, key: str, api: str, json_api: str) -> str:
-    """用豆影取海报。没有 Key 走免 Key 网页接口，有 Key 走 JSON 接口。"""
+    """用豆影取海报。有 Key 先走 JSON 接口，Key 失效/额度用完/没图时退回免 Key 网页接口。"""
     subject = douban_subject_id(value)
     if key:
-        response = request_with_retry(
-            "GET",
-            json_api,
-            params={"url": subject, "key": key},
-            headers={"User-Agent": UA},
-            timeout=30,
-        )
-    else:
-        response = request_with_retry(
-            "POST",
-            api,
-            data={"url": subject, "douban": "1"},
-            headers={
-                "User-Agent": UA,
-                "Referer": "https://doubaninfo.com/",
-                "X-Requested-With": "XMLHttpRequest",
-            },
-            timeout=30,
-        )
+        try:
+            response = request_with_retry(
+                "GET",
+                json_api,
+                params={"url": subject},
+                headers={"User-Agent": UA, "X-API-KEY": key},
+                timeout=30,
+            )
+            if response.status_code == 200:
+                poster = doubaninfo_poster_from_text(response.text)
+                if poster:
+                    return poster
+                print("豆影带 Key 接口没有返回海报，改用免 Key 网页接口", file=sys.stderr)
+            else:
+                print(
+                    f"豆影带 Key 接口 HTTP {response.status_code}，改用免 Key 网页接口",
+                    file=sys.stderr,
+                )
+        except (requests.RequestException, RuntimeError) as exc:
+            print(f"豆影带 Key 接口失败（{exc}），改用免 Key 网页接口", file=sys.stderr)
+    response = request_with_retry(
+        "POST",
+        api,
+        data={"url": subject, "douban": "1"},
+        headers={
+            "User-Agent": UA,
+            "Referer": "https://doubaninfo.com/",
+            "X-Requested-With": "XMLHttpRequest",
+        },
+        timeout=30,
+    )
     if response.status_code != 200:
         raise RuntimeError(f"豆影 HTTP {response.status_code}")
     poster = doubaninfo_poster_from_text(response.text)
