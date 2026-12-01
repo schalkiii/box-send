@@ -454,8 +454,10 @@ impl ContentIndex {
                 // hash 查不到就建新条目。文件清单只用于描述内容，不能证明 pieces 一致。
                 match files_of(t) {
                     Some(fetched) => {
+                        // 先用取到的清单算指纹，再把清单移进 files；避免刚赋值就
+                        // 从 Option 里 unwrap，后续调整分支顺序时也不会变成 panic。
+                        let fp = TorrentFingerprint::from_local_files(&fetched);
                         files = Some(fetched);
-                        let fp = TorrentFingerprint::from_local_files(files.as_ref().unwrap());
                         let digest = manifest_digest(&comparable_key(&fp));
                         let digest_key = format!("m:{digest}");
                         // 不同 hash 可能算出同一清单摘要；摘要是描述，不是身份，碰撞时保留分离。
