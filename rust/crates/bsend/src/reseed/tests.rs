@@ -4030,7 +4030,7 @@ fn review_render_masks_secret_field_values() {
                 title: "Show.Name.2026".into(),
                 via: "name",
             }),
-            error: None,
+            ..TargetDuplicateScan::default()
         },
     };
     let out = pf.to_json(0);
@@ -4042,6 +4042,80 @@ fn review_render_masks_secret_field_values() {
         .unwrap()
         .iter()
         .any(|b| b.as_str().unwrap().contains("目标站已有条目")));
+}
+
+#[test]
+fn preflight_lists_same_name_other_versions_without_blocking() {
+    let make = |duplicate: TargetDuplicateScan| PreflightReport {
+        review: ReviewReport {
+            info: ReleaseInfo::default(),
+            preflight: Preflight::default(),
+            prepared: PreparedUpload {
+                action: String::new(),
+                form_url: String::new(),
+                fields: vec![],
+                picked_tags: vec![],
+                tag_warn: None,
+                select_notes: vec![],
+                required_gaps: vec![],
+                form_html: String::new(),
+                poster_field: None,
+                screenshot_field: None,
+            },
+            audit: None,
+            audit_note: None,
+            carry: None,
+        },
+        gates: vec![],
+        duplicate,
+    };
+
+    let pf = make(TargetDuplicateScan {
+        checked: true,
+        other_versions: vec![TargetDuplicateHit {
+            detail_url: "https://x/details.php?id=9".into(),
+            title: "Show.Name.2026.2160p".into(),
+            via: "name",
+        }],
+        other_versions_checked: true,
+        ..TargetDuplicateScan::default()
+    });
+    // 同名其他版本不算重复，不能把 ready 打成 false
+    assert!(pf.ready(), "同名其他版本不能阻断提交");
+    let text = pf.render(200);
+    assert!(
+        text.contains("目标站另有同名其他版本 1 条（不算重复，发布前确认）"),
+        "{text}"
+    );
+    assert!(text.contains("Show.Name.2026.2160p"), "{text}");
+    let out = pf.to_json(0);
+    assert_eq!(
+        out["targetDuplicate"]["otherVersions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(out["targetDuplicate"]["otherVersionsChecked"], true);
+
+    // 没核对完只能写“未核对”，并作为警告露出，不能冒充“站内没有其他版本”
+    let unchecked = make(TargetDuplicateScan {
+        checked: true,
+        other_versions_checked: false,
+        other_versions_note: Some("检索预算用完，本轮没核对".into()),
+        ..TargetDuplicateScan::default()
+    });
+    let text = unchecked.render(200);
+    assert!(
+        text.contains("同名其他版本：未核对（检索预算用完，本轮没核对）"),
+        "{text}"
+    );
+    let out = unchecked.to_json(0);
+    assert!(out["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w.as_str().unwrap().contains("同名其他版本未核对")));
 }
 
 #[test]

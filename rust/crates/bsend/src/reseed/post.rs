@@ -191,6 +191,11 @@ impl ReviewReport {
 pub struct TargetDuplicateScan {
     pub checked: bool,
     pub hit: Option<TargetDuplicateHit>,
+    /// 同名但大小不同的其他版本：发布不看画质，这些不算重复，只给人工核对用
+    pub other_versions: Vec<TargetDuplicateHit>,
+    /// 是否真的核对过同名其他版本；false 时只能写“未核对”
+    pub other_versions_checked: bool,
+    pub other_versions_note: Option<String>,
     pub error: Option<String>,
 }
 
@@ -266,6 +271,19 @@ impl PreflightReport {
             }
             (None, None) => out.push_str("目标站判重：未执行\n"),
         }
+        if self.duplicate.hit.is_none() && self.duplicate.checked {
+            if !self.duplicate.other_versions.is_empty() {
+                out.push_str(&format!(
+                    "目标站另有同名其他版本 {} 条（不算重复，发布前确认）：\n",
+                    self.duplicate.other_versions.len()
+                ));
+                for hit in &self.duplicate.other_versions {
+                    out.push_str(&format!("  - {} {}\n", hit.title, hit.detail_url));
+                }
+            } else if let Some(note) = &self.duplicate.other_versions_note {
+                out.push_str(&format!("同名其他版本：未核对（{note}）\n"));
+            }
+        }
         if !self.gates.is_empty() {
             out.push_str("发布门禁：\n");
             for gate in &self.gates {
@@ -300,6 +318,16 @@ impl PreflightReport {
         };
         obj.insert("ready".into(), json!(self.ready()));
         obj.insert("blockers".into(), json!(self.blockers()));
+        if self.duplicate.hit.is_none()
+            && self.duplicate.checked
+            && !self.duplicate.other_versions_checked
+        {
+            if let Some(note) = &self.duplicate.other_versions_note {
+                if let Some(list) = obj.get_mut("warnings").and_then(Value::as_array_mut) {
+                    list.push(json!(format!("同名其他版本未核对：{note}")));
+                }
+            }
+        }
         obj.insert(
             "gates".into(),
             json!(self
@@ -321,6 +349,18 @@ impl PreflightReport {
                     "title": hit.title,
                     "via": hit.via,
                 })),
+                "otherVersions": self
+                    .duplicate
+                    .other_versions
+                    .iter()
+                    .map(|hit| json!({
+                        "detailUrl": hit.detail_url,
+                        "title": hit.title,
+                        "via": hit.via,
+                    }))
+                    .collect::<Vec<_>>(),
+                "otherVersionsChecked": self.duplicate.other_versions_checked,
+                "otherVersionsNote": self.duplicate.other_versions_note,
                 "error": self.duplicate.error,
             }),
         );
@@ -357,8 +397,8 @@ fn check_target_duplicate(
     let Some(carry) = review.carry.as_ref() else {
         return TargetDuplicateScan {
             checked: false,
-            hit: None,
             error: Some("审阅产物缺少站点载荷，无法判重".into()),
+            ..TargetDuplicateScan::default()
         };
     };
     let tgt = &carry.tgt;
@@ -374,7 +414,7 @@ fn check_target_duplicate(
                     title,
                     via: "imdb",
                 }),
-                error: None,
+                ..TargetDuplicateScan::default()
             };
         }
         Ok(None) => {}
@@ -383,13 +423,13 @@ fn check_target_duplicate(
             log(&format!("目标站判重失败（IMDb）：{error}"));
             return TargetDuplicateScan {
                 checked: false,
-                hit: None,
                 error: Some(error),
+                ..TargetDuplicateScan::default()
             };
         }
     }
     let mut gate = || throttle.is_none_or(|t| t.acquire(&req.target_site, BudgetKind::Search));
-    match tgt.search_sized(
+    let scan = match tgt.search_sized(
         &review.info.name,
         &review.info.subtitle,
         false,
@@ -409,31 +449,63 @@ fn check_target_duplicate(
                     title: hit.title,
                     via: "name",
                 }),
-                error: None,
+                ..TargetDuplicateScan::default()
             }
         }
         Ok(SearchOutcome::Miss) => {
             log("目标站判重：没有命中");
             TargetDuplicateScan {
                 checked: true,
-                hit: None,
-                error: None,
+                ..TargetDuplicateScan::default()
             }
         }
         Ok(SearchOutcome::BudgetExhausted) => TargetDuplicateScan {
             checked: false,
-            hit: None,
             error: Some("目标站检索预算用完".into()),
+            ..TargetDuplicateScan::default()
         },
         Err(e) => {
             let error = format!("{e:#}");
             log(&format!("目标站判重失败（片名）：{error}"));
             TargetDuplicateScan {
                 checked: false,
-                hit: None,
                 error: Some(error),
+                ..TargetDuplicateScan::default()
             }
         }
+    };
+    // 判重命中就不必再列同名其他版本；没命中时再查一次，避免把同名不同版本漏给人工。
+    if scan.hit.is_some() || !scan.checked {
+        return scan;
+    }
+    let other = tgt.search_other_versions(
+        &review.info.name,
+        &review.info.subtitle,
+        carry.page.size_bytes,
+        &mut gate,
+    );
+    if let Some(note) = &other.note {
+        log(&format!("同名其他版本未核对：{note}"));
+    } else {
+        log(&format!(
+            "同名其他版本：{} 条（不算重复）",
+            other.versions.len()
+        ));
+    }
+    TargetDuplicateScan {
+        checked: true,
+        other_versions: other
+            .versions
+            .iter()
+            .map(|hit| TargetDuplicateHit {
+                detail_url: hit.detail_url.clone(),
+                title: hit.title.clone(),
+                via: "name",
+            })
+            .collect(),
+        other_versions_checked: other.checked,
+        other_versions_note: other.note,
+        ..scan
     }
 }
 

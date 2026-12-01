@@ -228,6 +228,15 @@ pub enum SearchOutcome {
     BudgetExhausted,
 }
 
+/// 「同名其他版本」核对结果。`checked=false` 表示没查完（预算/网络/限流），
+/// 调用方只能写“未核对”，不能当成“站内没有其他版本”。
+#[derive(Debug, Clone, Default)]
+pub struct OtherVersions {
+    pub checked: bool,
+    pub versions: Vec<SearchHit>,
+    pub note: Option<String>,
+}
+
 impl NexusPhp {
     pub fn new(
         site_id: &str,
@@ -666,17 +675,104 @@ impl NexusPhp {
             return self.search_sized_browser(name, subtitle, relaxed, imdb, expected_size, gate);
         }
         self.search_sized_with(name, subtitle, relaxed, imdb, expected_size, gate, |url| {
-            if self.use_curl {
-                let (status, body, _) = self.fetch_raw_via_curl(url, self.base.as_str())?;
-                return Ok((status, body));
-            }
-            let resp = self.get(url, self.base.as_str())?;
-            let status = resp.status().as_u16();
-            let body = resp
-                .text()
-                .with_context(|| format!("读取检索页正文失败：{url}"))?;
-            Ok((status, body))
+            self.fetch_search_page(url)
         })
+    }
+
+    /// 抓一次检索页：`useCurl` 站走系统 curl，其余走站点 HTTP 客户端。
+    fn fetch_search_page(&self, url: &str) -> Result<(u16, String)> {
+        if self.use_curl {
+            let (status, body, _) = self.fetch_raw_via_curl(url, self.base.as_str())?;
+            return Ok((status, body));
+        }
+        let resp = self.get(url, self.base.as_str())?;
+        let status = resp.status().as_u16();
+        let body = resp
+            .text()
+            .with_context(|| format!("读取检索页正文失败：{url}"))?;
+        Ok((status, body))
+    }
+
+    /// 只查一次全名结果页，列出“同名但大小对不上”的其他版本。
+    /// 仅用于发种前人工核对提示，不改变判重结论；查询失败只回 `checked=false`。
+    pub fn search_other_versions(
+        &self,
+        name: &str,
+        subtitle: &str,
+        expected_size: Option<i64>,
+        gate: &mut dyn FnMut() -> bool,
+    ) -> OtherVersions {
+        if expected_size.is_none() {
+            return OtherVersions {
+                checked: false,
+                versions: Vec::new(),
+                note: Some("没有本地总大小，分不出同名版本".into()),
+            };
+        }
+        let Some(q) = query_pairs(name, subtitle, false)
+            .into_iter()
+            .next()
+            .map(|(q, _)| q)
+        else {
+            return OtherVersions {
+                checked: false,
+                versions: Vec::new(),
+                note: Some("发布名为空".into()),
+            };
+        };
+        if !gate() {
+            return OtherVersions {
+                checked: false,
+                versions: Vec::new(),
+                note: Some("检索预算用完，本轮没核对".into()),
+            };
+        }
+        let tmpl = self
+            .search_url_tmpl
+            .clone()
+            .unwrap_or_else(|| "torrents.php?search={name}&notnewword=1".to_string());
+        let url = self.build_search_url(&tmpl, &q, "");
+        let fetched: Result<(u16, String)> = if self.uses_kimi_search() {
+            (|| {
+                let kimi = crate::kimi::KimiBrowser::new("bsend-audiences")?;
+                kimi.prepare_search_page(self.base.as_str())?;
+                let html = kimi.fetch_search_html(&url)?;
+                Ok((200, html))
+            })()
+        } else {
+            retry_fetch(&url, &mut |u: &str| self.fetch_search_page(u))
+        };
+        let (status, html) = match fetched {
+            Ok(pair) => pair,
+            Err(e) => {
+                return OtherVersions {
+                    checked: false,
+                    versions: Vec::new(),
+                    note: Some(format!("{e:#}")),
+                }
+            }
+        };
+        if status != 200 {
+            return OtherVersions {
+                checked: false,
+                versions: Vec::new(),
+                note: Some(format!("检索页 HTTP {status}")),
+            };
+        }
+        if let Some(notice) = block_notice(&html) {
+            return OtherVersions {
+                checked: false,
+                versions: Vec::new(),
+                note: Some(format!("站点限流（{notice}）")),
+            };
+        }
+        let base = Url::parse(&url).unwrap_or_else(|_| self.base.clone());
+        let names = match_names(&q, name);
+        OtherVersions {
+            checked: true,
+            versions: other_versions_in_results(&html, &names, &base, expected_size),
+            note: None,
+        }
     }
 
     /// audiences 的搜索页挂了 Cloudflare Turnstile，HTTP 脚本请求会被判“搜索人机验证
@@ -1610,6 +1706,34 @@ mod tests {
         assert!(
             search_name_in_results(only_two, &names, &base, false, Some(1024 * 1024 * 1024))
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn other_versions_list_same_name_with_different_size() {
+        let base = Url::parse("https://hdsky.me/torrents.php?search=x").unwrap();
+        let names = vec!["Black.Lagoon.S01.1080p.Blu-ray.DTS-HD.MA.5.1-GROUP".to_string()];
+        let html = r#"
+        <table>
+        <tr><td><a href="details.php?id=3001">Black.Lagoon.S01.1080p.Blu-ray.DTS-HD.MA.5.1-GROUP</a></td><td>1.00 GB</td></tr>
+        <tr><td><a href="details.php?id=3002">Black.Lagoon.S01.1080p.Blu-ray.DTS-HD.MA.5.1-GROUP</a></td><td>2.00 GB</td></tr>
+        <tr><td><a href="details.php?id=3003">Another.Movie.2020.1080p.BluRay.x264-GRP</a></td><td>3.00 GB</td></tr>
+        </table>"#;
+        let versions = other_versions_in_results(html, &names, &base, Some(2 * 1024 * 1024 * 1024));
+        assert_eq!(versions.len(), 1, "{versions:?}");
+        assert_eq!(
+            versions[0].detail_url,
+            "https://hdsky.me/details.php?id=3001"
+        );
+        assert_eq!(versions[0].size_bytes, Some(1024 * 1024 * 1024));
+
+        // 没有本地总大小时分不出同名版本，宁可返回空
+        assert!(other_versions_in_results(html, &names, &base, None).is_empty());
+        // 结果行没解析出大小的不算“另一个版本”
+        let no_size = r#"<a href="details.php?id=3009">Black.Lagoon.S01.1080p.Blu-ray.DTS-HD.MA.5.1-GROUP</a>"#;
+        assert!(
+            other_versions_in_results(no_size, &names, &base, Some(2 * 1024 * 1024 * 1024))
+                .is_empty()
         );
     }
 

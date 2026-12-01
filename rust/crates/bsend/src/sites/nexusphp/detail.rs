@@ -179,19 +179,11 @@ fn numeric_token_parts(token: &str) -> Vec<(&str, &str)> {
     out
 }
 
-/// 搜索结果页里按名称匹配已存在种子：先按归一化互含，`relaxed` 时再按词元包含放宽。
-/// 结果行的 title 属性也参与判定（站内常截断锚文本，完整名只在 title 里）。
-/// 多个候选都命中时取 `candidate_score` 最高者，而不是文档序第一个。
-pub fn search_name_in_results(
-    html: &str,
-    release_names: &[String],
-    base: &Url,
-    relaxed: bool,
-    expected_size: Option<i64>,
-) -> Option<SearchHit> {
+/// 结果页里的详情锚候选：(href, 文本, 行内大小)。
+/// `title` 比锚文本更完整时在同 href 后面再补一条——与 Swift anchorText 的顺序一致。
+fn result_candidates(html: &str) -> Vec<(String, String, Option<DisplaySize>)> {
     let doc = Html::parse_document(html);
     let sel = Selector::parse("a").expect("固定选择器 a 必须能解析");
-    // 扁平候选列表：(href, 文本, 行内大小)，title 更完整时在同锚后面补一条——与 Swift anchorText 的顺序一致
     let mut candidates: Vec<(String, String, Option<DisplaySize>)> = Vec::new();
     for el in doc.select(&sel) {
         let Some(href) = el.value().attr("href") else {
@@ -211,6 +203,20 @@ pub fn search_name_in_results(
             }
         }
     }
+    candidates
+}
+
+/// 搜索结果页里按名称匹配已存在种子：先按归一化互含，`relaxed` 时再按词元包含放宽。
+/// 结果行的 title 属性也参与判定（站内常截断锚文本，完整名只在 title 里）。
+/// 多个候选都命中时取 `candidate_score` 最高者，而不是文档序第一个。
+pub fn search_name_in_results(
+    html: &str,
+    release_names: &[String],
+    base: &Url,
+    relaxed: bool,
+    expected_size: Option<i64>,
+) -> Option<SearchHit> {
+    let candidates = result_candidates(html);
     let mut best: Option<(u8, f64, usize)> = None;
     for (idx, cand) in candidates.iter().enumerate() {
         if let (Some(expected), Some(actual)) = (expected_size, cand.2) {
@@ -238,6 +244,49 @@ pub fn search_name_in_results(
         size_bytes: hit.2.map(|s| s.bytes),
         size_slack_bytes: hit.2.map(|s| s.slack_bytes),
     })
+}
+
+/// 结果页里“同名但大小对不上”的其他版本。只给发种前人工核对做提示，
+/// 不参与“站内已有”判定，也不改覆盖记录。
+/// 结果行没解析出大小的不列入——没有大小就无法证明是另一个版本，宁可不说。
+pub fn other_versions_in_results(
+    html: &str,
+    release_names: &[String],
+    base: &Url,
+    expected_size: Option<i64>,
+) -> Vec<SearchHit> {
+    let Some(expected) = expected_size else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, SearchHit)> = Vec::new();
+    for (href, text, size) in result_candidates(html) {
+        let Some(actual) = size else {
+            continue;
+        };
+        if sizes_close_with_slack(actual.bytes, expected, Some(actual.slack_bytes)) {
+            continue;
+        }
+        if !release_names
+            .iter()
+            .any(|name| candidate_score(&text, name, false).is_some())
+        {
+            continue;
+        }
+        let url = resolve_url(&href, base);
+        let hit = SearchHit {
+            detail_url: url.clone(),
+            title: text.clone(),
+            size_bytes: Some(actual.bytes),
+            size_slack_bytes: Some(actual.slack_bytes),
+        };
+        // 同一个详情页的锚文本和 title 各来一条：保留更长的那条标题
+        match out.iter_mut().find(|(seen, _)| *seen == url) {
+            Some((_, existing)) if hit.title.chars().count() <= existing.title.chars().count() => {}
+            Some((_, existing)) => *existing = hit,
+            None => out.push((url, hit)),
+        }
+    }
+    out.into_iter().take(5).map(|(_, hit)| hit).collect()
 }
 
 /// `h1#top` 是提示语而不是种子名：`existed=1` 页面会写“该种子已存在！”。
