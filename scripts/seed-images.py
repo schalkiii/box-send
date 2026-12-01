@@ -62,15 +62,20 @@ from bsend_media import (
     detect_image_type,
     doubaninfo_poster_from_text,
     ensure_upload_size,
+    file_sha256,
     frame_scale_filter,
     frame_stats,
     is_hdr_stream,
     is_video_file_name,
+    load_upload_cache,
     pick_spread_candidates,
     render_sheet,
+    request_with_retry,
+    save_upload_cache,
     score_frame,
     select_main_videos,
     subtitle_filter,
+    upload_cache_key,
     upload_gifyu_file,
     upload_limit,
     upload_pixhost_file,
@@ -268,6 +273,89 @@ def extract_frame(
     raise RuntimeError(f"抽帧失败：{video} @ {at:.1f}s\n{last}")
 
 
+FIT_WIDTHS = (3840, 3200, 2560, 1920, 1600, 1280, 1024, 800, 640)
+
+
+def transcode_jpg(ffmpeg: Path, src: Path, dst: Path, width: int) -> None:
+    """把一张图转成 JPG；width 为 0 时只按原尺寸转码，不主动放大。"""
+    chain = (
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos"
+        if width <= 0
+        else f"scale='min(iw,{width})':-2:flags=lanczos"
+    )
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    p = subprocess.run(
+        [
+            str(ffmpeg),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(src),
+            "-frames:v",
+            "1",
+            "-vf",
+            chain,
+            "-q:v",
+            "3",
+            "-pix_fmt",
+            "yuvj420p",
+            "-y",
+            str(dst),
+        ],
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
+    if p.returncode != 0 or not dst.is_file() or dst.stat().st_size == 0:
+        detail = p.stderr.decode("utf-8", errors="replace")[-500:]
+        raise RuntimeError(f"转 JPG 失败：{src.name} -> {dst.name}\n{detail}")
+
+
+def fit_upload_size(
+    ffmpeg: Path, path: Path, uploader: str, *, allow_shrink: bool
+) -> Path:
+    """把超过图床上限的图转 JPG 并逐级降宽；只有自动模式允许改图。"""
+    limit = upload_limit(uploader)
+    if path.stat().st_size <= limit:
+        return path
+    if not allow_shrink:
+        ensure_upload_size(path.stat().st_size, uploader, path.name)
+        return path
+    print(
+        f"  {path.name} 为 {path.stat().st_size:,} 字节，超过 {uploader} 上限 "
+        f"{limit:,} 字节，自动转 JPG/降宽",
+        file=sys.stderr,
+    )
+    made: list[Path] = []
+    try:
+        source = path
+        if path.suffix.lower() not in (".jpg", ".jpeg"):
+            jpg = path.with_suffix(".jpg")
+            transcode_jpg(ffmpeg, path, jpg, 0)
+            made.append(jpg)
+            if jpg.stat().st_size <= limit:
+                return jpg
+            source = jpg
+        for width in FIT_WIDTHS:
+            out = path.with_name(f"{path.stem}-{width}.jpg")
+            transcode_jpg(ffmpeg, source, out, width)
+            made.append(out)
+            if out.stat().st_size <= limit:
+                for extra in made:
+                    if extra != out:
+                        extra.unlink(missing_ok=True)
+                return out
+        raise ValueError(
+            f"{path.name} 转 JPG 并降到 {FIT_WIDTHS[-1]} 宽后仍超过 "
+            f"{uploader} 上限 {limit:,} 字节；请降低 --max-width 或换图床"
+        )
+    except Exception:
+        for extra in made:
+            extra.unlink(missing_ok=True)
+        raise
+
+
 def upload_imgbox(path: Path) -> str:
     spec = importlib.util.spec_from_file_location("imgbox_upload", REPO / "imgbox-upload.py")
     mod = importlib.util.module_from_spec(spec)
@@ -309,14 +397,16 @@ def doubaninfo_poster(value: str, key: str, api: str, json_api: str) -> str:
     """用豆影取海报。没有 Key 走免 Key 网页接口，有 Key 走 JSON 接口。"""
     subject = douban_subject_id(value)
     if key:
-        response = requests.get(
+        response = request_with_retry(
+            "GET",
             json_api,
             params={"url": subject, "key": key},
             headers={"User-Agent": UA},
             timeout=30,
         )
     else:
-        response = requests.post(
+        response = request_with_retry(
+            "POST",
             api,
             data={"url": subject, "douban": "1"},
             headers={
@@ -549,6 +639,16 @@ def main() -> int:
         action="store_true",
         help="标记为自动截图清单；发种流程发现图片仍不足时会重抽覆盖。手工清单不要加",
     )
+    ap.add_argument(
+        "--upload-cache",
+        default="",
+        help="上传结果缓存路径；默认放在截图清单同目录的 screenshot-uploads.json",
+    )
+    ap.add_argument(
+        "--refresh-uploads",
+        action="store_true",
+        help="忽略上传缓存，重新上传全部图片",
+    )
     ap.add_argument("--out", default=str(BASE / "screenshot-overrides.json"))
     ap.add_argument("--sheet", help="把抽出的图写成一张本地 HTML 预览页（素材工作台）")
     ap.add_argument("--dry-run", action="store_true")
@@ -717,11 +817,16 @@ def main() -> int:
         print(f"  {p} ({p.stat().st_size} 字节)", file=sys.stderr)
 
     oversize: list[str] = []
+    fitted: list[Path] = []
     for p in shots:
         try:
-            ensure_upload_size(p.stat().st_size, args.uploader, p.name)
-        except ValueError as exc:
+            fitted.append(
+                fit_upload_size(ffmpeg, p, args.uploader, allow_shrink=args.auto)
+            )
+        except (ValueError, RuntimeError) as exc:
             oversize.append(str(exc))
+            fitted.append(p)
+    shots = fitted
     if oversize:
         print("上传前检查不通过：", file=sys.stderr)
         for item in oversize:
@@ -762,13 +867,48 @@ def main() -> int:
         )
         return 0
 
-    urls = [upload(p, args.uploader, args.proxy) for p in shots]
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cache_path = Path(args.upload_cache) if args.upload_cache else out.parent / "screenshot-uploads.json"
+    try:
+        cache = load_upload_cache(cache_path)
+    except (ValueError, TypeError) as exc:
+        backup = cache_path.with_name(cache_path.name + ".corrupt")
+        try:
+            cache_path.replace(backup)
+        except OSError:
+            backup = None
+        print(
+            f"上传缓存损坏，已改用空缓存继续：{exc}"
+            + (f"（旧文件备份到 {backup}）" if backup else ""),
+            file=sys.stderr,
+        )
+        cache = {}
+
+    urls: list[str] = []
+    reused = 0
+    for p in shots:
+        key = upload_cache_key(args.uploader, file_sha256(p))
+        cached = "" if args.refresh_uploads else cache.get(key, "")
+        if cached:
+            print(f"沿用已上传：{p.name} -> {cached}", file=sys.stderr)
+            urls.append(cached)
+            reused += 1
+            continue
+        uploaded = upload(p, args.uploader, args.proxy)
+        urls.append(uploaded)
+        cache[key] = uploaded
+        try:
+            save_upload_cache(cache_path, cache)
+        except OSError as exc:
+            print(
+                f"警告：上传缓存写不进去（{exc}）；这张图已上传，但下次可能重复上传",
+                file=sys.stderr,
+            )
     print("上传结果：", file=sys.stderr)
     for p, u in zip(shots, urls):
         print(f"  {p.name} -> {u}", file=sys.stderr)
 
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
     old = {}
     if out.exists():
         try:
@@ -799,6 +939,8 @@ def main() -> int:
                 "keep_poster": args.keep_poster,
                 "auto": args.auto,
                 "manifest": str(out),
+                "upload_cache": str(cache_path),
+                "reused": reused,
                 "plan": plan,
                 "format": args.format,
                 "max_width": args.max_width,

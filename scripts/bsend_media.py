@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -97,6 +98,42 @@ def write_json_atomic(path: Path, data: dict) -> None:
             Path(tmp_name).unlink(missing_ok=True)
 
 
+def file_sha256(path: Path) -> str:
+    """按文件内容算指纹，用来复用已经上传成功的图片。"""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def upload_cache_key(uploader: str, digest: str) -> str:
+    """上传缓存键：图床加内容指纹，换图床不会误用另一个站的链接。"""
+    return f"{uploader}:{digest}"
+
+
+def load_upload_cache(path: Path) -> dict[str, str]:
+    """读上传缓存；文件不存在返回空，损坏时抛 ValueError/TypeError 由调用方决定怎么处理。"""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"上传缓存不是合法 JSON：{exc}") from exc
+    if not isinstance(data, dict):
+        raise TypeError("上传缓存顶层不是对象")
+    cleaned: dict[str, str] = {}
+    for key, value in data.items():
+        if isinstance(key, str) and isinstance(value, str) and value.startswith("http"):
+            cleaned[key] = value
+    return cleaned
+
+
+def save_upload_cache(path: Path, cache: dict[str, str]) -> None:
+    """原子写上传缓存；每传完一张就落盘，失败重跑时不会重复上传前面的图。"""
+    write_json_atomic(path, cache)
+
+
 def frame_scale_filter(max_width: int = DEFAULT_FRAME_MAX_WIDTH) -> str:
     """生成截图缩放滤镜。
 
@@ -132,6 +169,38 @@ def doubaninfo_poster_from_text(text: str) -> str:
 def doubaninfo_poster_from_json(text: str) -> str:
     """兼容旧调用：只按 JSON 解析。"""
     return doubaninfo_poster_from_text(text)
+
+
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
+def request_with_retry(
+    method: str,
+    url: str,
+    *,
+    attempts: int = 3,
+    backoff: float = 1.0,
+    timeout: int = 30,
+    **kwargs: object,
+) -> requests.Response:
+    """对临时网络错误和 429/5xx 做有限重试；403/404 等明确拒绝立即返回。
+
+    豆影免 Key 接口是站方网页前端接口，偶发 502/Cloudflare 限流很常见。
+    只在明确可恢复的状态上重试，避免把登录墙或参数错误当成网络抖动。
+    """
+    last: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            response = requests.request(method, url, timeout=timeout, **kwargs)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            last = exc
+        else:
+            if response.status_code not in RETRYABLE_STATUS:
+                return response
+            last = RuntimeError(f"HTTP {response.status_code}")
+        if attempt + 1 < attempts:
+            time.sleep(backoff * (2**attempt))
+    raise RuntimeError(f"请求 {url} 连续失败：{last}")
 
 
 _IMAGE_TYPES = (

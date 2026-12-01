@@ -2682,10 +2682,63 @@ fn gif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     (width > 0 && height > 0).then_some((width, height))
 }
 
+fn webp_u24(bytes: &[u8], at: usize) -> u32 {
+    u32::from(bytes[at]) | (u32::from(bytes[at + 1]) << 8) | (u32::from(bytes[at + 2]) << 16)
+}
+
+fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 20 || !bytes.starts_with(b"RIFF") || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let mut at = 12;
+    while at + 8 <= bytes.len() {
+        let fourcc = &bytes[at..at + 4];
+        let size = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]])
+            as usize;
+        let payload = at + 8;
+        let end = payload.checked_add(size)?;
+        if end > bytes.len() {
+            return None;
+        }
+        match fourcc {
+            b"VP8X" if size >= 10 => {
+                let width = webp_u24(bytes, payload + 4) + 1;
+                let height = webp_u24(bytes, payload + 7) + 1;
+                return (width > 0 && height > 0).then_some((width, height));
+            }
+            b"VP8 " if size >= 10 && bytes[payload + 3..payload + 6] == [0x9D, 0x01, 0x2A] => {
+                let width = u32::from(
+                    u16::from_le_bytes([bytes[payload + 6], bytes[payload + 7]]) & 0x3FFF,
+                );
+                let height = u32::from(
+                    u16::from_le_bytes([bytes[payload + 8], bytes[payload + 9]]) & 0x3FFF,
+                );
+                return (width > 0 && height > 0).then_some((width, height));
+            }
+            b"VP8L" if size >= 5 && bytes[payload] == 0x2F => {
+                let bits = u32::from_le_bytes([
+                    bytes[payload + 1],
+                    bytes[payload + 2],
+                    bytes[payload + 3],
+                    bytes[payload + 4],
+                ]);
+                let width = (bits & 0x3FFF) + 1;
+                let height = ((bits >> 14) & 0x3FFF) + 1;
+                return (width > 0 && height > 0).then_some((width, height));
+            }
+            _ => {}
+        }
+        // RIFF 的块按偶数字节对齐；奇数长度的块后面有一个填充字节。
+        at = end + (size & 1);
+    }
+    None
+}
+
 fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     png_dimensions(bytes)
         .or_else(|| jpeg_dimensions(bytes))
         .or_else(|| gif_dimensions(bytes))
+        .or_else(|| webp_dimensions(bytes))
 }
 
 /// `Some(true)` 是海报/方图，`Some(false)` 是明显横版截图，`None` 是读不出尺寸。
