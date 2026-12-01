@@ -95,6 +95,24 @@ pub(crate) enum Cmd {
         #[arg(long)]
         auto_images: bool,
     },
+    /// 发种前只读检查：审阅字段 + 目标站判重 + 发布门禁，不上传、不写覆盖记录
+    Preflight {
+        /// 检查第 N 条草稿（1 起编号；不带此参数只列草稿）
+        #[arg(long, conflicts_with = "only")]
+        draft: Option<usize>,
+        /// 只选名称或 content key 包含这段文字的草稿（与 --draft 互斥）
+        #[arg(long)]
+        only: Option<String>,
+        /// 只选这个目标站（如 iloli）；同一内容在多个站有缺口时避免选错站
+        #[arg(long)]
+        site: Option<String>,
+        /// 检查时先从本地视频抽帧、传图床并写截图清单
+        #[arg(long)]
+        auto_images: bool,
+        /// 输出 camelCase JSON（含阻断/警告/门禁/判重/人工核对项；字段按名称脱敏）
+        #[arg(long)]
+        json: bool,
+    },
     /// 覆盖报告：逐站覆盖率、未覆盖最多清单、草稿与待找源（可导出 JSON）
     Report {
         /// 未覆盖清单显示多少条
@@ -330,6 +348,37 @@ mod tests {
         let err = Cli::try_parse_from(["bsend", "reseed", "--draft", "1", "--only", "Poirot"])
             .unwrap_err();
         assert!(err.to_string().contains("cannot be used with"), "{err}");
+    }
+
+    #[test]
+    fn preflight_accepts_draft_site_and_json() {
+        let cli = Cli::try_parse_from([
+            "bsend",
+            "preflight",
+            "--draft",
+            "3",
+            "--site",
+            "luckpt",
+            "--auto-images",
+            "--json",
+        ])
+        .unwrap();
+        match cli.cmd {
+            Cmd::Preflight {
+                draft,
+                only,
+                site,
+                auto_images,
+                json,
+            } => {
+                assert_eq!(draft, Some(3));
+                assert!(only.is_none());
+                assert_eq!(site.as_deref(), Some("luckpt"));
+                assert!(auto_images);
+                assert!(json);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
     }
 
     #[test]

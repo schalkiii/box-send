@@ -513,6 +513,163 @@ pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
     Ok(())
 }
 
+/// 读取 qB 实时缺口生成的草稿，并按目标站过滤。只读索引，不拿覆盖锁。
+fn load_draft_candidates(
+    cfg: &Config,
+    site: Option<&str>,
+    quiet: bool,
+) -> Result<Vec<bsend::report::DraftRow>> {
+    let index = ContentIndex::load(&cfg.coverage_state_path());
+    let path_text = cfg.coverage_state_path().display().to_string();
+    let mut report = CoverageReport::build(
+        &index,
+        &cfg.sites,
+        20,
+        bsend::coverage::now_unix(),
+        &path_text,
+    );
+    let allow: HashSet<String> = cfg.coverage.auto_reseed_sites.iter().cloned().collect();
+    let mut limits: HashMap<String, usize> = HashMap::new();
+    for site in &cfg.sites {
+        let rules = cfg.coverage.rules_for(&site.id);
+        limits.insert(site.id.clone(), rules.daily_limit() as usize);
+    }
+    report.derive_qb_gap_drafts_from_index(&index, &cfg.sites, &allow, &limits);
+    if report.drafts.is_empty() {
+        if !quiet {
+            println!(
+                "没有可发条目：qB 里没有目标站缺口，或源种子还没定位。先 `bsend scan` 刷新索引。"
+            );
+        }
+        return Ok(Vec::new());
+    }
+    let site_filter = site.map(str::trim).filter(|s| !s.is_empty());
+    let candidates: Vec<bsend::report::DraftRow> = report
+        .drafts
+        .into_iter()
+        .filter(|d| site_filter.is_none_or(|s| d.target_site.eq_ignore_ascii_case(s)))
+        .collect();
+    if candidates.is_empty() && !quiet {
+        let wanted = site_filter.unwrap_or("指定站");
+        println!("没有可发条目：目标站「{wanted}」当前没有缺口草稿。");
+    }
+    Ok(candidates)
+}
+
+fn print_draft_list(candidates: &[bsend::report::DraftRow], hint: &str) {
+    println!(
+        "可发条目（{} 条，按 qB 缺口现场生成）。{hint}",
+        candidates.len()
+    );
+    for (i, d) in candidates.iter().take(200).enumerate() {
+        println!(
+            "  #{} 「{}」{} → {}（源：{}）",
+            i + 1,
+            d.name,
+            d.source_site,
+            d.target_site,
+            d.source_url
+        );
+    }
+    if candidates.len() > 200 {
+        println!("  ……只显示前 200 条，共 {} 条。", candidates.len());
+    }
+}
+
+fn pick_draft(
+    candidates: &[bsend::report::DraftRow],
+    draft: Option<usize>,
+    only: Option<&str>,
+) -> Result<bsend::report::DraftRow> {
+    if let Some(filter) = only.map(str::trim).filter(|s| !s.is_empty()) {
+        candidates
+            .iter()
+            .find(|d| d.name.contains(filter) || d.content_key.starts_with(filter))
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("没有名称或 content key 含「{filter}」的草稿"))
+    } else {
+        let n = draft.ok_or_else(|| anyhow::anyhow!("草稿序号和筛选条件至少要有一个"))?;
+        candidates
+            .get(n.checked_sub(1).unwrap_or(usize::MAX))
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("没有第 {n} 条草稿（共 {} 条）", candidates.len()))
+    }
+}
+
+fn drafts_json(candidates: &[bsend::report::DraftRow]) -> serde_json::Value {
+    serde_json::json!(candidates
+        .iter()
+        .map(|d| serde_json::json!({
+            "contentKey": d.content_key,
+            "name": d.name,
+            "sourceSite": d.source_site,
+            "targetSite": d.target_site,
+            "sourceUrl": d.source_url,
+        }))
+        .collect::<Vec<_>>())
+}
+
+/// 发种前只读检查：选定草稿后跑审阅、目标站判重和发布门禁，不写覆盖记录。
+pub(super) fn cmd_preflight(
+    cfg: &Config,
+    draft: Option<usize>,
+    only: Option<&str>,
+    site: Option<&str>,
+    auto_images: bool,
+    json: bool,
+) -> Result<()> {
+    let candidates = load_draft_candidates(cfg, site, json)?;
+    if candidates.is_empty() {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({"drafts": []}))?
+            );
+        }
+        return Ok(());
+    }
+    if draft.is_none() && only.is_none() {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "drafts": drafts_json(&candidates),
+                    "selected": null,
+                }))?
+            );
+        } else {
+            print_draft_list(
+                &candidates,
+                "`bsend preflight --draft N` 检查第 N 条（只读，不上传）：",
+            );
+        }
+        return Ok(());
+    }
+    let d = pick_draft(&candidates, draft, only)?;
+    let req = bsend::reseed::request_from_draft(
+        &d.content_key,
+        &d.name,
+        &d.source_site,
+        &d.source_url,
+        &d.target_site,
+    );
+    let mut log = |line: &str| {
+        if json {
+            eprintln!("  {line}");
+        } else {
+            println!("  {line}");
+        }
+    };
+    let report = bsend::reseed::preflight_reseed(cfg, &req, &mut log, None, auto_images)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report.to_json(0))?);
+    } else {
+        println!("{}", report.render(200));
+        println!("以上为只读检查（未提交）。确认无误后再用 `bsend reseed --draft N --yes` 真发。");
+    }
+    Ok(())
+}
+
 /// 转种草稿的审阅与提交：`--draft N` 审阅第 N 条（不 POST），加 `--yes` 才真发
 pub(super) fn cmd_reseed(
     cfg: &Config,
@@ -531,70 +688,18 @@ pub(super) fn cmd_reseed(
     } else {
         None
     };
-    let mut index = ContentIndex::load(&cfg.coverage_state_path());
-    let path_text = cfg.coverage_state_path().display().to_string();
-    let mut report = CoverageReport::build(
-        &index,
-        &cfg.sites,
-        20,
-        bsend::coverage::now_unix(),
-        &path_text,
-    );
-    let allow: HashSet<String> = cfg.coverage.auto_reseed_sites.iter().cloned().collect();
-    let mut limits: HashMap<String, usize> = HashMap::new();
-    for site in &cfg.sites {
-        let rules = cfg.coverage.rules_for(&site.id);
-        limits.insert(site.id.clone(), rules.daily_limit() as usize);
-    }
-    report.derive_qb_gap_drafts_from_index(&index, &cfg.sites, &allow, &limits);
-    if report.drafts.is_empty() {
-        println!("没有可发条目：qB 里没有目标站缺口，或源种子还没定位。先 `bsend scan` 刷新索引。");
-        return Ok(());
-    }
-    let site_filter = site.map(str::trim).filter(|s| !s.is_empty());
-    let candidates: Vec<&bsend::report::DraftRow> = report
-        .drafts
-        .iter()
-        .filter(|d| site_filter.is_none_or(|s| d.target_site.eq_ignore_ascii_case(s)))
-        .collect();
+    let candidates = load_draft_candidates(cfg, site, false)?;
     if candidates.is_empty() {
-        let wanted = site_filter.unwrap_or("指定站");
-        println!("没有可发条目：目标站「{wanted}」当前没有缺口草稿。");
         return Ok(());
     }
     if draft.is_none() && only.is_none() {
-        let total = candidates.len();
-        println!(
-            "可发条目（{total} 条，按 qB 缺口现场生成）。`bsend reseed --draft N` 审阅第 N 条，加 `--yes` 真提交："
+        print_draft_list(
+            &candidates,
+            "`bsend reseed --draft N` 审阅第 N 条，加 `--yes` 真提交：",
         );
-        for (i, d) in candidates.iter().take(200).enumerate() {
-            println!(
-                "  #{} 「{}」{} → {}（源：{}）",
-                i + 1,
-                d.name,
-                d.source_site,
-                d.target_site,
-                d.source_url
-            );
-        }
-        if total > 200 {
-            println!("  ……只显示前 200 条，共 {total} 条。");
-        }
         return Ok(());
     }
-    let d = if let Some(filter) = only.map(str::trim).filter(|s| !s.is_empty()) {
-        candidates
-            .iter()
-            .copied()
-            .find(|d| d.name.contains(filter) || d.content_key.starts_with(filter))
-            .ok_or_else(|| anyhow::anyhow!("没有名称或 content key 含「{filter}」的草稿"))?
-    } else {
-        let n = draft.ok_or_else(|| anyhow::anyhow!("草稿序号和筛选条件至少要有一个"))?;
-        candidates
-            .get(n.checked_sub(1).unwrap_or(usize::MAX))
-            .copied()
-            .ok_or_else(|| anyhow::anyhow!("没有第 {n} 条草稿（共 {} 条）", candidates.len()))?
-    };
+    let d = pick_draft(&candidates, draft, only)?;
     let req = bsend::reseed::request_from_draft(
         &d.content_key,
         &d.name,
@@ -611,6 +716,7 @@ pub(super) fn cmd_reseed(
         println!("以上为审阅（未提交）。确认无误后加 `--yes` 真提交。");
         return Ok(());
     }
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let qb = connect_qb(cfg)?;
     let outcome = bsend::reseed::run_reseed(cfg, &qb, &req, &mut index, &mut log, None)?;
     println!("{}", outcome.display());

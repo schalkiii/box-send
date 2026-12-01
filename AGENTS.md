@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 757 条；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 758 条；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -23,6 +23,8 @@ git -c http.proxy= -c http.sslBackend=openssl push origin master
 
 # 试运行：拉上传页构造字段 + 跑发布前检查，不上传
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" --cookiecloud autopost --dry-run --sites sbpt --limit 5
+# 真发前结构化预检：只读，输出字段、目标站判重、门禁和人工核对项
+.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site luckpt --draft 1 --json
 # 真实发布（白名单 + 日限额 + 失败冷却 + 发布前检查）
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" --cookiecloud autopost --sites luckpt --limit 2
 # 按站点汇总已发种数量和最后发种时间（只读本地日志；--json 给脚本）

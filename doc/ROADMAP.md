@@ -64,12 +64,19 @@
 
 ### 2.6 2026-12-01 审计与代码质量收口
 
-- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 757 条测试；`README.md`、`AGENTS.md`、本文件已同步。
+- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 758 条测试；`README.md`、`AGENTS.md`、本文件已同步。
 - E6 已复核关闭：`.markdownlint.json`、`.markdownlintignore` 和 CI 的 `markdown` job 都已落地；E7、E8、G5 仍按 11-30 报告的 pending 处理，不重复登记。
 - 代码质量：`index.rs` 去掉刚赋值后的 `unwrap`，`report.rs` 把跨段 `expect` 改成显式跳过，`form.rs` 把 `SpecificCat` / `District` 的兜底抽成 `region_or_default`；`region_from_metadata` 补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 的回归用例。行为不变，737 条测试、fmt、Clippy 均通过。
 - P3 清场已完成（2026-12-01）：`artifacts/` 按用户明确确认整目录删除，删除前 692 个文件、90.28 MB；当前 `artifacts/` 不存在，忽略目录只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/`。三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支此前已经不存在。
 - 隐私复核新增：当前工作树的 passkey 形态值全部是假值，但公开 Git 历史里仍有至少 5 个不同真实形态值，分布在 haidan、hdsky、pter 三组历史夹具；需要在对应站点轮换 passkey，详见 `PRIVACY-REVIEW-2026-12-01.md`。GitHub 自带 secret scanning 为空，不代表自定义 passkey 安全。
 - 未做：G5 的 Swift/.NET 真实链路（本机仍无 Swift，`dotnet` 只有运行时没有 SDK）。`scripts/` 的 53 条 Ruff 告警已于 2026-12-01 清零并接入 `scripts` workflow。
+
+### 2.7 2026-12-02 发种前结构化预检
+
+- 新增只读命令 `bsend preflight --draft N [--site <id>] [--only <文字>] [--auto-images] [--json]`：复用审阅的源页解析、上传表单构造和官方预审，再补目标站判重（先 IMDb，再片名 + 大小）和发布门禁（G1–G5）。
+- 文本报告在审阅字段后追加判重结果、逐条门禁、结论和五项人工核对；`--json` 输出 camelCase 结构，字段值按字段名脱敏，`checked=false` / `error` 表示判重没查完，不冒充站内没有。
+- 只读边界：不写覆盖记录、不上传、不自动挂回；`--auto-images` 仍会按既有截图流程写截图清单，和审阅的边界一致。真实 LuckPT 草稿回放：`About.Kim.Sohee` 判重没有命中，`ready=false` 只因官方预审的“未选择任何标签”；字段、图片 5 张、门禁和五项人工核对都正常输出。
+- 全 workspace 758 条测试、格式检查、Clippy 通过；发布版 CLI 已重建。文档同步 `README.md`、`AGENTS.md`、`doc/OPERATIONS.md`、`doc/TESTING.md`。
 
 ## 3. 正在做的
 

@@ -1,6 +1,7 @@
 //! 发后审阅、详情链接定位与发后自检。
 
 use super::*;
+use serde_json::{json, Value};
 
 /// 审阅结果：将要提交的全部内容摆出来，不 POST、不落账
 pub struct ReviewReport {
@@ -83,17 +84,372 @@ impl ReviewReport {
         }
         out
     }
+
+    /// 机器可读的审阅结果，给 `bsend preflight --json` 和 GUI 用。
+    /// 字段值按字段名脱敏；`max == 0` 表示不截断，凭据字段仍只显示长度。
+    pub fn to_json(&self, max: usize) -> Value {
+        let fields: Vec<Value> = self
+            .prepared
+            .fields
+            .iter()
+            .map(|(name, value)| {
+                let redacted = is_secret_field(name);
+                let shown = if redacted {
+                    mask_field_value(name, value)
+                } else if max == 0 {
+                    value.clone()
+                } else {
+                    truncate_chars(value, max)
+                };
+                json!({"name": name, "value": shown, "redacted": redacted})
+            })
+            .collect();
+        let blockers = self.blockers();
+        json!({
+            "action": self.prepared.action,
+            "formUrl": self.prepared.form_url,
+            "ready": blockers.is_empty(),
+            "preflight": {
+                "ok": self.preflight.ok(),
+                "summary": self.preflight.summary(),
+            },
+            "blockers": blockers,
+            "warnings": self.warnings(),
+            "fixes": self.preflight.fixes,
+            "requiredGaps": self.prepared.required_gaps,
+            "tags": self.prepared.picked_tags,
+            "images": crate::gates::image_count(submitted_descr(&self.prepared, "")),
+            "fields": fields,
+            "audit": self.audit_json(),
+            "auditNote": self.audit_note,
+        })
+    }
+
+    /// 真正会阻止提交的项：本地预检错误、必填缺口、官方预审未过。
+    /// 不包含“可提交但需留意”的警告。
+    fn blockers(&self) -> Vec<String> {
+        let mut out = self.preflight.errors.clone();
+        for gap in &self.prepared.required_gaps {
+            if !out.contains(gap) {
+                out.push(gap.clone());
+            }
+        }
+        if let Some(a) = &self.audit {
+            if !a.passed {
+                let first = a
+                    .details
+                    .first()
+                    .map(|d| d.message.clone())
+                    .unwrap_or_default();
+                out.push(format!(
+                    "官方预审未通过（{}，总分 {}/100）：{first}",
+                    a.status, a.total_score
+                ));
+            }
+        }
+        out
+    }
+
+    fn warnings(&self) -> Vec<String> {
+        let mut out = self.preflight.warnings.clone();
+        if let Some(w) = &self.prepared.tag_warn {
+            out.push(w.clone());
+        }
+        for n in &self.prepared.select_notes {
+            out.push(format!("选档：{n}"));
+        }
+        if let Some(n) = &self.audit_note {
+            out.push(format!("官方预审接口异常：{n}"));
+        }
+        out
+    }
+
+    fn audit_json(&self) -> Value {
+        match &self.audit {
+            None => Value::Null,
+            Some(a) => json!({
+                "passed": a.passed,
+                "status": a.status,
+                "score": a.total_score,
+                "errors": a.error_count,
+                "warnings": a.warning_count,
+                "suspicious": a.suspicious_count,
+                "details": a.details.iter().map(|d| json!({
+                    "level": d.level,
+                    "message": d.message,
+                    "score": d.score,
+                    "suggestion": d.suggestion,
+                })).collect::<Vec<_>>(),
+                "suggestions": a.suggestions,
+            }),
+        }
+    }
+}
+
+/// 目标站判重结果。`checked=false` 表示这轮没查完，不能当成“站内没有”。
+#[derive(Debug, Clone, Default)]
+pub struct TargetDuplicateScan {
+    pub checked: bool,
+    pub hit: Option<TargetDuplicateHit>,
+    pub error: Option<String>,
+}
+
+/// 判重命中：先只报告，不自动改覆盖记录、不自动挂回。
+#[derive(Debug, Clone)]
+pub struct TargetDuplicateHit {
+    pub detail_url: String,
+    pub title: String,
+    /// `imdb` / `name`
+    pub via: &'static str,
+}
+
+/// 发种前检查报告：审阅字段 + 发布门禁 + 目标站判重。
+pub struct PreflightReport {
+    pub review: ReviewReport,
+    pub gates: Vec<crate::gates::GateResult>,
+    pub duplicate: TargetDuplicateScan,
+}
+
+/// 程序替不了的人工核对项；写进文本和 JSON，避免“预检通过”被当成可以提交。
+pub const MANUAL_PREFLIGHT_CHECKS: [&str; 5] = [
+    "目标站当前发布窗口和账号权限",
+    "站内同片/同剧版本和精确标题（含同名不同版本）",
+    "标题技术参数顺序、分类、媒介、编码、分辨率、音频、制作组",
+    "源站广告是否洗净、死图是否剪掉、是否达到站点最低图数",
+    "实际提交字段（不能只看“预检通过”）",
+];
+
+impl PreflightReport {
+    pub fn ready(&self) -> bool {
+        self.blockers().is_empty() && self.duplicate.error.is_none() && self.duplicate.hit.is_none()
+    }
+
+    pub fn blockers(&self) -> Vec<String> {
+        let mut out = self.review.blockers();
+        let audit_failed = self.review.audit.as_ref().is_some_and(|a| !a.passed);
+        for gate in &self.gates {
+            if gate.verdict == crate::gates::Verdict::Block {
+                // 官方预审失败已经在审阅阻断里写过一条，不再重复同样内容。
+                if audit_failed && gate.gate.contains("官方预审") {
+                    continue;
+                }
+                let item = format!("门禁 {}：{}", gate.gate, gate.message);
+                if !out.contains(&item) {
+                    out.push(item);
+                }
+            }
+        }
+        if let Some(hit) = &self.duplicate.hit {
+            out.push(format!(
+                "目标站已有条目「{}」{}（判重方式：{}）",
+                hit.title, hit.detail_url, hit.via
+            ));
+        }
+        if let Some(err) = &self.duplicate.error {
+            out.push(format!("目标站判重未完成：{err}"));
+        }
+        out
+    }
+
+    /// 人看的发种前检查：审阅报告 + 判重 + 门禁 + 仍然必须人工核对的项。
+    pub fn render(&self, max: usize) -> String {
+        let mut out = self.review.render(max);
+        out.push_str("\n==== 发种前检查（只读，不上传）====\n");
+        match (&self.duplicate.hit, &self.duplicate.error) {
+            (Some(hit), _) => out.push_str(&format!(
+                "目标站判重：命中「{}」{}（{}）\n",
+                hit.title, hit.detail_url, hit.via
+            )),
+            (None, Some(err)) => out.push_str(&format!("目标站判重：未完成（{err}）\n")),
+            (None, None) if self.duplicate.checked => {
+                out.push_str("目标站判重：没有命中（按 IMDb/片名 + 大小核对）\n")
+            }
+            (None, None) => out.push_str("目标站判重：未执行\n"),
+        }
+        if !self.gates.is_empty() {
+            out.push_str("发布门禁：\n");
+            for gate in &self.gates {
+                out.push_str(&format!(
+                    "  {} {}：{}\n",
+                    gate.gate,
+                    gate.verdict.as_str(),
+                    gate.message
+                ));
+            }
+        }
+        out.push_str(&format!(
+            "结论：{}\n",
+            if self.ready() {
+                "自动检查通过，进入人工核对"
+            } else {
+                "不能提交：先处理上面的阻断项"
+            }
+        ));
+        out.push_str("人工仍需核对：\n");
+        for item in MANUAL_PREFLIGHT_CHECKS {
+            out.push_str(&format!("  - {item}\n"));
+        }
+        out
+    }
+
+    /// 结构化清单：在审阅 JSON 上补判重、门禁和人工核对项。
+    pub fn to_json(&self, max: usize) -> Value {
+        let mut value = self.review.to_json(max);
+        let Some(obj) = value.as_object_mut() else {
+            return value;
+        };
+        obj.insert("ready".into(), json!(self.ready()));
+        obj.insert("blockers".into(), json!(self.blockers()));
+        obj.insert(
+            "gates".into(),
+            json!(self
+                .gates
+                .iter()
+                .map(|g| json!({
+                    "gate": g.gate,
+                    "verdict": g.verdict.as_str(),
+                    "message": g.message,
+                }))
+                .collect::<Vec<_>>()),
+        );
+        obj.insert(
+            "targetDuplicate".into(),
+            json!({
+                "checked": self.duplicate.checked,
+                "hit": self.duplicate.hit.as_ref().map(|hit| json!({
+                    "detailUrl": hit.detail_url,
+                    "title": hit.title,
+                    "via": hit.via,
+                })),
+                "error": self.duplicate.error,
+            }),
+        );
+        obj.insert("manualChecks".into(), json!(MANUAL_PREFLIGHT_CHECKS));
+        value
+    }
+}
+
+/// 只读发种前检查：先走审阅，再查目标站是否已有条目，最后跑发布门禁。
+/// 判重失败不冒充“站内没有”，会把 `checked=false` 和原因写进报告。
+pub fn preflight_reseed(
+    cfg: &Config,
+    req: &ReseedRequest,
+    log: &mut dyn FnMut(&str),
+    throttle: Option<&SiteThrottle>,
+    auto_images: bool,
+) -> Result<PreflightReport> {
+    let review = review_reseed_with_options(cfg, req, log, throttle, auto_images)?;
+    let gates = crate::reseed::review_gate_results(cfg, &req.target_site, &review);
+    let duplicate = check_target_duplicate(req, &review, log, throttle);
+    Ok(PreflightReport {
+        review,
+        gates,
+        duplicate,
+    })
+}
+
+fn check_target_duplicate(
+    req: &ReseedRequest,
+    review: &ReviewReport,
+    log: &mut dyn FnMut(&str),
+    throttle: Option<&SiteThrottle>,
+) -> TargetDuplicateScan {
+    let Some(carry) = review.carry.as_ref() else {
+        return TargetDuplicateScan {
+            checked: false,
+            hit: None,
+            error: Some("审阅产物缺少站点载荷，无法判重".into()),
+        };
+    };
+    let tgt = &carry.tgt;
+    let imdb = review.info.imdb.as_deref();
+    log("目标站判重：先看 IMDb/片名…");
+    match target_has_imdb(tgt, imdb, &review.info.name, log) {
+        Ok(Some((detail_url, title))) => {
+            log(&format!("目标站判重命中（IMDb）：{title} {detail_url}"));
+            return TargetDuplicateScan {
+                checked: true,
+                hit: Some(TargetDuplicateHit {
+                    detail_url,
+                    title,
+                    via: "imdb",
+                }),
+                error: None,
+            };
+        }
+        Ok(None) => {}
+        Err(e) => {
+            let error = format!("{e:#}");
+            log(&format!("目标站判重失败（IMDb）：{error}"));
+            return TargetDuplicateScan {
+                checked: false,
+                hit: None,
+                error: Some(error),
+            };
+        }
+    }
+    let mut gate = || throttle.is_none_or(|t| t.acquire(&req.target_site, BudgetKind::Search));
+    match tgt.search_sized(
+        &review.info.name,
+        &review.info.subtitle,
+        false,
+        imdb.unwrap_or(""),
+        carry.page.size_bytes,
+        &mut gate,
+    ) {
+        Ok(SearchOutcome::Hit(hit)) => {
+            log(&format!(
+                "目标站判重命中（片名）：{} {}",
+                hit.title, hit.detail_url
+            ));
+            TargetDuplicateScan {
+                checked: true,
+                hit: Some(TargetDuplicateHit {
+                    detail_url: hit.detail_url,
+                    title: hit.title,
+                    via: "name",
+                }),
+                error: None,
+            }
+        }
+        Ok(SearchOutcome::Miss) => {
+            log("目标站判重：没有命中");
+            TargetDuplicateScan {
+                checked: true,
+                hit: None,
+                error: None,
+            }
+        }
+        Ok(SearchOutcome::BudgetExhausted) => TargetDuplicateScan {
+            checked: false,
+            hit: None,
+            error: Some("目标站检索预算用完".into()),
+        },
+        Err(e) => {
+            let error = format!("{e:#}");
+            log(&format!("目标站判重失败（片名）：{error}"));
+            TargetDuplicateScan {
+                checked: false,
+                hit: None,
+                error: Some(error),
+            }
+        }
+    }
 }
 
 /// 审阅渲染的字段脱敏：按**字段名**判定（不按值猜），命中凭据类一律隐藏，
 /// 只保留「有这个字段 + 长度」，审阅仍能确认 passkey 等是否透传成功。
-/// 泄漏面：render/dump_fields 会进终端、GUI 日志与反馈截图，passkey 等同账号凭据。
-pub(super) fn mask_field_value(name: &str, value: &str) -> String {
+/// 泄漏面：render/dump_fields/JSON 会进终端、GUI 日志与反馈截图，passkey 等同账号凭据。
+pub(super) fn is_secret_field(name: &str) -> bool {
     const SECRET_HINTS: [&str; 8] = [
         "passkey", "token", "auth", "cookie", "secure", "uid", "secret", "password",
     ];
     let n = name.to_ascii_lowercase();
-    if SECRET_HINTS.iter().any(|h| n.contains(h)) {
+    SECRET_HINTS.iter().any(|h| n.contains(h))
+}
+
+pub(super) fn mask_field_value(name: &str, value: &str) -> String {
+    if is_secret_field(name) {
         format!("<已隐藏 len={}>", value.len())
     } else {
         value.to_string()

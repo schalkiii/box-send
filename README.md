@@ -19,7 +19,7 @@ PT 站自动发种和跨站辅种工具，适合有盒子或长期做种的用�
 - 支持 CookieCloud、PT-depiler Gist 同步 Cookie，多主题桌面界面；上传限速默认跟随 qB 全局（`defaultUpLimit=0`，不单独限速）。
 - 自动发种只发影视、剧集、纪录片；教育、成人等类型由标题关键词黑名单拦掉。书籍、PDF 等类目只能手动走上传流程，不占自动发种名额。
 
-**当前基线（2026-12-02）**：配置 148 个站，自动发种白名单 46 个；发种统计 44 个站、161 条；Rust 全量测试 757 条。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
+**当前基线（2026-12-02）**：配置 148 个站，自动发种白名单 46 个；发种统计 44 个站、161 条；Rust 全量测试 758 条。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
 
 ## 快速开始
 
@@ -30,6 +30,9 @@ cargo build --release -p bsend-cli
 
 # 试运行：会审阅和检查，但不上传
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" autopost --dry-run --limit 5
+
+# 真发前只读检查：审阅字段 + 目标站判重 + 发布门禁，不上传、不写覆盖记录
+.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site luckpt --draft 1
 
 # 自动循环：每 30 分钟一轮
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" autopost --loop-mode --interval-secs 1800

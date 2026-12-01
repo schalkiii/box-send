@@ -89,6 +89,20 @@ fn main() -> Result<()> {
             site.as_deref(),
             auto_images,
         ),
+        Cmd::Preflight {
+            draft,
+            only,
+            site,
+            auto_images,
+            json,
+        } => cmd_preflight(
+            &cfg,
+            draft,
+            only.as_deref(),
+            site.as_deref(),
+            auto_images,
+            json,
+        ),
         Cmd::Pull {
             site,
             url,

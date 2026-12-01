@@ -226,6 +226,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `bsend sites` / `scripts/site-matrix.ps1`：看站点档案和表单情况；只有新站第一次接入才跑表单检查。
 - `bsend report`：看整体覆盖率。
 - `bsend autopost`：找缺口、生成待发、审阅、发布、挂回。
+- `bsend preflight --draft N [--site <id>] [--only <文字>] [--json]`：真发前只读检查。复用审阅字段和官方预审，再补目标站判重与 G1–G5 门禁，输出阻断、警告、图片数、判重结果和五项人工核对；不写覆盖记录、不上传、不自动挂回。`--json` 给脚本，字段值按字段名脱敏；判重没查完会写 `checked=false` 和原因。
 - `bsend reseed --draft N --auto-images`：审阅一条草稿时先跑自动截图（真发总是自动，这个开关只给审阅用）；会真实上传 Pixhost 并写截图清单，但不 POST 种子。
 - `seeding-audit.ps1`：看哪里卡住了。
 - `scripts/live-smoke.ps1`：跑一遍真站只读巡检，核对已发种子的详情页、上传量和 tracker 回包。
@@ -288,6 +289,8 @@ pwsh scripts/live-smoke.ps1 -SkipFollowup
 ### 5.6 真发前人工核对：站规 + 门禁 + AI 判断（2026-11-28 起）
 
 `dry-run` 或审阅里出现“预检通过”只说明程序没拦，不等于可以提交。每次真发前按下面三层顺序看，任何一层有异常都停下来修，不靠“先发出去再说”。
+
+先跑只读的 `bsend preflight --draft N [--site <id>] [--json]`：它把审阅字段、目标站判重（先 IMDb，再片名 + 大小）、G1–G5 门禁和五项人工核对一次列出来。`ready=true` 只代表自动检查没有阻断项，仍然要按下面三层看；判重 `checked=false` 或 `error` 有值表示没查完，不能当成站内没有。preflight 不写覆盖记录、不上传、不自动挂回；带 `--auto-images` 时只按审阅的截图流程写截图清单。
 
 **第一层：站点规则和账号状态**
 
