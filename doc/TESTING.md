@@ -100,7 +100,8 @@ CLI 27、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 截断回包按状态码分类、最终上传页 URL 解析、GUI 当前审阅凭据、Cookie
 损坏保护、上传请求的本地构造错误和 DNS/连接失败明确判失败、Cookie 当前
 文件损坏时拒绝覆盖上一份备份、Python 边车锁失败关闭。维护脚本另有 **10 条**
-Python 行为测试，`scripts.yml` 会先做语法检查再跑 `unittest`。
+Python 行为测试，`scripts.yml` 会先做 `py_compile` 和 `ruff check scripts`，
+再跑 `unittest`。
 
 **MSRV**：`rust/Cargo.toml` 声明 `rust-version = "1.88"`，CI 的 `MSRV 1.88` job 跑 `cargo check -p bsend -p bsend-cli`。本地已用 `cargo +1.88.0-x86_64-pc-windows-gnu check -p bsend -p bsend-cli` 验证通过；1.88 是当前依赖（`cookie_store`、`icu_*`、`time`）的真实下限，1.82/1.85 已证实不够。
 
@@ -133,4 +134,4 @@ Python 行为测试，`scripts.yml` 会先做语法检查再跑 `unittest`。
 - `review.rs` 的发布后做种核验已有假站点端到端，覆盖同伴表、异站 tracker、暂停态、未回包、未见自己、URL 找回和严格确认；仍缺真实浏览器/站点兼容性验证。
 - `scripts/`：已有 10 条锁行为测试；参数解析、坏输入、原子写和 dry-run 的脚本级覆盖仍不完整。
 
-详细缺口和新增用例记录见 `TEST-REPORT-2026-11-27.md`；旧 `TEST-REPORT-2026-11-25.md` 只作历史基线。当前审计结论见 `AUDIT-REPORT-2026-11-30.md`。
+详细缺口和新增用例记录见 `TEST-REPORT-2026-11-27.md`；旧 `TEST-REPORT-2026-11-25.md` 只作历史基线。当前审计结论见 `AUDIT-REPORT-2026-12-01-r2.md`。

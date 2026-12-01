@@ -21,6 +21,8 @@
 
 ### Changed
 
+- **维护脚本证据目录移出仓库、Ruff 进 CI（2026-12-01）**：`scan-site-messages.py`、`browser-inbox-check.py`、`clean-live-descr.py`、`live-smoke.ps1` 的输出统一改到 `%LOCALAPPDATA%\BoxSend\evidence`，写前自动建目录；`sync-snap.ps1` 不再写死仓库和截图目录。`scripts/` 的 53 条 Ruff 告警清零，`.github/workflows/scripts.yml` 增加 `ruff==0.16.10` 门禁。`artifacts/` 已按用户确认整目录删除。
+
 - **待审种子回访按时间轮转（2026-11-29）**：`bsend followup --limit` 旧排序只看“等审核优先 + 内容键”，结论没变（仍在审、详情页打不开）不写任何回访时间，54 条 `pending_review` 的 `lastSeedCheck` 全是 0，每次 `--limit 20` 都重新看队首同一批，后面的条目永远轮不到。覆盖记录新增 `lastReviewCheck` 单独记审核回访时间，选条目改成 `(lastReviewCheck, 状态优先级, at, key, site)`；结论没变、站点配置错误、详情页打不开也写回访时间，`no_budget` 不写。`mark_cell`、`settle` 同步写这个字段；做种核验继续用 `lastSeedCheck`，`followup --all` 不会把审核回访冒充成做种核验。真实分三批、每批 20 条覆盖全部 54 条待审种子，每条都有了独立回访时间；muxuege [59990](https://pt.muxuege.org/details.php?id=59990) HTTP 500、haoxue [23943](https://www.hxpt.org/torrent/23943) 解析不出标题/下载链接，仍按“打不开不算结论”，不写成站点没有。新增 e2e `e2e_review_followup_limit_rotates_pending_cells`：两条待审格子、`limit=1` 连跑两次，第二次轮到第二条，且审核回访不写 `lastSeedCheck`。全量 **617 条**测试、fmt、clippy 全绿。
 
 - **LongPT 再发 51425、51424 补标签后审核通过（2026-11-29 上午）**：新发《Liar Game S01 2007 2160p WEB-DL》[51425](https://longpt.org/details.php?id=51425)，37.31 GB、7 张图（pixhost 海报 + 3 张源站截图 + 3 张本机抽帧），标签「中字 高分 完结」；qB 目标种 `28ca9d48…` 已校验 100%，但站点 tracker 仍 `status=1`，覆盖记 `verifying`。另一条《Armageddon 1998 1080p BluRay》[51424](https://longpt.org/details.php?id=51424) 被 LongPT 自动审核退回，原因是缺「英字」「特效」「高码」；已用 `scripts/edit-seed.py --add-tag 9 --add-tag 11 --add-tag 15 --apply` 补齐，页面标签变为「英字 国语 中字 高码 特效」。随后复核两条详情页都已无“审核不通过 / 未审 / 待审 / 禁止”任何标记，说明自动重审已过；qB 两条都只挂 LongPT tracker、progress=1、state=`stalledUP`，但 tracker 仍 `status=1`，覆盖都记 `verifying`，没有写成已做种。按项目规则没有给站点管理发站内信/申请复审。

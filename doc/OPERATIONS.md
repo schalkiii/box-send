@@ -7,10 +7,10 @@
 数据目录取自配置文件 `boxsend.json` 里的 `dataDir`；没配就放在配置文件同目录。实机是：
 
 ```text
-C:\Users\Schal\AppData\Local\BoxSend
+%LOCALAPPDATA%\BoxSend
 ```
 
-程序没有 `~/.boxsend` 这种默认路径，找不到文件先来这里看。
+Windows 下通常展开成 `C:\Users\<用户名>\AppData\Local\BoxSend`。程序没有 `~/.boxsend` 这种默认路径，找不到文件先来这里看。
 
 | 文件 | 用途 | 能不能手改 |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 �
 
 - 不要再用单页 `limit=50000` 判断“qB 里有没有这条种子”，超过上限会漏。
 - `bsend status` 的“成员种子”数和 qB 顶部总数应当接近；差很多时先查 qB 是否真的超过 50,000 条、接口是否正常。
-- 真实例证：`artifacts/status-20261127-final32.txt` 用 42,470 条跑通，没有截断告警。
+- 真实例证：2026-11-27 用 42,470 条跑通，没有截断告警；当时的 `artifacts/status-20261127-final32.txt` 已在 2026-12-01 清场时删除。
 
 ### 4.1 上传回包怎么分六类
 
@@ -176,7 +176,7 @@ qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 �
 
 **回包快照要先开开关**：跑批前设环境变量 `BSEND_DUMP_UPLOAD=1` 才会把上传回包快照存到数据目录的 `upload-debug/`；不设就没有这份带请求头和字段名的快照。2026-11-26 北洋园两条非空正文的“上传失败！”就是没留快照，离线只能记原因待查。
 
-**没解析出具体拒因时自动留一份临时回包（2026-11-27 新增能力，已落地并有单测；当天 iloli 真实拒绝回包已留档实测，`artifacts\iloli-upload-1795736380253.html`）**：站点没给明确原因的通用拒绝（“站点拒绝（回包未展开具体原因）”或“HTTP … 未识别的返回”）会把回包正文原样写到系统临时目录 `bsend-upload-<站点id>-<时间戳>.html`，错误信息里附上绝对路径和剥掉标签后的可见文字；HTTP 200 未识别回包在转成“未确认发布”前也先留一份。已经能解析出具体原因的失败（缺必填项、重复、种子过大、会话失效等）不写临时文件、文案不变。临时目录这份不需要开环境变量；写盘失败静默忽略，不影响原错误上报。
+**没解析出具体拒因时自动留一份临时回包（2026-11-27 新增能力，已落地并有单测；当天 iloli 真实拒绝回包已留档实测，现场文件名 `iloli-upload-1795736380253.html`，已随临时证据清理）**：站点没给明确原因的通用拒绝（“站点拒绝（回包未展开具体原因）”或“HTTP … 未识别的返回”）会把回包正文原样写到系统临时目录 `bsend-upload-<站点id>-<时间戳>.html`，错误信息里附上绝对路径和剥掉标签后的可见文字；HTTP 200 未识别回包在转成“未确认发布”前也先留一份。已经能解析出具体原因的失败（缺必填项、重复、种子过大、会话失效等）不写临时文件、文案不变。临时目录这份不需要开环境变量；写盘失败静默忽略，不影响原错误上报。
 
 ## 5. 只读巡检脚本
 
@@ -231,7 +231,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/seed-images.py`：源站简介没有图时，按内容键从本地视频抽帧（默认 3 张，可多条视频各取一帧），也可用 `--douban <条目id>` 自动取豆瓣海报或传 `--poster-url`；上传 pixhost 后写 `screenshot-overrides.json`；`--dry-run` 只抽帧不上传。同一部剧有多个内容键（如 HDTV 和 WEB-DL）时，用 `--also-content <内容键>` 逐个带齐，或 `--for-name <名称片段>` 在覆盖记录里找齐同名内容键；不要只补一个键。
 - `scripts/imgbox-upload.py`：把本地海报/截图传到 imgbox，输出原图直链；匿名、无需 API key、单图 10MB。当前常规图床是 pixhost，imgbox 只作历史兼容，UBits 会把 imgbox 当死图。
 - `scripts/edit-seed.py`：只改已发布种子的标题/简介；默认演练，`--apply` 才提交，其余表单原样回填。`--processing` 改文件容器（MP4/MKV）下拉，`--team` 改制作组下拉，`--append-image <url>` 在简介末尾追加一张图（已有同链接就跳过）。站点直连不通时加 `--proxy http://127.0.0.1:7890`；LongPT 51416 补高分标签就是用这个入口提交的。
-- `scripts/clean-live-descr.py`：清理已发布种子的简介残留；默认只读演练，打印将删的源站 `[quote]`、图片外 `[url]` 包裹和简介里的技术参数块，逐图报 HTTP 状态，输出到 `artifacts/clean-descr-<站点>-<id>.txt`；`--apply` 才交给 `edit-seed.py` 提交。技术参数独立栏不动。
+- `scripts/clean-live-descr.py`：清理已发布种子的简介残留；默认只读演练，打印将删的源站 `[quote]`、图片外 `[url]` 包裹和简介里的技术参数块，逐图报 HTTP 状态，输出到 `%LOCALAPPDATA%\BoxSend\evidence\clean-descr-<站点>-<id>.txt`；`--apply` 才交给 `edit-seed.py` 提交。技术参数独立栏不动。
 - `scripts/reclassify-old-drafts.py`：把 note 命中“旧草稿 / 批量测试清理”的 `failed` 格子改成 `skipped`，一次备份。只用于早先演练草稿，不碰真实站点拒绝。
 - `scripts/replay-reseed.py`：按草稿号跑一次 `bsend reseed --draft <N>`（不提交），用 `--expect` 断言必须出现的字段/图片数，用 `--reject` 断言旧问题不能回来；修完问题先跑这个，再谈上线。
 - `scripts/fetch-descr.py`：读已发布种子的编辑页，把简介字段原样落到 `%TEMP%\bsend-review\`，给换图/改简介做准备；只读，不提交。
@@ -278,7 +278,7 @@ pwsh scripts/live-smoke.ps1 -SkipFollowup
 - hdvideo [79168](https://hdvideo.top/details.php?id=79168)：同上；`tracker` 可能同时出现 `2/4`，表示主 announce 与备用 tracker 不一致。
 - pthome [285040](https://www.pthome.net/details.php?id=285040)：同上。
 
-输出目录默认 `artifacts/live-smoke-<时间戳>/`，含 `status.txt`、`report.txt`、`followup.json`、`summary.json`、`summary.md`。`summary.md` 的每条种子都带详情页链接、qB hash、上传量、同伴和 tracker 状态；`followup` 的日志和 JSON 在同一文件，脚本只截取 JSON 对象解析。
+输出目录默认 `%LOCALAPPDATA%\BoxSend\evidence\live-smoke-<时间戳>/`，含 `status.txt`、`report.txt`、`followup.json`、`summary.json`、`summary.md`。`summary.md` 的每条种子都带详情页链接、qB hash、上传量、同伴和 tracker 状态；`followup` 的日志和 JSON 在同一文件，脚本只截取 JSON 对象解析。
 
 退出码：`0` 全部命令成功且 followup 没有打不开的详情页；`2` 有命令失败、站点不可达或 followup 报错。站点打不开只记失败，不改覆盖格。
 
@@ -365,8 +365,8 @@ GUI 的 exe 用 `cargo build --profile gui-release -p bsend-gui` 出，路径是
 ... pull --site qilin --url https://www.hdkyl.in/details.php?id=479362 --key m:5826983b00126e58
 
 # 站点下载页能打开、但 bsend 被 Cloudflare 分块响应卡住：先用脚本下载站点生成的 .torrent，再 --file
-python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?id=21786 artifacts\sbpt-21786.torrent
-... pull --site sbpt --url https://sbpt.link/details.php?id=21786 --file artifacts\sbpt-21786.torrent
+python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?id=21786 "$env:TEMP\sbpt-21786.torrent"
+... pull --site sbpt --url https://sbpt.link/details.php?id=21786 --file "$env:TEMP\sbpt-21786.torrent"
 ```
 
 这个命令原来叫 `reattach`，2026-11-24 改成 `pull`；旧名还能用，只是不出现在 `--help` 里。
