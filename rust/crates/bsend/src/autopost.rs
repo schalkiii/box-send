@@ -181,6 +181,10 @@ pub fn run_autopost(
     lock.ensure_owned()?;
     recheck_reviews_once(cfg, &qb, &lock, emit)?;
     lock.ensure_owned()?;
+    // 批量发种前先看一轮收件箱列表页：审核拒绝、删种、管理员警告不能等下一轮
+    // `followup` 才看到。只读，出错只记日志，不挡发种。
+    scan_inbox_once(cfg, opts, emit);
+    lock.ensure_owned()?;
     run_autopost_with(
         cfg,
         opts,
@@ -194,6 +198,146 @@ pub fn run_autopost(
             None => reseed::run_reseed(cfg, &qb, req, index, log, throttle),
         },
     )
+}
+
+/// 本轮要扫的收件箱：自动发种白名单里、配置中真实存在的站，再按 `--sites` 过滤。
+/// 不按“有没有草稿”筛：审核拒绝往往发生在种子发出去之后，那时格子已经不是草稿了，
+/// 只看草稿会把最该看的站漏掉。
+fn inbox_sites_for_round(cfg: &Config, opts: &AutopostOptions) -> Vec<String> {
+    let known: HashSet<String> = cfg
+        .sites
+        .iter()
+        .map(|s| s.id.to_ascii_lowercase())
+        .collect();
+    let only: Option<HashSet<String>> = opts.sites.as_ref().map(|v| {
+        v.iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let mut sites: Vec<String> = cfg
+        .coverage
+        .auto_reseed_sites
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && known.contains(s))
+        .filter(|s| only.as_ref().is_none_or(|only| only.contains(s)))
+        .collect();
+    sites.sort();
+    sites.dedup();
+    sites
+}
+
+/// 批量发种前只读扫一遍收件箱列表页。只记日志，不点消息、不回信、不改覆盖记录。
+fn scan_inbox_once(cfg: &Config, opts: &AutopostOptions, emit: &mut impl FnMut(AutopostEvent)) {
+    if opts.dry_run {
+        return;
+    }
+    let sites = inbox_sites_for_round(cfg, opts);
+    if sites.is_empty() {
+        return;
+    }
+    let mut missing = Vec::new();
+    let mut bad = Vec::new();
+    let mut adapters = Vec::new();
+    // 一个站的代理/地址配置写坏，不应该让整轮收件箱巡检都跳过；逐站构造，坏的记日志。
+    for site in &sites {
+        match crate::sites::build_adapters(cfg, Some(std::slice::from_ref(site)), |m| {
+            missing.extend_from_slice(m)
+        }) {
+            Ok(mut v) => adapters.append(&mut v),
+            Err(e) => bad.push(format!("{site}：{e:#}")),
+        }
+    }
+    if !bad.is_empty() {
+        emit(AutopostEvent::Log(format!(
+            "收件箱巡检：这些站配置不合法，跳过：{}",
+            bad.join("；")
+        )));
+    }
+    if !missing.is_empty() {
+        emit(AutopostEvent::Log(format!(
+            "收件箱巡检：这些站没有 Cookie，可能打不开：{}",
+            missing.join("、")
+        )));
+    }
+    if adapters.is_empty() {
+        return;
+    }
+    let reports = crate::inbox::scan_sites(&adapters, 20, cfg.coverage.scan_concurrency);
+    let ok = reports.iter().filter(|r| r.status == "ok").count();
+    let failed = reports.len().saturating_sub(ok);
+    let unread = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.unread)
+        .count();
+    let rejected = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.kind == crate::inbox::InboxKind::ReviewRejected)
+        .count();
+    let removed = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.kind == crate::inbox::InboxKind::TorrentRemoved)
+        .count();
+    let warned = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.kind == crate::inbox::InboxKind::Warning)
+        .count();
+    emit(AutopostEvent::Log(format!(
+        "收件箱巡检：看了 {} 站；打不开 {}；未读 {} 条；审核不通过 {} 条、删种 {} 条、警告 {} 条（含历史，只读）",
+        reports.len(),
+        failed,
+        unread,
+        rejected,
+        removed,
+        warned
+    )));
+    let mut shown = 0;
+    for report in &reports {
+        if report.status != "ok" {
+            let why = if report.login_expired {
+                "登录态可能失效"
+            } else {
+                "请求失败"
+            };
+            emit(AutopostEvent::Log(format!(
+                "收件箱巡检｜{}：{why} — {}",
+                report.site, report.error
+            )));
+            continue;
+        }
+        for msg in &report.messages {
+            if shown >= 5 || !msg.unread || msg.kind == crate::inbox::InboxKind::Other {
+                continue;
+            }
+            shown += 1;
+            emit(AutopostEvent::Log(format!(
+                "收件箱巡检｜{}：{} {}（{}{}）{}",
+                report.site,
+                msg.kind.label(),
+                msg.title,
+                if msg.at.is_empty() {
+                    "时间未知"
+                } else {
+                    msg.at.as_str()
+                },
+                if msg.url.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", msg.url)
+                },
+                if shown == 5 {
+                    "；更多用 bsend inbox 看"
+                } else {
+                    ""
+                }
+            )));
+        }
+    }
 }
 
 /// 自动发种每轮开头的一次审核回访和做种核验（`bsend followup` 不带参数时一样）。
@@ -1659,6 +1803,25 @@ mod tests {
             "posted_verifying",
             "上传成功但校验没跑完，不能写成 posted"
         );
+    }
+
+    #[test]
+    fn inbox_sites_cover_whitelist_and_honor_site_filter() {
+        let dir = temp_dir("inbox-sites");
+        let mut cfg = cfg_with_drafts(&dir, 2, 2);
+        cfg.coverage.auto_reseed_sites = vec!["sbpt".into(), "LUCKPT".into(), "unknown".into()];
+        let all = AutopostOptions::default();
+        assert_eq!(inbox_sites_for_round(&cfg, &all), vec!["sbpt"]);
+        let sbpt = AutopostOptions {
+            sites: Some(vec!["SBPT".into()]),
+            ..Default::default()
+        };
+        assert_eq!(inbox_sites_for_round(&cfg, &sbpt), vec!["sbpt"]);
+        let other = AutopostOptions {
+            sites: Some(vec!["luckpt".into()]),
+            ..Default::default()
+        };
+        assert_eq!(inbox_sites_for_round(&cfg, &other), Vec::<String>::new());
     }
 
     #[test]

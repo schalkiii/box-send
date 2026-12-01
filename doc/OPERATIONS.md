@@ -347,6 +347,8 @@ cargo build --release -p bsend-cli
 
 它只 GET 各站 `messages.php` 列表页：不点开消息正文、不发站内信、不回信、不改 `coverage.json`。默认站点来自 `bsend stats` 的同一份日志（当前 44 个有发种记录的站），手动发过但日志里没有的站用 `--sites` 补。列表里的时间只认日期样式（`YYYY-MM-DD` / `YYYY/MM/DD`），发件人等级写在 `span[title]` 里时不会再串到时间列；“审核不通过 / 删种断种 / 警告违规”只是按标题和行文字做的粗分类，**历史消息也会被列出来，不能当成当前覆盖状态**；真要改覆盖记录仍以详情页审核标记为准（`bsend followup`）。打不开的站会把错误原文留在报告里，不能当成“没有消息”；已知 hdbao 的 `messages.php` 仍回 HTTP 500。
 
+自动发种每轮开头也会自动跑一次只读扫描：扫本轮自动发种白名单里的站，`--sites` 会再收窄范围；结果写进发种日志；打不开或没有 Cookie 只记日志，不阻断发种。要看全量站清单或结构化 JSON，仍用上面的 `bsend inbox`。
+
 GUI 的 exe 用 `cargo build --profile gui-release -p bsend-gui` 出，路径是 `rust/target/gui-release/bsend-gui.exe`。这个 profile 打开 debug-assertions，走 GPUI 的运行时着色器编译，不依赖 Windows SDK 的 `fxc.exe`；普通 `cargo build --release -p bsend-gui` 仍需要 `fxc.exe`，本机没装 Windows SDK 时不要用那个 profile。GUI 工具栏第 2 个 Tab「发种统计」和 `bsend stats` 用同一份本地日志、同一口径；表格和 `bsend stats` 文本输出应当一致。
 
 ### 6.1 Rust 发布门禁
