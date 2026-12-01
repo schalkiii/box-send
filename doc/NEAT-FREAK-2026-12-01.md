@@ -34,7 +34,9 @@
 - `cargo fmt --all -- --check`：通过。
 - `cargo clippy --workspace --all-targets -- -D warnings`：通过；仍有 E7 的 `proc-macro-error2 2.0.1` 未来兼容警告，按原计划不自行 patch 第三方。
 - `markdownlint-cli 0.50.0`：常驻 Markdown 零错误。
-- 当前提交与远端：`master = 81cb664`，本轮改动尚未提交；提交推送后以 CI 结果为准。
+- 提交与远端：代码和文档提交 `9aad92c` 已推送 `origin/master`；本轮 CI 的 rust 四个 job 和 scripts 的 syntax + markdown 都是 success。
+  rust：https://github.com/schalkiii/box-send/actions/runs/46550515800
+  scripts：https://github.com/schalkiii/box-send/actions/runs/46550515877
 
 ## 需要用户决定
 

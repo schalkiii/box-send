@@ -161,5 +161,6 @@
 - A5：`report.rs` 改为 `let Some(src) = ... else { continue; }`；过滤条件不变，`cargo test -p bsend --lib report` 38 条通过。
 - A6：`region_from_metadata` 用例补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 和 `Ukraine` 负例；定向用例通过。
 - 验证：`cargo test --workspace` 737 条全绿；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`markdownlint` 均通过。Clippy 仍报告 E7 的 `proc-macro-error2 2.0.1` 未来兼容警告，按原计划不自行 patch 第三方。
+- 提交与 CI：`9aad92c` 已推送 `origin/master`；rust https://github.com/schalkiii/box-send/actions/runs/46550515800 和 scripts https://github.com/schalkiii/box-send/actions/runs/46550515877 均 success。
 - A7：抽出 `region_or_default`，`SpecificCat` 和 `District` 共用；`cargo test -p bsend --lib category_rule_` 8 条通过。
 - A8、A9、A10：未修，原因见上；A9 的删除候选保留现场，等待用户确认。
