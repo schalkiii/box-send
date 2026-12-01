@@ -64,7 +64,7 @@
 
 ### 2.6 2026-12-01 审计与代码质量收口
 
-- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 760 条测试；`README.md`、`AGENTS.md`、本文件已同步。
+- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 765 条测试；`README.md`、`AGENTS.md`、本文件已同步。
 - E6 已复核关闭：`.markdownlint.json`、`.markdownlintignore` 和 CI 的 `markdown` job 都已落地；E7、E8、G5 仍按 11-30 报告的 pending 处理，不重复登记。
 - 代码质量：`index.rs` 去掉刚赋值后的 `unwrap`，`report.rs` 把跨段 `expect` 改成显式跳过，`form.rs` 把 `SpecificCat` / `District` 的兜底抽成 `region_or_default`；`region_from_metadata` 补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 的回归用例。行为不变，737 条测试、fmt、Clippy 均通过。
 - P3 清场已完成（2026-12-01）：`artifacts/` 按用户明确确认整目录删除，删除前 692 个文件、90.28 MB；当前 `artifacts/` 不存在，忽略目录只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/`。三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支此前已经不存在。
@@ -84,12 +84,13 @@
 - `status=2` 仍优先；别站 tracker 的拒绝字样不会盖过目标站已回包。这类格子仍不能算已做种，也不触发重投。
 - 扩展原有 tracker 快照单测覆盖拒绝文案和混合 tracker；全 workspace 仍 758 条。站点侧剩下的 SPA 上传表单自动提交仍未做。
 
-### 2.9 2026-12-02 preflight 同名其他版本提示
+### 2.9 2026-12-02 preflight 同片其他版本提示与译名判重
 
-- 判重没命中时，`bsend preflight` 再单查一次全名结果页，把“名字相同、大小明显不同”的条目列成同名其他版本（最多 5 条），文本和 `--json` 都输出；不算重复、不阻断提交。
-- 站内已有同片其他版本时，人工核对能直接看到标题和详情页链接，不用再去站点搜一遍；发布不看画质，是否要发另一个版本仍由人判断。
-- 只认结果行解析出大小的条目；没有本地总大小、检索预算用完或请求失败都写 `otherVersionsChecked=false` 和原因，只进警告，不冒充“站内没有其他版本”。
-- 全 workspace **760 条**测试、格式检查、Clippy 通过；真实 LuckPT 草稿回放 `About.Kim.Sohee` 同名其他版本 0 条（站内 WiKi 版英文片名不同）。
+- 判重没命中时，`bsend preflight` 按发布名和简介里的译名（`◎译名/又名/别名`，最多 2 个）各查一次结果页：大小明显不同的条目列成“同片其他版本”（最多 5 条），文本和 `--json` 都输出，只提示、不阻断；发布不看画质，是否要发另一个版本仍由人判断。
+- 译名命中且大小接近的条目按判重命中阻断，写“判重方式：译名”：这类通常是同一张盘换了英文名/改写标题，不能当普通其他版本放行；人工要按种子内容再确认。
+- 中文短名（4–6 个字）按“整段包含”匹配，不受发布名 8 字下限影响；只认结果行解析出大小的条目，没有本地总大小、检索预算用完或请求失败都写 `otherVersionsChecked=false` 和原因，只进警告，不冒充“站内没有其他版本”。
+- LuckPT 卡片式结果页：标题锚后的 `</tr>` 在大小列之前，改为先认 `data-col="size"` 单元格；`</td>` 相邻会把 `5.1` 和 `2.00 GB` 粘成 `5.12.00`，剥标签前补空格。
+- 全 workspace **765 条**测试、格式检查、Clippy 通过；真实 LuckPT 草稿回放 `About.Kim.Sohee`：按译名 `Next Sohee` 查到 41.46 GB 同片条目（[2139](https://pt.luckpt.de/details.php?id=2139)，判重命中）和 8.88 GB WiKi 重编码版（[12598](https://pt.luckpt.de/details.php?id=12598)，列为其他版本）。
 
 ### 2.10 运行环境观察：qB 4.2 万种子的 tracker 排队
 

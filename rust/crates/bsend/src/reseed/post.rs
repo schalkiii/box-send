@@ -191,9 +191,10 @@ impl ReviewReport {
 pub struct TargetDuplicateScan {
     pub checked: bool,
     pub hit: Option<TargetDuplicateHit>,
-    /// 同名但大小不同的其他版本：发布不看画质，这些不算重复，只给人工核对用
+    /// 同片（同名或简介里的译名）但大小不同的其他版本：发布不看画质，
+    /// 这些不算重复，只给人工核对用
     pub other_versions: Vec<TargetDuplicateHit>,
-    /// 是否真的核对过同名其他版本；false 时只能写“未核对”
+    /// 是否真的核对过同片其他版本；false 时只能写“未核对”
     pub other_versions_checked: bool,
     pub other_versions_note: Option<String>,
     pub error: Option<String>,
@@ -274,14 +275,21 @@ impl PreflightReport {
         if self.duplicate.hit.is_none() && self.duplicate.checked {
             if !self.duplicate.other_versions.is_empty() {
                 out.push_str(&format!(
-                    "目标站另有同名其他版本 {} 条（不算重复，发布前确认）：\n",
+                    "目标站另有同片其他版本 {} 条（按片名/译名查，不算重复，发布前确认）：\n",
                     self.duplicate.other_versions.len()
                 ));
                 for hit in &self.duplicate.other_versions {
                     out.push_str(&format!("  - {} {}\n", hit.title, hit.detail_url));
                 }
-            } else if let Some(note) = &self.duplicate.other_versions_note {
-                out.push_str(&format!("同名其他版本：未核对（{note}）\n"));
+            }
+            if !self.duplicate.other_versions_checked {
+                if let Some(note) = &self.duplicate.other_versions_note {
+                    let partial = !self.duplicate.other_versions.is_empty();
+                    out.push_str(&format!(
+                        "同片其他版本：未核对{}（{note}）\n",
+                        if partial { "完" } else { "" }
+                    ));
+                }
             }
         }
         if !self.gates.is_empty() {
@@ -324,7 +332,7 @@ impl PreflightReport {
         {
             if let Some(note) = &self.duplicate.other_versions_note {
                 if let Some(list) = obj.get_mut("warnings").and_then(Value::as_array_mut) {
-                    list.push(json!(format!("同名其他版本未核对：{note}")));
+                    list.push(json!(format!("同片其他版本未核对：{note}")));
                 }
             }
         }
@@ -474,35 +482,67 @@ fn check_target_duplicate(
             }
         }
     };
-    // 判重命中就不必再列同名其他版本；没命中时再查一次，避免把同名不同版本漏给人工。
+    // 判重命中就不必再列其他版本；没命中时再查一次，避免把同片不同版本漏给人工。
+    // 先按发布名查；简介里有译名时再按译名补查（英文站常用英文名，发布名对不上）。
     if scan.hit.is_some() || !scan.checked {
         return scan;
     }
+    let aliases = alternate_titles(&review.info.descr);
+    let mut names = vec![review.info.name.clone()];
+    names.extend(aliases.iter().cloned());
+    if !aliases.is_empty() {
+        log(&format!(
+            "同片其他版本：除发布名外再按译名查 {} 个（{}）",
+            aliases.len(),
+            aliases.join(" / ")
+        ));
+    }
     let other = tgt.search_other_versions(
-        &review.info.name,
+        &names,
         &review.info.subtitle,
         carry.page.size_bytes,
         &mut gate,
     );
+    let versions: Vec<TargetDuplicateHit> = other
+        .versions
+        .iter()
+        .map(|hit| TargetDuplicateHit {
+            detail_url: hit.detail_url.clone(),
+            title: hit.title.clone(),
+            via: "name",
+        })
+        .collect();
+    // 按译名命中且大小接近：很可能就是同一条内容（不同英文名/改写标题），
+    // 不能再当成普通“其他版本”放行，交给人工按种子内容确认。
+    if let Some(hit) = other.same_size.first() {
+        log(&format!(
+            "目标站判重命中（译名，大小接近）：{} {}",
+            hit.title, hit.detail_url
+        ));
+        return TargetDuplicateScan {
+            checked: true,
+            hit: Some(TargetDuplicateHit {
+                detail_url: hit.detail_url.clone(),
+                title: hit.title.clone(),
+                via: "译名",
+            }),
+            other_versions: versions,
+            other_versions_checked: other.checked,
+            other_versions_note: other.note,
+            ..scan
+        };
+    }
     if let Some(note) = &other.note {
-        log(&format!("同名其他版本未核对：{note}"));
+        log(&format!("同片其他版本未核对：{note}"));
     } else {
         log(&format!(
-            "同名其他版本：{} 条（不算重复）",
+            "同片其他版本：{} 条（不算重复）",
             other.versions.len()
         ));
     }
     TargetDuplicateScan {
         checked: true,
-        other_versions: other
-            .versions
-            .iter()
-            .map(|hit| TargetDuplicateHit {
-                detail_url: hit.detail_url.clone(),
-                title: hit.title.clone(),
-                via: "name",
-            })
-            .collect(),
+        other_versions: versions,
         other_versions_checked: other.checked,
         other_versions_note: other.note,
         ..scan

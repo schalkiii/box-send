@@ -618,6 +618,32 @@ fn bracket_name_handles_multibyte_brackets() {
     assert_eq!(first_bracket_name("no brackets"), None);
 }
 
+#[test]
+fn alternate_titles_takes_chinese_then_english_alias() {
+    // 豆瓣标准写法：标签中间夹全角空格，别名用 `/` 分隔；地区备注要去掉
+    let descr = "◎译　　名　下一个素熙 / 阴影下的她(台) / Next Sohee / About Kim Sohee\n\
+                 ◎片　　名　다음 소희\n";
+    assert_eq!(
+        alternate_titles(descr),
+        vec!["下一个素熙".to_string(), "Next Sohee".to_string()]
+    );
+
+    // 第一个就是英文名时不重复查第二个英文别名
+    assert_eq!(
+        alternate_titles("◎又名　Next Sohee / About Kim Sohee\n"),
+        vec!["Next Sohee".to_string()]
+    );
+    // 方括号包起来的别名也要能认，去掉括号和地区备注
+    assert_eq!(
+        alternate_titles("◎别名　【阴影下的她】(港) / Shadow Girl\n"),
+        vec!["阴影下的她".to_string(), "Shadow Girl".to_string()]
+    );
+    // 没有译名行、只带链接或太短的名字都不拿去查
+    assert!(alternate_titles("◎片　　名　Movie\n").is_empty());
+    assert!(alternate_titles("◎译　　名　[url=http://x]某片[/url]\n").is_empty());
+    assert!(alternate_titles("◎译　　名　短片\n").is_empty());
+}
+
 struct MockServer {
     base: String,
     requests: Arc<Mutex<Vec<String>>>,
@@ -1269,6 +1295,42 @@ fn truncated_search_page_is_error_not_miss() {
         "{error:#}"
     );
     assert!(!format!("{error:#}").contains("Miss"), "{error:#}");
+}
+
+#[test]
+fn other_versions_queries_alias_when_release_name_misses() {
+    // 发布名与站内英文名不一致时（Da-eum So-hee vs Next Sohee），
+    // 第二个名字的结果页仍要参与“同片其他版本”收集。
+    let html = r#"<table>
+    <tr><td><a href="details.php?id=7001">Next Sohee 2022 1080p BluRay x265 10bit DTS-WiKi</a></td><td>1.50 GB</td></tr>
+    <tr><td><a href="details.php?id=7002">Next Sohee 2022 1080p FRA Blu-ray AVC DTS-HD MA 5.1</a></td><td>2.00 GB</td></tr>
+    </table>"#;
+    let server = MockServer::start(move |_, path| {
+        if path.contains("Next") {
+            raw_http_response(200, html.as_bytes())
+        } else {
+            raw_http_response(200, b"<html><body>no result</body></html>")
+        }
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let names = vec![
+        "Da-eum.So-hee.2022.1080p.BluRay.AVC".to_string(),
+        "Next Sohee".to_string(),
+    ];
+    let out = target.search_other_versions(&names, "", Some(2 * 1024 * 1024 * 1024), &mut || true);
+    assert!(out.checked, "两个查询都成功时应为已核对：{:?}", out.note);
+    assert_eq!(out.versions.len(), 1, "{:?}", out.versions);
+    assert!(out.versions[0].detail_url.contains("id=7001"));
+    assert_eq!(out.same_size.len(), 1, "{:?}", out.same_size);
+    assert!(out.same_size[0].detail_url.contains("id=7002"));
+    assert_eq!(server.requests().len(), 2, "{:?}", server.requests());
 }
 
 #[test]
@@ -4080,11 +4142,11 @@ fn preflight_lists_same_name_other_versions_without_blocking() {
         other_versions_checked: true,
         ..TargetDuplicateScan::default()
     });
-    // 同名其他版本不算重复，不能把 ready 打成 false
-    assert!(pf.ready(), "同名其他版本不能阻断提交");
+    // 同片其他版本不算重复，不能把 ready 打成 false
+    assert!(pf.ready(), "同片其他版本不能阻断提交");
     let text = pf.render(200);
     assert!(
-        text.contains("目标站另有同名其他版本 1 条（不算重复，发布前确认）"),
+        text.contains("目标站另有同片其他版本 1 条（按片名/译名查，不算重复，发布前确认）"),
         "{text}"
     );
     assert!(text.contains("Show.Name.2026.2160p"), "{text}");
@@ -4107,7 +4169,7 @@ fn preflight_lists_same_name_other_versions_without_blocking() {
     });
     let text = unchecked.render(200);
     assert!(
-        text.contains("同名其他版本：未核对（检索预算用完，本轮没核对）"),
+        text.contains("同片其他版本：未核对（检索预算用完，本轮没核对）"),
         "{text}"
     );
     let out = unchecked.to_json(0);
@@ -4115,7 +4177,25 @@ fn preflight_lists_same_name_other_versions_without_blocking() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|w| w.as_str().unwrap().contains("同名其他版本未核对")));
+        .any(|w| w.as_str().unwrap().contains("同片其他版本未核对")));
+
+    // 译名命中且大小接近要按判重命中阻断，不能当普通其他版本放行
+    let alias_hit = make(TargetDuplicateScan {
+        checked: true,
+        hit: Some(TargetDuplicateHit {
+            detail_url: "https://x/details.php?id=7002".into(),
+            title: "Next Sohee 2022 1080p FRA Blu-ray AVC".into(),
+            via: "译名",
+        }),
+        ..TargetDuplicateScan::default()
+    });
+    assert!(!alias_hit.ready(), "译名同名同大小必须阻断");
+    assert!(alias_hit
+        .blockers()
+        .iter()
+        .any(|b| b.contains("判重方式：译名")));
+    let text = alias_hit.render(200);
+    assert!(text.contains("目标站判重：命中"), "{text}");
 }
 
 #[test]
