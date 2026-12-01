@@ -60,15 +60,16 @@
   - E7：`gpui 0.2.2` 仍依赖 `stacksafe 0.1.x`，其内部 `proc-macro-error2 2.0.1` 会报未来兼容警告；上游 `stacksafe 1.0.3` 与 `0.1` 不同主版本，不能直接替换，等 `gpui` 升级后再跟进，不自行为第三方打补丁。
   - E8：历史提交里若出现过真实 passkey，必须由用户在对应站点逐个轮换；当前夹具和公开文件已脱敏。
   - G5：本机没有 Swift 和 .NET SDK，Swift/.NET 遗留包只做了静态核对，真实链路未跑。
-  - Ruff/Flake8 对 `scripts/` 的存量告警仍未纳入 CI，本轮没有扩大范围处理。
+  - Ruff/Flake8 对 `scripts/` 的存量告警已在 2026-12-01 清零并接入 CI；本条是当时的遗留记录。
 
 ### 2.6 2026-12-01 审计与代码质量收口
 
 - 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站 161 条、全 workspace 737 条测试；`README.md`、`AGENTS.md`、本文件已同步。
 - E6 已复核关闭：`.markdownlint.json`、`.markdownlintignore` 和 CI 的 `markdown` job 都已落地；E7、E8、G5 仍按 11-30 报告的 pending 处理，不重复登记。
 - 代码质量：`index.rs` 去掉刚赋值后的 `unwrap`，`report.rs` 把跨段 `expect` 改成显式跳过，`form.rs` 把 `SpecificCat` / `District` 的兜底抽成 `region_or_default`；`region_from_metadata` 补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 的回归用例。行为不变，737 条测试、fmt、Clippy 均通过。
-- P3 清场候选按当前实测更新：`artifacts/` 约 90.28 MB，里面有 6 个含 passkey 的 torrent；三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支已经不存在。删除前仍需用户明确确认，确认前保留现场。
-- 未做：`scripts/` 的 53 条 Ruff 告警（存量债务，清到零后再进 CI）；G5 的 Swift/.NET 真实链路（本机仍无 Swift，`dotnet` 只有运行时没有 SDK）。
+- P3 清场已完成（2026-12-01）：`artifacts/` 按用户明确确认整目录删除，删除前 692 个文件、90.28 MB；当前 `artifacts/` 不存在，忽略目录只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/`。三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支此前已经不存在。
+- 隐私复核新增：当前工作树的 passkey 形态值全部是假值，但公开 Git 历史里仍有至少 5 个不同真实形态值，分布在 haidan、hdsky、pter 三组历史夹具；需要在对应站点轮换 passkey，详见 `PRIVACY-REVIEW-2026-12-01.md`。GitHub 自带 secret scanning 为空，不代表自定义 passkey 安全。
+- 未做：G5 的 Swift/.NET 真实链路（本机仍无 Swift，`dotnet` 只有运行时没有 SDK）。`scripts/` 的 53 条 Ruff 告警已于 2026-12-01 清零并接入 `scripts` workflow。
 
 ## 3. 正在做的
 
@@ -193,11 +194,11 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 ### 4.8 后续优化（r3 审计给出；P1、P2 已完成，P3 代码项已完成，清场待确认）
 
-- **P1 qB 种子列表分页（已完成）**：`qbittorrent.rs` 新增 `all_torrents()`，按 `limit=50000&offset=` 满页继续取，`list_torrents`、`existing_hashes`、`announce_for_hosts`、`all_tracker_urls` 全部改走分页；新增假服务端 50,001 条用例 `existing_hashes_pages_past_the_50000_item_limit`。当前 42,470 条真实 `bsend status` 已跑通，全量 536 条、fmt/clippy 绿，见 `artifacts/status-20261127-final32.txt`。
+- **P1 qB 种子列表分页（已完成）**：`qbittorrent.rs` 新增 `all_torrents()`，按 `limit=50000&offset=` 满页继续取，`list_torrents`、`existing_hashes`、`announce_for_hosts`、`all_tracker_urls` 全部改走分页；新增假服务端 50,001 条用例 `existing_hashes_pages_past_the_50000_item_limit`。当前 42,470 条真实 `bsend status` 已跑通；当时 536 条测试、fmt/clippy 记录见 2026-11-27 测试报告，证据日志已随 `artifacts/` 清场删除。
 - **P2 真站只读巡检脚本（已完成）**：新增 `scripts/live-smoke.ps1`，只读查 city13/hdvideo/pthome 的详情页、tracker、上传量、审核标记，不发布、不挂种；配合 `doc/OPERATIONS.md`。详见 r3 S2。
-- **P2 覆盖率落盘基准（已完成，2026-11-29 复测）**：用 `rust/crates/bsend/examples/coverage-bench.rs` 测真实 `coverage.json`。2026-11-29 文件 23,032,563 bytes、3,388 段内容，三次测得 `load_ms` 64–77、`save_ms` 61–77，峰值仍按 11-27 实测约 81.2 MB 量级；加载加保存远低于一轮总时长的 5%，**不分片、不改增量写**。初测数据、再分片阈值和 `artifacts/coverage-bench-20261129.txt` 证据见 `doc/COVERAGE-BENCH-2026-11-27.md`。
+- **P2 覆盖率落盘基准（已完成，2026-11-29 复测）**：用 `rust/crates/bsend/examples/coverage-bench.rs` 测真实 `coverage.json`。2026-11-29 文件 23,032,563 bytes、3,388 段内容，三次测得 `load_ms` 64–77、`save_ms` 61–77，峰值仍按 11-27 实测约 81.2 MB 量级；加载加保存远低于一轮总时长的 5%，**不分片、不改增量写**。初测数据、再分片阈值见 `doc/COVERAGE-BENCH-2026-11-27.md`，当时证据日志已随 `artifacts/` 清场删除。
 - **P3 剩余生产路径 `unwrap/expect`（已完成，2026-12-01 复核）**：r3 S5 列出的生产路径已清理；本轮又去掉 `index.rs` 刚赋值后的 `unwrap` 和 `report.rs` 的跨段 `expect`。剩下的是固定选择器 `Selector::parse("a").expect(...)`、GUI 启动失败提示和示例程序，属于已知且可接受的边界，不再重复排期。
-- **P3 清场与分支（待用户确认）**：当前只剩 `artifacts/` 约 90.28 MB 历史证据和 6 个含 passkey 的 torrent（`hdvideo-26007`、`hdvideo-74646`、`pthome-285043`、`sbpt-21692`、`sbpt-21693`、`sbpt-21786`）；三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支已经不存在。`.ruff_cache/`、`.workbuddy/`、`artifacts/`、`rust/target/` 四个忽略目录保留。删除前按洁癖规则等用户看完汇报后明确确认，本轮不删。
+- **P3 清场与分支（已完成，2026-12-01）**：`artifacts/` 按用户明确确认整目录删除；当前只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/` 三个忽略目录。删除前 692 个文件、90.28 MB；三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支此前已经不存在。历史证据引用保留在按日期报告里，不再当作现役路径。
 
 ## 5. 已知问题
 

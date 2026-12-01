@@ -1,5 +1,7 @@
 # BoxSend 项目审计报告（2026-12-01）
 
+> **后续状态（2026-12-01 第二轮）**：A9 的 `artifacts/` 清场已按用户明确确认执行，删除前 692 个文件、90.28 MB；当前目录不存在。A1–A8 的结论保持当时记录，最新审计和修复见 `AUDIT-REPORT-2026-12-01-r2.md`。
+
 ## 1. 现状描述
 
 - 审计基线：`master = 81cb664`，工作区干净，远端 `origin/master` 同提交。
@@ -109,17 +111,17 @@
 - 验证方式：`ruff check scripts` 零告警；`python3 -m unittest discover -s scripts/tests -p 'test_*.py'` 通过。
 - 优先级：P3；本轮不改。
 
-### A9：清场候选还在，但不能在汇报前自动删除
+### A9：清场候选还在，但不能在汇报前自动删除（已完成）
 
 - 维度：工程规范、工作区。
 - 严重程度：中（凭据卫生）。
 - 位置：`artifacts/`、`artifacts/*.torrent`。
-- 问题描述：`artifacts/` 现在 90.28 MB，里面有 6 个含 passkey 的 torrent（`hdvideo-26007.torrent`、`hdvideo-74646.torrent`、`pthome-285043.torrent`、`sbpt-21692.torrent`、`sbpt-21693.torrent`、`sbpt-21786.torrent`）。这些是历史巡检证据，删除会丢失复核现场；不删除则继续占空间并保留凭据形态。
+- 问题描述：当时 `artifacts/` 90.28 MB，里面有 6 个含 passkey 的 torrent（`hdvideo-26007.torrent`、`hdvideo-74646.torrent`、`pthome-285043.torrent`、`sbpt-21692.torrent`、`sbpt-21693.torrent`、`sbpt-21786.torrent`）。这些是历史巡检证据，删除会丢失复核现场；不删除则继续占空间并保留凭据形态。
 - 影响范围：本地磁盘 90.28 MB；含 passkey 的文件不应外发或提交。
-- 改进建议：先保留现场，向用户列出清单和体积，等用户明确确认后再删；如果用户只想减体积，可优先删旧日志和重复 HTML，保留与新种/审核相关的证据。
-- affected_files：`artifacts/`（整个目录，未确认前不删）。
-- 验证方式：删除前 `Get-ChildItem artifacts -Recurse` 留清单；删除后 `git status --short --ignored` 只剩预期忽略目录。
-- 优先级：P3；需用户确认，不能并行删除。
+- 改进建议：已于 2026-12-01 按用户明确确认整目录删除；删除前 692 个文件、90.28 MB。历史报告里的路径不再可复核，结论保留。
+- affected_files：`artifacts/`（已删除）。
+- 验证方式：`Test-Path artifacts` 为 `False`；`git status --short --ignored` 只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/`。
+- 优先级：P3；已执行。
 
 ### A10：G5 的 Swift/.NET 真实链路仍受本机工具链限制
 
@@ -145,7 +147,7 @@
 | A6 | P2 | 补英文地区别名回归用例 | `rust/crates/bsend/src/reseed/tests.rs` | 可与 A4、A5 并行 |
 | A7 | P2 | 抽 `SpecificCat` / `District` 共用兜底 | `rust/crates/bsend/src/reseed/form.rs` | 可与 A4、A5、A6 并行；已修 |
 | A8 | P3 | 分批清理 Ruff 53 条告警后再进 CI | `scripts/*.py`、`.github/workflows/scripts.yml` | 本轮不做 |
-| A9 | P3 | 核对并等确认后清场 `artifacts/` | `artifacts/` | 需用户确认，不能并行删除 |
+| A9 | P3 | 核对并等确认后清场 `artifacts/` | `artifacts/` | 已完成（2026-12-01） |
 | A10 | P3 | 等 SDK 到位再验 G5 | `windows/BoxSend.Windows/`、`Tests/BoxSendTests/`、`Sources/` | 本轮不做 |
 
 ## 4. 优先级与并行性
