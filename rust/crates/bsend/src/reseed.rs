@@ -65,8 +65,9 @@ pub use form::{
 };
 use post::*;
 pub use post::{
-    extract_posted_links, review_reseed, review_reseed_with_options, verify_posted, PostedLinks,
-    ReviewReport,
+    extract_posted_links, preflight_reseed, review_reseed, review_reseed_with_options,
+    verify_posted, PostedLinks, PreflightReport, ReviewReport, TargetDuplicateHit,
+    TargetDuplicateScan, MANUAL_PREFLIGHT_CHECKS,
 };
 use title::{norm_post_title, strip_site_title_badges};
 use upload::*;

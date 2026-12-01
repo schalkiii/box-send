@@ -4005,6 +4005,43 @@ fn review_render_masks_secret_field_values() {
     ]);
     assert!(!dump.contains("abc123"), "{dump}");
     assert!(dump.contains("name=Show"), "{dump}");
+
+    // 结构化输出同样不能泄漏凭据；字段列表保留名称和脱敏后的长度。
+    let value = rep.to_json(200);
+    let fields = value["fields"].as_array().unwrap();
+    let passkey = fields
+        .iter()
+        .find(|f| f["name"] == "passkey")
+        .expect("JSON 应保留 passkey 字段名");
+    assert_eq!(passkey["redacted"], true);
+    assert!(passkey["value"]
+        .as_str()
+        .unwrap()
+        .contains("<已隐藏 len=6>"));
+    assert!(!value.to_string().contains("abc123"), "JSON 泄漏 passkey");
+    assert_eq!(value["images"], 0);
+    let pf = PreflightReport {
+        review: rep,
+        gates: vec![],
+        duplicate: TargetDuplicateScan {
+            checked: true,
+            hit: Some(TargetDuplicateHit {
+                detail_url: "https://x/details.php?id=1".into(),
+                title: "Show.Name.2026".into(),
+                via: "name",
+            }),
+            error: None,
+        },
+    };
+    let out = pf.to_json(0);
+    assert_eq!(out["ready"], false, "判重命中不能算 ready");
+    assert!(out["manualChecks"].as_array().unwrap().len() >= 5);
+    assert_eq!(out["targetDuplicate"]["hit"]["via"], "name");
+    assert!(out["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b.as_str().unwrap().contains("目标站已有条目")));
 }
 
 #[test]
