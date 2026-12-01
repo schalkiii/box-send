@@ -228,7 +228,9 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `bsend autopost`：找缺口、生成待发、审阅、发布、挂回。
 - `seeding-audit.ps1`：看哪里卡住了。
 - `scripts/live-smoke.ps1`：跑一遍真站只读巡检，核对已发种子的详情页、上传量和 tracker 回包。
-- `scripts/seed-images.py`：源站简介没有图时，按内容键从本地视频抽帧（默认 3 张，可多条视频各取一帧），也可用 `--douban <条目id>` 自动取豆瓣海报或传 `--poster-url`；上传 pixhost 后写 `screenshot-overrides.json`；`--dry-run` 只抽帧不上传。同一部剧有多个内容键（如 HDTV 和 WEB-DL）时，用 `--also-content <内容键>` 逐个带齐，或 `--for-name <名称片段>` 在覆盖记录里找齐同名内容键；不要只补一个键。
+- `scripts/seed-images.py`：源站简介没有图时，按内容键从本地视频抽帧（默认 3 张，可多条视频各取一帧），也可用 `--douban <条目id>` 自动取豆瓣海报或传 `--poster-url`；上传 pixhost 后写 `screenshot-overrides.json`；`--dry-run` 只抽帧不上传，`--sheet <html>` 另写一张本地素材预览页。默认会先抽 2–3 倍候选帧，按亮度、对比度、锐度和色彩打分，避开黑场和纯色，再按时间间隔取；剧集包优先 S01E01 这类正片，不拿最大文件赌花絮。`--format png|jpg` 输出真实格式，不是改后缀；HDR/杜比视界默认用 libplacebo 映射到 SDR，失败回退 zscale，再不行回退普通缩放；`--burn-subtitles` 会挑一条中文文本字幕烧进截图，PGS/VobSub 等图形字幕不做。同一部剧有多个内容键（如 HDTV 和 WEB-DL）时，用 `--also-content <内容键>` 逐个带齐，或 `--for-name <名称片段>` 在覆盖记录里找齐同名内容键；不要只补一个键。
+- `scripts/bdinfo.py`：本地蓝光 BDInfo 工具，输入含 `BDMV` 的目录或 `.iso`，调用外部 `BDInfo.exe` 扫全盘，自动取时长最长的播放列表报告；`--playlist 00800.MPLS` 只扫指定播放列表，`--out` 写报告，`--json` 给摘要，`--dry-run` 只打印命令。BDInfo 可执行文件用 `--bdinfo` 或 `BDINFO` 环境变量指定；BDInfoCLI 是 LGPL-2.1，只调外部 exe，不打包进仓库。
+- `scripts/preflight-pressure.py`：批量发种前只读检查可用内存和 qB 登录/读种子的耗时，按 `--base-concurrency` 给出建议的 `scanConcurrency`；内存低于阈值或 qB 响应超过阈值就建议减半，不改 qB 全局参数、不改配置。`--json` 给脚本消费，`--skip-qb` 只查内存。
 - `scripts/imgbox-upload.py`：把本地海报/截图传到 imgbox，输出原图直链；匿名、无需 API key、单图 10MB。当前常规图床是 pixhost，imgbox 只作历史兼容，UBits 会把 imgbox 当死图。
 - `scripts/edit-seed.py`：只改已发布种子的标题/简介；默认演练，`--apply` 才提交，其余表单原样回填。`--processing` 改文件容器（MP4/MKV）下拉，`--team` 改制作组下拉，`--append-image <url>` 在简介末尾追加一张图（已有同链接就跳过）。站点直连不通时加 `--proxy http://127.0.0.1:7890`；LongPT 51416 补高分标签就是用这个入口提交的。
 - `scripts/clean-live-descr.py`：清理已发布种子的简介残留；默认只读演练，打印将删的源站 `[quote]`、图片外 `[url]` 包裹和简介里的技术参数块，逐图报 HTTP 状态，输出到 `%LOCALAPPDATA%\BoxSend\evidence\clean-descr-<站点>-<id>.txt`；`--apply` 才交给 `edit-seed.py` 提交。技术参数独立栏不动。

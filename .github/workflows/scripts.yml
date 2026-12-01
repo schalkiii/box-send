@@ -45,7 +45,7 @@ jobs:
           python3 -m py_compile scripts/*.py
       - name: Python 静态检查（Ruff）
         run: |
-          python3 -m pip install --disable-pip-version-check ruff==0.16.10
+          python3 -m pip install --disable-pip-version-check ruff==0.16.10 requests
           ruff check scripts
       - name: Python 行为测试（unittest）
         run: |

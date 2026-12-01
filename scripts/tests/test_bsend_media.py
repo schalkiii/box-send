@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""bsend_media 的行为测试：图片类型、Pixhost 直链、选帧、选视频、字幕判断。"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+
+import bsend_media
+
+
+class ImageTypeTest(unittest.TestCase):
+    def test_detect_common_formats(self) -> None:
+        cases = {
+            b"\x89PNG\r\n\x1a\nrest": (("image/png", ".png")),
+            b"\xff\xd8\xff\xe0rest": (("image/jpeg", ".jpg")),
+            b"GIF89a-rest": (("image/gif", ".gif")),
+            b"BMrest": (("image/bmp", ".bmp")),
+            b"II*\x00rest": (("image/tiff", ".tif")),
+            b"RIFF\x00\x00\x00\x00WEBPrest": (("image/webp", ".webp")),
+            b"\x00\x00\x00\x18ftypavifrest": (("image/avif", ".avif")),
+            b"\x00\x00\x00\x18ftypheicrest": (("image/heic", ".heic")),
+        }
+        for data, expected in cases.items():
+            with self.subTest(data=data[:12]):
+                self.assertEqual(bsend_media.detect_image_type(data), expected)
+
+    def test_unknown_is_none(self) -> None:
+        self.assertIsNone(bsend_media.detect_image_type(b"<html>not an image</html>"))
+        self.assertIsNone(bsend_media.detect_image_type(b""))
+
+    def test_name_is_corrected_to_real_suffix(self) -> None:
+        name, mime, ext = bsend_media.image_name_with_real_ext(
+            "shot.jpg", b"\x89PNG\r\n\x1a\nrest"
+        )
+        self.assertEqual((name, mime, ext), ("shot.png", "image/png", ".png"))
+
+    def test_fake_image_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            bsend_media.image_name_with_real_ext("shot.png", b"not really an image")
+
+
+class PixhostUrlTest(unittest.TestCase):
+    def test_uses_node_from_thumb_url(self) -> None:
+        url = bsend_media.pixhost_direct_url(
+            "https://pixhost.to/show/7443/815956238_m.jpg",
+            "https://t2.pixhost.to/thumbs/7443/815956238_m.jpg",
+        )
+        self.assertEqual(
+            url, "https://img2.pixhost.to/images/7443/815956238_m.jpg"
+        )
+
+    def test_keeps_cc_domain_and_query(self) -> None:
+        url = bsend_media.pixhost_direct_url(
+            "", "https://t3.pixhost.cc/thumbs/1/a.png?x=1"
+        )
+        self.assertEqual(url, "https://img3.pixhost.cc/images/1/a.png?x=1")
+
+    def test_falls_back_to_img3_without_thumb(self) -> None:
+        url = bsend_media.pixhost_direct_url(
+            "https://pixhost.cc/show/1/a.jpg", ""
+        )
+        self.assertEqual(url, "https://img3.pixhost.cc/images/1/a.jpg")
+
+    def test_rejects_unknown_url(self) -> None:
+        with self.assertRaises(ValueError):
+            bsend_media.pixhost_direct_url("https://example.com/a.jpg", "")
+
+
+class FakeResponse:
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict:
+        return self.payload
+
+
+class PixhostUploadTest(unittest.TestCase):
+    def test_upload_uses_real_mime_and_node(self) -> None:
+        response = FakeResponse(
+            {
+                "show_url": "https://pixhost.to/show/9/abc.jpg",
+                "th_url": "https://t5.pixhost.to/thumbs/9/abc.jpg",
+            }
+        )
+        with patch("bsend_media.requests.post", return_value=response) as post:
+            url = bsend_media.upload_pixhost_bytes(
+                b"\x89PNG\r\n\x1a\nrest", "shot.jpg"
+            )
+        self.assertEqual(url, "https://img5.pixhost.to/images/9/abc.png")
+        _, kwargs = post.call_args
+        name, _, mime = kwargs["files"]["img"]
+        self.assertEqual(name, "shot.png")
+        self.assertEqual(mime, "image/png")
+
+    def test_retries_after_network_error(self) -> None:
+        response = FakeResponse(
+            {
+                "show_url": "https://pixhost.to/show/9/abc.jpg",
+                "th_url": "https://t1.pixhost.to/thumbs/9/abc.jpg",
+            }
+        )
+        with (
+            patch(
+                "bsend_media.requests.post",
+                side_effect=[RuntimeError("timeout"), response],
+            ) as post,
+            patch("bsend_media.time.sleep"),
+        ):
+            url = bsend_media.upload_pixhost_bytes(
+                b"\xff\xd8\xffrest", "shot.png", attempts=2, sleep_secs=0
+            )
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(url, "https://img1.pixhost.to/images/9/abc.jpg")
+
+
+class EpisodeTest(unittest.TestCase):
+    def test_episode_patterns(self) -> None:
+        self.assertEqual(bsend_media.episode_of("Show.S01E02.mkv"), (1, 2))
+        self.assertEqual(bsend_media.episode_of("Show 2x03.mkv"), (2, 3))
+        self.assertIsNone(bsend_media.episode_of("Movie.2024.mkv"))
+
+    def test_first_episode_wins_and_extras_are_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            names = [
+                ("Show.S02E01.mkv", 50),
+                ("Show.S01E02.mkv", 20),
+                ("Show.S01E01.mkv", 10),
+                ("Show.sample.mkv", 99),
+                ("Show.S01E01.sample.mkv", 200),
+                ("Show.S01E03.mkv", 30),
+            ]
+            paths = []
+            for name, size in names:
+                path = root / name
+                path.write_bytes(b"x" * size)
+                paths.append(path)
+            picked = bsend_media.select_main_videos(paths, 3)
+            self.assertEqual(
+                [p.name for p in picked],
+                ["Show.S01E01.mkv", "Show.S01E02.mkv", "Show.S01E03.mkv"],
+            )
+
+    def test_without_episode_picks_largest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            small = root / "a.mkv"
+            large = root / "b.mkv"
+            small.write_bytes(b"1")
+            large.write_bytes(b"2" * 10)
+            self.assertEqual(
+                bsend_media.select_main_videos([small, large], 1), [large]
+            )
+
+
+class FrameTest(unittest.TestCase):
+    def test_frame_stats_black_vs_checker(self) -> None:
+        black = bsend_media.frame_stats(bytes(4 * 3), 2, 2)
+        self.assertLess(black["mean"], 1)
+        self.assertLess(black["contrast"], 1)
+
+        checker = bytes(
+            [
+                0, 0, 0,
+                255, 255, 255,
+                255, 255, 255,
+                0, 0, 0,
+            ]
+        )
+        stats = bsend_media.frame_stats(checker, 2, 2)
+        self.assertGreater(stats["contrast"], 100)
+        self.assertGreater(stats["sharpness"], 100)
+
+    def test_score_prefers_mid_tone_detail(self) -> None:
+        black = bsend_media.frame_stats(bytes(4 * 3), 2, 2)
+        checker = bsend_media.frame_stats(
+            bytes([0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0]), 2, 2
+        )
+        self.assertGreater(
+            bsend_media.score_frame(checker), bsend_media.score_frame(black)
+        )
+
+    def test_candidate_fractions_avoid_head_and_tail(self) -> None:
+        fractions = bsend_media.candidate_fractions(3, 9)
+        self.assertEqual(len(fractions), 9)
+        self.assertGreater(fractions[0], 0.05)
+        self.assertLess(fractions[-1], 0.95)
+
+    def test_pick_spread_keeps_gap(self) -> None:
+        candidates = [
+            bsend_media.FrameCandidate(0, 1.0),
+            bsend_media.FrameCandidate(5, 0.9),
+            bsend_media.FrameCandidate(20, 0.8),
+            bsend_media.FrameCandidate(40, 0.7),
+        ]
+        picked = bsend_media.pick_spread_candidates(candidates, 2, 10)
+        self.assertEqual(len(picked), 2)
+        self.assertGreaterEqual(abs(picked[0].at - picked[1].at), 10)
+        self.assertEqual([p.at for p in picked], sorted(p.at for p in picked))
+
+
+class SubtitleTest(unittest.TestCase):
+    def test_picks_chinese_text_subtitle(self) -> None:
+        streams = [
+            {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "eng"}},
+            {"codec_type": "subtitle", "codec_name": "ass", "tags": {"language": "chi"}},
+        ]
+        chosen = bsend_media.choose_chinese_subtitle(streams)
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen[0], 1)
+
+    def test_skips_pgs_and_uses_title_fallback(self) -> None:
+        streams = [
+            {"codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle", "tags": {"language": "chi"}},
+            {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"title": "简体中文"}},
+        ]
+        chosen = bsend_media.choose_chinese_subtitle(streams)
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen[0], 1)
+
+    def test_no_chinese_returns_none(self) -> None:
+        streams = [
+            {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "eng"}}
+        ]
+        self.assertIsNone(bsend_media.choose_chinese_subtitle(streams))
+
+    def test_subtitle_filter_escapes_windows_path(self) -> None:
+        text = bsend_media.subtitle_filter(Path("C:/Movies/a b.mkv"), 1)
+        self.assertIn("C\\:/Movies/a b.mkv", text)
+        self.assertIn("si=1", text)
+
+
+class HdrTest(unittest.TestCase):
+    def test_transfer_and_dovi(self) -> None:
+        self.assertTrue(
+            bsend_media.is_hdr_stream({"color_transfer": "smpte2084"})
+        )
+        self.assertTrue(
+            bsend_media.is_hdr_stream({"color_transfer": "arib-std-b67"})
+        )
+        self.assertTrue(
+            bsend_media.is_hdr_stream(
+                {"side_data_list": [{"side_data_type": "DOVI configuration record"}]}
+            )
+        )
+        self.assertTrue(bsend_media.is_hdr_stream({"codec_tag_string": "dvh1"}))
+        self.assertFalse(bsend_media.is_hdr_stream({"color_transfer": "bt709"}))
+
+
+class SheetTest(unittest.TestCase):
+    def test_sheet_contains_images_and_plan(self) -> None:
+        html = bsend_media.render_sheet(
+            "m:<test>",
+            [Path("C:/tmp/a.png")],
+            [{"video": "C:/tmp/v.mkv", "at": 12.5, "score": 0.5, "chain": "plain"}],
+        )
+        self.assertIn("素材预览", html)
+        self.assertIn("a.png", html)
+        self.assertIn("plain", html)
+        self.assertIn("m:&lt;test&gt;", html)
+
+
+if __name__ == "__main__":
+    unittest.main()
