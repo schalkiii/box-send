@@ -111,6 +111,16 @@ pub fn tracker_status_note(infos: &[TrackerInfo]) -> String {
             t.num_leeches.max(0)
         );
     }
+    if tracker_is_banned(infos) {
+        let why = infos
+            .iter()
+            .find_map(|t| {
+                let message = t.message.trim();
+                (!message.is_empty() && is_banned_client_text(message)).then_some(message)
+            })
+            .unwrap_or("站点未给出原因");
+        return format!("tracker 拒绝当前客户端（{why}），换站点允许的客户端后再试");
+    }
     if let Some(t) = infos.iter().find(|t| t.status == 4) {
         let why = if t.message.trim().is_empty() {
             "未知错误"
@@ -131,11 +141,11 @@ pub fn tracker_confirms_seeding(infos: &[TrackerInfo]) -> bool {
 /// tracker 明确拒绝当前客户端（qB 5.3 在 hdvideo / ptzone / sbpt / pthome 遇到过）。
 /// 这类格子不能靠站点同伴表“看到自己”来确认，因为 tracker 根本没接收这次 announce。
 pub fn tracker_is_banned(infos: &[TrackerInfo]) -> bool {
-    let text = infos
-        .iter()
-        .map(|t| t.message.to_lowercase())
-        .collect::<Vec<_>>()
-        .join(" ");
+    infos.iter().any(|t| is_banned_client_text(&t.message))
+}
+
+fn is_banned_client_text(text: &str) -> bool {
+    let text = text.to_lowercase();
     [
         "banned client",
         "anti-cheater",
@@ -1389,6 +1399,14 @@ mod tests {
         }];
         assert!(tracker_is_banned(&banned));
         assert!(!tracker_is_banned(&broken));
+        let banned_note = tracker_status_note(&banned);
+        assert!(banned_note.contains("拒绝当前客户端"), "{banned_note}");
+        assert!(banned_note.contains("Banned Client"), "{banned_note}");
+        assert!(banned_note.contains("换站点允许的客户端"), "{banned_note}");
+        assert!(!tracker_confirms_seeding(&banned));
+        // 别站 tracker 拒绝不能盖过目标站已经 status=2 的事实。
+        let mixed = vec![banned[0].clone(), infos[0].clone()];
+        assert!(tracker_status_note(&mixed).contains("tracker 已回包"));
     }
 
     #[test]

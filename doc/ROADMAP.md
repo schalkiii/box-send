@@ -78,6 +78,12 @@
 - 只读边界：不写覆盖记录、不上传、不自动挂回；`--auto-images` 仍会按既有截图流程写截图清单，和审阅的边界一致。真实 LuckPT 草稿回放：`About.Kim.Sohee` 判重没有命中，`ready=false` 只因官方预审的“未选择任何标签”；字段、图片 5 张、门禁和五项人工核对都正常输出。
 - 全 workspace 758 条测试、格式检查、Clippy 通过；发布版 CLI 已重建。文档同步 `README.md`、`AGENTS.md`、`doc/OPERATIONS.md`、`doc/TESTING.md`。
 
+### 2.8 2026-12-02 tracker 拒绝客户端提示
+
+- `tracker_status_note` 接上原先只写了单测、生产没用到的 `tracker_is_banned`：qB tracker message 是 `Banned Client` / `Anti-Cheater` / “客户端被禁用/禁止”时，覆盖 note 直接写“tracker 拒绝当前客户端（原因），换站点允许的客户端后再试”，不再只写“tracker 报错”。
+- `status=2` 仍优先；别站 tracker 的拒绝字样不会盖过目标站已回包。这类格子仍不能算已做种，也不触发重投。
+- 扩展原有 tracker 快照单测覆盖拒绝文案和混合 tracker；全 workspace 仍 758 条。站点侧剩下的 SPA 上传表单自动提交仍未做。
+
 ## 3. 正在做的
 
 ### 3.1 单种子单站点上传
