@@ -24,7 +24,7 @@
   只跑 status/report 和本地详情核对，不打开站点详情页。
 
 .PARAMETER OutDir
-  输出目录。缺省 artifacts\live-smoke-<时间戳>。
+  输出目录。缺省 %LOCALAPPDATA%\BoxSend\evidence\live-smoke-<时间戳>。
 
 .EXAMPLE
   pwsh scripts/live-smoke.ps1
@@ -152,7 +152,7 @@ $dataDir = [IO.Path]::GetFullPath(($dataDir -replace '/', [IO.Path]::DirectorySe
 $coveragePath = Join-Path $dataDir 'coverage.json'
 
 if (-not $OutDir) {
-    $OutDir = Join-Path (Split-Path -Parent $PSScriptRoot) ('artifacts\live-smoke-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $OutDir = Join-Path $env:LOCALAPPDATA ('BoxSend\evidence\live-smoke-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 

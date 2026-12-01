@@ -712,7 +712,7 @@ impl BsendGui {
                     .text_right()
                     .text_color(rgb(theme::TEXT_FAINT))
                     .truncate()
-                    // 只显示尾部两段，避免长路径被截成 "C:\Users\Schal\AppData\Local\BoxSe"
+                    // 只显示尾部两段，避免长路径被截成 "C:\Users\<name>\AppData\Local\BoxSe"
                     .child(short_path(&self.config_path)),
             )
     }

@@ -13,7 +13,7 @@ import argparse
 import json
 import sys
 from collections import defaultdict
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SUCCESS = {"posted", "posted_verifying", "pending_review", "posted_unresolved"}
