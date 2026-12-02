@@ -552,6 +552,26 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 **门禁与代码**：新增 `panda_selects_other_team_instead_of_zero`、`hdfans_fills_bd_diy_region_and_group`、`ptba_maps_diy_bluray_and_raw_processing`、`qingwa_selects_other_team_instead_of_zero` 四条回归测试；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，总 **779 条**。
 
+### 2.19 2026-12-02 续测：龙之家、凤凰、UBits
+
+这一轮又真发 3 条，都是此前发种数 ≤2 的站；发布字段都按站点详情页复核过，全部已挂回 qB 并校验 100%，tracker 仍是 `status=1`，覆盖记 `verifying`。
+
+| 站点 | 详情页 | 内容 | 详情页字段 | qB hash | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| 龙之家 dragonhd | https://www.dragonhd.xyz/details.php?id=49334 | 《伪装者 The Disguiser 2015 S01 1080p HDTV x264 AAC-JING》 | 剧集、HDTV、H.264(AVC)、AAC、1080p/1080i、制作组 Other、82.83 GB | `58302b6b9744fb503a8f3bbfe88752b2a8dbc8dd` | 页面标题是 `The Disguiser 2015 S01 1080p HDTV x264 AAC-JING`；站点下载文件名仍用源种 `The.Disguiser.Complete...`，标题字段和种子 info.name 不是一回事。表单没有中字/国语/HDR 标签，页面暂无审核标记；0 做种者 |
+| 凤凰 fenghuang | https://pt.521.best/details.php?id=39568 | 《人民的名义 In the Name of People 2017 S01 2160p 60fps WEB-DL HEVC 10bit AAC》 | 电视剧集、WEB-DL、H.265、2160p、制作组 other、89.27 GB、标签「国语」 | `47c3a231e15e780a15c17f88874cc932afd4a50d` | 4 张图；源简介里没有可靠中字证据，未硬勾「中字」；0 做种者 |
+| UBits | https://ubits.club/details.php?id=382050 | 《弥留之国的爱丽丝 Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | 电视剧、流媒体 WEB-DL、H265、DD+、2160p、地区 日本、制作组 Other、45.76 GB、标签「中字」 | `3d5ec8e790dc24df7d5c5c89b25d1c16d6a31d1e` | 4 张图，源图 4 张死图已换成 pixhost；0 做种者 |
+
+**这轮补的站点字段**
+
+- 龙之家标题规范要「名称 年份 S01 ...」；源标题只剩 `Complete` 时，`title_for_site` 现在对 `dragonhd` 也补发行年份和 `S01`，并把 `team_sel=0` 选成 `Other=8`。新增 `dragonhd_adds_year_series_and_other_team`。
+- 凤凰的 `medium_sel[4]=4` 是 WEB-DL、`standard_sel[4]=5` 是 2160p、`team_sel[4]=1` 是该站显式规则，不是通用 Other；这条继续走 `selectPicks`，不要拿其他站的数字套。
+- UBits 继续用 `fill_ubits_quality_fields` 把 `team_sel[4]` 落 `Other=5`；4 张图里源图死图已剪掉并换成本机截图。
+
+**qB tracker 为什么总是 `status=1`**
+
+qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tracker 状态是 62 个 `status=1`、6 个 `status=2`、1 个 `status=4`；说明 `status=1` 是 qB 公告队列积压的全局现象，不是这 8 条新种被单站拒绝。新种校验 100% 后先记 `verifying`，等 qB 排到公告、站点同伴表看到自己再改 `seeded_confirmed`；不能因为页面显示 0 做种者就写成失败。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。

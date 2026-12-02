@@ -326,6 +326,9 @@ pub fn build_upload_fields_for_site(
     if site_id == "qingwa" {
         fill_qingwa_quality_fields(&mut fields, page, &mut notes);
     }
+    if site_id == "dragonhd" {
+        fill_dragonhd_quality_fields(&mut fields, page, &mut notes);
+    }
     if site_id == "ptlgs" {
         fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
     }
@@ -364,11 +367,11 @@ fn fill_luckpt_quality_fields(
 pub(super) fn title_for_site(info: &ReleaseInfo, site_id: &str) -> String {
     let mut site_info = info.clone();
     site_info.name = normalize_title_for_site(&site_info.name, site_id);
-    if matches!(site_id, "ptzone" | "qilin") {
+    if matches!(site_id, "ptzone" | "qilin" | "dragonhd") {
         site_info.name = add_release_year(&site_info);
     }
-    if site_id == "qilin" {
-        site_info.name = add_qilin_series_marker(&site_info);
+    if matches!(site_id, "qilin" | "dragonhd") {
+        site_info.name = add_series_marker(&site_info);
     }
     site_info.name
 }
@@ -385,10 +388,10 @@ fn fill_ptlgs_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Ve
     }
 }
 
-/// qilin 的剧集标题规范是「名称 年份 S**E** ...」；源标题只有 `Complete`、
-/// 正规化时又被去掉时，补一个 `S01`，避免整季合集发成没有季集的标题。
+/// qilin / dragonhd 的剧集标题规范是「名称 年份 S**E** ...」；源标题只有
+/// `Complete`、正规化时又被去掉时，补一个 `S01`，避免整季合集发成没有季集的标题。
 /// 副标题里没有「全 N 集 / 第 N 季 / SxxExx」这类信号就保持原样，不猜。
-fn add_qilin_series_marker(info: &ReleaseInfo) -> String {
+fn add_series_marker(info: &ReleaseInfo) -> String {
     let name = info.name.trim();
     if name.is_empty() || has_episode_marker(name) || !has_episode_marker(&info.subtitle) {
         return name.to_string();
@@ -668,6 +671,18 @@ fn fill_qingwa_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut V
             && fill_select_by_label(fields, page, "team_sel", "Other")
         {
             notes.push(format!("{name}：按青蛙规则选「Other」（源组不在站内）"));
+        }
+    }
+}
+
+/// 龙之家的 `team_sel` 默认是「请选择」；源组 JING 不在站内列表时选 Other，
+/// 不能留空。2026-12-02 预检《伪装者》时发现 `team_sel=0`，站点有 Other=8。
+fn fill_dragonhd_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按龙之家规则选「Other」（源组不在站内）"));
         }
     }
 }
