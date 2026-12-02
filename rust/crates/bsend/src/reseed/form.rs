@@ -1040,13 +1040,9 @@ pub(super) fn apply_category_rule_fields(
                 if !cur.is_empty() {
                     continue;
                 }
-                let cname = first_bracket_name(&info.subtitle).or_else(|| {
-                    info.descr
-                        .split(['●', '◎', '\n'])
-                        .find(|s| s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)))
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                });
+                let cname = first_bracket_name(&info.subtitle)
+                    .or_else(|| chinese_name_from_plain_subtitle(&info.subtitle))
+                    .or_else(|| chinese_name_from_descr(&info.descr));
                 match cname {
                     Some(v) => set_field(fields, &f.field, v),
                     None => gaps.push(format!(
@@ -1108,6 +1104,66 @@ fn region_or_default(region: Option<String>, default: &Option<String>) -> String
     region
         .or_else(|| default.clone())
         .unwrap_or_else(|| "其他".to_string())
+}
+
+/// 副标题没有 `【...】` 时，从“中文名/英文名/别名”里取第一段像片名的中文。
+/// 只看 `|` 前面的名称区，避免把「类型:」「导演:」或 4K/制作组当成中文名。
+fn chinese_name_from_plain_subtitle(s: &str) -> Option<String> {
+    let head = s.split(['|', '｜']).next().unwrap_or(s);
+    head.split(['/', '、', '，', ','])
+        .map(str::trim)
+        .find_map(clean_chinese_name)
+}
+
+/// 简介只在明确的 `◎译名/◎中文名/◎片名` 行里找中文名。
+/// 不能扫任意含汉字的行：跨站简介开头的 `[quote]`、`ARDTU工具自动发布`
+/// 或 HTML 引用块都会先命中，把广告写进 tjupt 的 `cname`。
+fn chinese_name_from_descr(descr: &str) -> Option<String> {
+    const LABELS: [&str; 5] = ["译　　名", "译名", "中文名", "片　　名", "片名"];
+    for line in descr.lines() {
+        let line = line.trim().trim_start_matches(['●', '◎']).trim();
+        let Some(rest) = LABELS
+            .iter()
+            .find_map(|label| line.strip_prefix(*label))
+            .map(str::trim)
+        else {
+            continue;
+        };
+        let rest = rest.trim_start_matches([':', '：']).trim();
+        if let Some(name) = rest
+            .split(['/', '、', '，', ','])
+            .map(str::trim)
+            .find_map(clean_chinese_name)
+        {
+            return Some(name);
+        }
+    }
+    None
+}
+
+fn clean_chinese_name(s: &str) -> Option<String> {
+    let name = s
+        .trim()
+        .trim_matches(|c| matches!(c, '【' | '】' | '[' | ']' | '《' | '》' | '“' | '”' | '"'));
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 40 || !has_cjk(name) {
+        return None;
+    }
+    if name.contains('<')
+        || name.contains('>')
+        || name.contains('[')
+        || name.contains(']')
+        || name.contains("http")
+        || name.starts_with("类型")
+        || name.starts_with("导演")
+        || name.starts_with("主演")
+        || name.starts_with("产地")
+        || name.starts_with("语言")
+        || name.starts_with("字幕")
+    {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 pub(super) fn first_bracket_name(s: &str) -> Option<String> {
