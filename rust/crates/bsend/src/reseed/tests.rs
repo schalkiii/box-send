@@ -301,6 +301,55 @@ fn category_rule_all_controls_present_fills_and_passes() {
 }
 
 #[test]
+fn category_rule_cname_uses_plain_subtitle_before_descr_quote() {
+    // tjupt 电影现场：副标题没有【】，第一段「坠落」就是中文名；简介开头是
+    // 跨站引用块和 ARDTU 广告，旧逻辑会把这行 HTML 当 cname。
+    let fragment = r#"<form>
+<input type="text" name="cname">
+<input type="text" name="ename">
+<input type="text" name="district">
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB".into(),
+        subtitle: "坠落 / 魔幻旅程 / 墜落天使 / 落下的国王 / 坠入 | 4K | 类型: 剧情/喜剧/奇幻 | 导演: 塔西姆·辛 | ARDTU".into(),
+        descr: "<div class=\"torrent-detail-poster\"></div><fieldset><legend> 引用 </legend><br /><b>ARDTU工具自动发布，有错误请评论或举报。</b></fieldset>".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "401".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(&mut fields, &mut gaps, &info, fragment, &tjupt_movie_rule());
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(
+        fields.contains(&("cname".into(), "坠落".into())),
+        "{fields:?}"
+    );
+}
+
+#[test]
+fn category_rule_cname_reads_only_labeled_descr_line() {
+    // 副标题只有英文时，简介也只能从 `◎译名` 行取，不能从引用块取。
+    let fragment = r#"<form>
+<input type="text" name="cname">
+<input type="text" name="ename">
+<input type="text" name="district">
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB".into(),
+        subtitle: "The Fall 2006 2160p WEB-DL H265 AAC-HHWEB".into(),
+        descr: "[quote]\nARDTU工具自动发布，有错误请评论或举报。\n[/quote]\n◎译　　名　坠落 / The Fall\n◎产　　地　美国".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "401".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(&mut fields, &mut gaps, &info, fragment, &tjupt_movie_rule());
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(
+        fields.contains(&("cname".into(), "坠落".into())),
+        "{fields:?}"
+    );
+}
+
+#[test]
 fn category_rule_specificcat_uses_production_country_from_descr() {
     // 北洋园 652794 现场：源页没有“美剧/英剧”这类站点标签，只有
     // `◎产　　地　德国`；旧逻辑落兜底“其他”，管理员把 [其他] 改成 [德国]。

@@ -169,6 +169,26 @@
 - affected_files：`rust/crates/bsend/src/review.rs`、`coverage.json`、`AGENTS.md`、`doc/ARCHITECTURE.md`。
 - 验证方式：新增 `peerlist_miss_does_not_downgrade_confirmed_seeding_status`；`review::tests` 13 条全过；sbpt 21667 已按 `coverage.json.bak-20261202-224627` 恢复 `reseeded`。
 
+### A15：北洋园 `cname` 会取到简介引用块
+
+- 维度：代码写法、测试严谨性。
+- 严重程度：中。
+- 位置：`rust/crates/bsend/src/reseed/form.rs` 的 `ChineseName` 派生分支。
+- 问题描述：tjupt《坠入》副标题是 `坠落 / … | 4K | 类型…`，没有 `【】`；旧逻辑按 `●/◎/\n` 切简介后取第一段含汉字的行，结果把 `[quote]` 里的 `ARDTU工具自动发布` HTML 当成 `cname`。真发前人工核对才暴露。
+- 改进建议：先取副标题 `|` 前的名称段，再只认 `◎译名/◎中文名/◎片名` 行；不扫描任意含汉字的行。
+- affected_files：`reseed/form.rs`、`reseed/tests.rs`、`AGENTS.md`、`SITES.md`。
+- 验证方式：新增 `category_rule_cname_uses_plain_subtitle_before_descr_quote`、`category_rule_cname_reads_only_labeled_descr_line`；复审判 tjupt 的 `cname=坠落`。
+
+### A16：后台回访没有总超时，卡死会占锁
+
+- 维度：运行态、工程规范。
+- 严重程度：高。
+- 位置：`scripts/bsend-followup.ps1`。
+- 问题描述：计划任务 2026-12-03 05:08 启动 `followup --limit 80 --seeding-limit 40`，卡在一个网络请求上 16 小时，只写了“开始回访”一行日志；运行锁一直被 pid=117712 占着，后续真发被拦。
+- 改进建议：脚本增加总超时，超时杀掉 bsend 并记 exit=124；不要靠“锁 mtime 超过 2 小时”兜底。
+- affected_files：`scripts/bsend-followup.ps1`、`AGENTS.md`。
+- 验证方式：停掉卡死进程后，用 `-TimeoutMinutes 10` 跑完 20 条审核 + 20 条做种核验，正常退出。
+
 ## 3. 改进建议汇总
 
 | 编号 | 优先级 | 建议 | affected_files | 并行性 |
@@ -187,11 +207,13 @@
 | A12 | P0 | HDR 先剔除 `no-hdr`；原盘认 BD 结构，`Bluray x265` 不算原盘 | `reseed/tags.rs`、`reseed/tests.rs`、文档 | 已修，新增 1 条回归 |
 | A13 | P1 | `existed` 先区分候选区；候选也下载挂回 | `coverage.json`、`SITES.md`、`AGENTS.md` | 已补挂 pthome 285413 |
 | A14 | P0 | 同伴表本轮没看到自己时，已确认的 `reseeded` / `assisted` 不能降级 | `review.rs`、`coverage.json`、`AGENTS.md`、`ARCHITECTURE.md` | 已修，新增 1 条回归并恢复 sbpt 21667 |
+| A15 | P1 | `cname` 先取副标题名称段，再只读 `◎译名/◎中文名/◎片名` 行 | `reseed/form.rs`、`reseed/tests.rs`、`AGENTS.md`、`SITES.md` | 已修，新增 2 条回归 |
+| A16 | P0 | 后台回访加总超时，超时杀 bsend 并记 exit=124 | `scripts/bsend-followup.ps1`、`AGENTS.md` | 已修，卡死进程已停止 |
 
 ## 4. 优先级与并行性
 
-- **P0（先处理）**：A1、A8、A11、A12、A14。A1 是标签字段能被旧配置绕过；A8 是公开仓库历史里的真实形态凭据，代码改动无法替代站点轮换；A11 会让已做种种子永远停在待确认；A12 会把没有 HDR 的重编码勾成 HDR/原盘；A14 会把已确认做种打回待确认。
-- **P1（随后做）**：A2、A3、A13。先把旧标签列表退出生产，再把 LuckPT 中字硬拦放到最终字段；A13 是候选区条目的挂回流程。
+- **P0（先处理）**：A1、A8、A11、A12、A14、A16。A1 是标签字段能被旧配置绕过；A8 是公开仓库历史里的真实形态凭据，代码改动无法替代站点轮换；A11 会让已做种种子永远停在待确认；A12 会把没有 HDR 的重编码勾成 HDR/原盘；A14 会把已确认做种打回待确认；A16 会让后台回访占锁不释放。
+- **P1（随后做）**：A2、A3、A13、A15。先把旧标签列表退出生产，再把 LuckPT 中字硬拦放到最终字段；A13 是候选区条目的挂回流程；A15 是中文名字段取到广告行。
 - **P2（并行做）**：A4、A5、A6、A10。A4 只改分类字段调用链；A5 只改文档；A6 的标签/Kimi/CLI 部分已完成，GUI 真实窗口保留；A10 只动 CI/本机工具链。四者文件基本不重叠。
 - **P3（按站点时间窗）**：A7、A9。A7 的 `gtk` 必须等周六 12:00 后的发布窗口；A9 只约束后续新增夹具。
 
@@ -211,6 +233,9 @@
 - A12：`hdr_hay` 剔除 `no-hdr` 等否定声明；`is_bluray_disk` 只认 BD 结构或 MediaInfo BDMV，`Bluray x265` 不算原盘。`tag_policy` 8 条全过；重建发布版后 `preflight --site muxuege --only Poirot` 复查通过。
 - A13：pthome 285413 已定位为候选，下载目标种、核对 pieces 后挂回 qB；`manual_check_pending` 从 1 变 0。
 - A14：`check_seeding` 增加 `unconfirmed_status`，同伴表本轮没看到自己时不再把 `reseeded` / `assisted` 打回 `Verifying`；新增 `peerlist_miss_does_not_downgrade_confirmed_seeding_status`。按备份恢复 sbpt 21667《坠入》的 `reseeded`，并在 note 写明恢复依据。
+- A15：`ChineseName` 增加 `chinese_name_from_plain_subtitle` 和 `chinese_name_from_descr`；tjupt《坠入》复审判 `cname=坠落`，不再取 `[quote]` 里的广告行；新增 2 条回归。
+- A16：`scripts/bsend-followup.ps1` 增加 `TimeoutMinutes=45`，用 `Start-Process` + `WaitForExit` 限时；停掉凌晨卡死 16 小时的 pid=117712，释放运行锁。
+- 追加真发：muxuege 60659、tey 628、tjupt 654512、itzmx 13159、hdfans 288564，均按 pieces + 文件清单核对后挂回 qB，校验 100%。
 - 真实发种：ptzone 198693、凤凰 39719 已发布并挂回；两条仍是 `published_checking_seed`，tracker 未回包。
 
 ## 6. 七维结论

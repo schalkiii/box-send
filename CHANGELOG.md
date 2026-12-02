@@ -19,6 +19,12 @@
 - **`existed` 可能是候选区条目（2026-12-03）**：pthome 285413 的“该种子已存在”不是正式种子，而是 `offers.php` 候选；已下载目标种、核对 pieces 后挂回 qB，覆盖从 `manual_check_pending` 改为 `published_checking_seed`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。
 - **UBits 不再带 `blu-ray.com` 热链海报（2026-12-03）**：`blocked_image_host` 对 UBits 把 `blu-ray.com` 也判为不可用图床，只保留 pixhost 等可用图；只影响 UBits，其他站仍按原规则。新增 `prune_bluray_hotlink_on_ubits_but_keep_pixhost_poster`；全量 810 条测试、格式检查通过。
 
+### Fixed — 转种字段与后台回访超时（2026-12-03 晚）
+
+- **北洋园 `cname` 不再取到简介引用块（2026-12-03）**：tjupt《坠入》副标题没有 `【】`，旧逻辑扫简介里第一段含汉字的行，把 `[quote]` 里的 `ARDTU工具自动发布` HTML 当成中文名。现在先取副标题 `|` 前的名称段，再只认简介 `◎译名/◎中文名/◎片名` 行；无括号副标题也能得到 `坠落`。新增 `category_rule_cname_uses_plain_subtitle_before_descr_quote`、`category_rule_cname_reads_only_labeled_descr_line` 两条回归。
+- **后台回访默认 45 分钟总超时（2026-12-03）**：`scripts/bsend-followup.ps1` 原来直接同步调用 bsend，网络请求卡住时会一直占着运行锁；凌晨 5:08 的计划任务就卡了 16 小时。现在用 `Start-Process` + `WaitForExit` 限时，超时杀进程并记 exit=124，下一轮按陈旧锁接管。
+- **低发种站真发 5 条（2026-12-03）**：muxuege [60659](https://pt.muxuege.org/details.php?id=60659)、tey [628](https://pt.tey.cc/details.php?id=628)、tjupt [654512](https://www.tjupt.org/details.php?id=654512)、itzmx [13159](https://pt.itzmx.com/details.php?id=13159)、hdfans [288564](http://hdfans.org/details.php?id=288564)；均按 pieces + 文件清单核对后挂回 qB，校验 100%，当前等审核或 tracker 回包。全 workspace **812 条**测试、格式和 Clippy 通过。
+
 ### Changed — 覆盖状态改名（2026-12-02）
 
 - **把“等审核”和“等做种确认”从名字上分开（2026-12-02）**：`pending_review` 改叫 `published_awaiting_review`，`verifying` 改叫 `published_checking_seed`；前者是站点还没放行，后者是本地还没确认做种，两者不是前后阶段，可以同时成立。`review_pending` 改叫 `manual_check_pending`（站内命中但清单/hash 对不上，要人核对），`review_rejected` 改叫 `published_review_rejected`。旧名全部保留反序列化别名，历史 `coverage.json` 不用手改也能读；新写入和 GUI 图例用新名字。CLI/GUI 文案同步为“做种待确认”“等站点审核”“待人工核对”“站点审核没过”。新增 `scripts/migrate-coverage-status-names.py`，默认演练、`--apply` 才备份并原子写回，和 bsend 共用写锁；`scripts/set-cell-status.py` 继续接受旧名并归一成新名。
