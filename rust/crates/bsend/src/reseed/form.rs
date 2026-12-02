@@ -317,6 +317,9 @@ pub fn build_upload_fields_for_site(
     if site_id == "panda" {
         fill_panda_quality_fields(&mut fields, page, &mut notes);
     }
+    if site_id == "xingyunge" {
+        fill_xingyunge_quality_fields(&mut fields, page);
+    }
     if site_id == "hdfans" {
         fill_hdfans_quality_fields(&mut fields, &site_info, page, &mut notes);
     }
@@ -548,6 +551,16 @@ fn fill_panda_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Ve
 /// ptzone 的 `team_sel` 只有少数驻站组；源组不在列表里时不能留“请选择一项”，
 /// 按站内选项选 Other，避免冒充驻站组。
 pub(super) fn fill_ptzone_quality_fields(fields: &mut Vec<Field>, page: &str) {
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
+            fill_select_by_label(fields, page, "team_sel", "Other");
+        }
+    }
+}
+
+/// 星云阁的 `team_sel` 同样默认「请选择一项」；源组不在站内列表时选 Other，
+/// 不能把 0 直接提交。
+fn fill_xingyunge_quality_fields(fields: &mut Vec<Field>, page: &str) {
     if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
         if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
             fill_select_by_label(fields, page, "team_sel", "Other");

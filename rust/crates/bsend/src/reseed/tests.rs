@@ -4515,6 +4515,19 @@ fn panda_selects_other_team_instead_of_zero() {
 }
 
 #[test]
+fn xingyunge_selects_other_team_instead_of_zero() {
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><select name="team_sel[4]"><option value="0">请选择一项</option><option value="5">Other</option></select></form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&drill_release(), form, &[], "xingyunge");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "team_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("5")
+    );
+}
+
+#[test]
 fn hdfans_fills_bd_diy_region_and_group() {
     let info = ReleaseInfo {
         name: "Suffragette.2015.1080p.Blu-ray.AVC.DTS-HD.MA.5.1-DIY@Audies".into(),
