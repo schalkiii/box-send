@@ -92,6 +92,11 @@ fn preferred_tag_field(site_id: &str) -> Option<&'static str> {
     }
 }
 
+/// 标签字段名判断：`tags`、`tags[]`、`tags[4][]` 都归标签策略管。
+pub(super) fn is_tag_field(name: &str) -> bool {
+    name == "tags" || name.starts_with("tags[") || name.starts_with("tags_")
+}
+
 /// 页面标签文案归一：去掉零宽字符/空白、全角加号，截掉站点附注，统一小写。
 fn normalize_label(label: &str) -> String {
     let mut s: String = label
@@ -259,21 +264,35 @@ fn title_hay(info: &ReleaseInfo) -> String {
     format!("{} {}", info.name, info.subtitle).to_ascii_lowercase()
 }
 
-fn has_hdr10_plus(info: &ReleaseInfo) -> bool {
-    let h = format!(
+/// 去掉 x265 编码设置里的 `no-hdr` / `no-hdr-opt` / `no-dhdr10-opt` 再找 HDR。
+/// 这些是“没有 HDR”的否定声明，不能把 1080p SDR 的 x265 片误勾成 HDR。
+fn hdr_hay(info: &ReleaseInfo) -> String {
+    let mut h = format!(
         "{} {}",
         title_hay(info),
         info.mediainfo.to_ascii_lowercase()
     );
+    for pat in [
+        "no-dhdr10",
+        "no-hdr10+",
+        "no-hdr10",
+        "no-hdr-opt",
+        "no-hdr",
+        "no hdr10",
+        "no hdr",
+    ] {
+        h = h.replace(pat, "");
+    }
+    h
+}
+
+fn has_hdr10_plus(info: &ReleaseInfo) -> bool {
+    let h = hdr_hay(info);
     h.contains("hdr10+") || h.contains("hdr10plus") || h.contains("hdr10 plus")
 }
 
 fn has_hdr10(info: &ReleaseInfo) -> bool {
-    let h = format!(
-        "{} {}",
-        title_hay(info),
-        info.mediainfo.to_ascii_lowercase()
-    );
+    let h = hdr_hay(info);
     h.contains("hdr10") && !has_hdr10_plus(info)
 }
 
@@ -308,11 +327,7 @@ fn has_hdr_any(info: &ReleaseInfo) -> bool {
     if has_hdr10_plus(info) || has_hdr10(info) || has_dolby_vision(info) || has_hlg(info) {
         return true;
     }
-    let h = format!(
-        "{} {}",
-        title_hay(info),
-        info.mediainfo.to_ascii_lowercase()
-    );
+    let h = hdr_hay(info);
     h.contains("hdr") && !h.contains("hdrip")
 }
 
@@ -495,6 +510,31 @@ fn is_bluray_source(info: &ReleaseInfo) -> bool {
     is_bluray_release(&h) || h.contains("bluray") || h.contains("blu-ray")
 }
 
+/// 真蓝光原盘：标题/内容名要有 BD25/BD50/BDMV/ISO/原盘这类结构标记。
+/// 不能只看 `Bluray`：`Bluray x265` 是重编码，`Bluray` 只说明片源。
+fn is_bluray_disk(info: &ReleaseInfo) -> bool {
+    let h = title_hay(info);
+    if [
+        "remux", "bdrip", "brrip", "web-dl", "webrip", "x264", "x265", "h264", "h265", "hevc",
+        "avc",
+    ]
+    .iter()
+    .any(|marker| h.contains(marker))
+    {
+        return false;
+    }
+    let mi = info.mediainfo.to_ascii_lowercase();
+    if ["bdmv", "blu-ray video", "bd-j"]
+        .iter()
+        .any(|marker| mi.contains(marker))
+    {
+        return true;
+    }
+    ["bd25", "bd50", "bd66", "bd100", "bdmv", "iso", "原盘"]
+        .iter()
+        .any(|marker| h.contains(marker))
+}
+
 /// 判据是否命中。`labels` 是当前标签组里的全部归一化文案，用于避免
 /// 「HDR」和「HDR10」这类同义/上下位标签重复勾选。
 fn should_check(key: TagKey, info: &ReleaseInfo, labels: &BTreeSet<String>) -> bool {
@@ -520,8 +560,8 @@ fn should_check(key: TagKey, info: &ReleaseInfo, labels: &BTreeSet<String>) -> b
         TagKey::Remux => title_hay(info).contains("remux"),
         TagKey::Diy => title_hay(info).contains("diy"),
         TagKey::BluRay => is_bluray_source(info),
-        TagKey::BluRayDisk => is_bluray_source(info) && !title_hay(info).contains("remux"),
-        TagKey::BluRayDiy => is_bluray_source(info) && title_hay(info).contains("diy"),
+        TagKey::BluRayDisk => is_bluray_disk(info),
+        TagKey::BluRayDiy => is_bluray_disk(info) && title_hay(info).contains("diy"),
         TagKey::UhdBluRay => is_uhd(info) && is_bluray_source(info),
         TagKey::WebDl => is_webdl(info),
         TagKey::MUhd => is_muhd(info),
@@ -579,8 +619,10 @@ fn auto_reason(key: TagKey) -> &'static str {
         TagKey::Remux => "标题含 Remux",
         TagKey::Diy => "标题/副标题含 DIY",
         TagKey::BluRay => "标题命中 Blu-ray/BluRay 片源",
-        TagKey::BluRayDisk => "蓝光原盘且不是 Remux",
-        TagKey::BluRayDiy => "蓝光原盘且标题含 DIY",
+        TagKey::BluRayDisk => {
+            "标题/内容名有 BD25/BD50/BDMV/ISO/原盘等原盘标记，且不是 Remux/重编码"
+        }
+        TagKey::BluRayDiy => "原盘标记且标题含 DIY",
         TagKey::UhdBluRay => "4K/UHD 且是蓝光片源",
         TagKey::WebDl => "标题含 WEB-DL",
         TagKey::MUhd => "标题含 mUHD",
@@ -696,6 +738,10 @@ pub(super) fn plan_tags(page: &str, site_id: &str, info: &ReleaseInfo) -> TagPla
 }
 
 /// 按计划把要勾的标签写进提交字段。
+///
+/// 标签字段以 `plan_tags` 为唯一来源：先清掉页面标签组里已有的旧值
+/// （例如旧的 `multiPicks.tags` 或上一次补图重建留下的字段），再写本次
+/// 判定为 `check` 的项，避免“旧配置强制勾、判据说不勾”同时存在。
 pub(super) fn apply_tag_plan(
     fields: &mut Vec<Field>,
     page: &str,
@@ -703,6 +749,10 @@ pub(super) fn apply_tag_plan(
     info: &ReleaseInfo,
 ) -> TagPlan {
     let plan = plan_tags(page, site_id, info);
+    let managed: BTreeSet<&str> = plan.decisions.iter().map(|d| d.field.as_str()).collect();
+    if !managed.is_empty() {
+        fields.retain(|(name, _)| !managed.contains(name.as_str()));
+    }
     for d in &plan.decisions {
         if d.check && !fields.iter().any(|(n, v)| n == &d.field && v == &d.value) {
             fields.push((d.field.clone(), d.value.clone()));

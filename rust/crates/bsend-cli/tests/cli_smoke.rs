@@ -49,3 +49,37 @@ fn status_with_bad_config_json_exits_nonzero() {
     assert!(err.contains("解析") || err.contains("JSON"), "{err}");
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn stats_with_missing_config_exits_nonzero() {
+    let path = temp_path("stats-missing.json");
+    let _ = std::fs::remove_file(&path);
+    let out = bsend()
+        .args(["--config", path.to_str().unwrap(), "stats"])
+        .output()
+        .expect("run bsend");
+    assert!(!out.status.success(), "缺配置不能当成功：{:?}", out);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("配置") || err.contains("boxsend"), "{err}");
+}
+
+#[test]
+fn preflight_with_missing_config_exits_nonzero() {
+    let path = temp_path("preflight-missing.json");
+    let _ = std::fs::remove_file(&path);
+    let out = bsend()
+        .args([
+            "--config",
+            path.to_str().unwrap(),
+            "preflight",
+            "--site",
+            "luckpt",
+            "--draft",
+            "1",
+        ])
+        .output()
+        .expect("run bsend");
+    assert!(!out.status.success(), "缺配置不能当成功：{:?}", out);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("配置") || err.contains("boxsend"), "{err}");
+}

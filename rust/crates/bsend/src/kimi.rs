@@ -149,14 +149,7 @@ impl KimiBrowser {
             })
             .as_deref()
             == Some("hidden");
-        if hidden {
-            return Err(anyhow!(
-                "Kimi 打开的 audiences 标签页被浏览器判为后台（document.visibilityState=hidden），Cloudflare Turnstile 不会生成验证框；请把该标签页切到前台、让页面可见后重试（当前状态：{last}）"
-            ));
-        }
-        Err(anyhow!(
-            "audiences 搜索需要人工完成一次 Cloudflare 人机验证：请在 Kimi 打开的浏览器窗口里勾选“请验证您是真人”，然后重试（当前状态：{last}）"
-        ))
+        Err(wait_timeout_error(&last, hidden))
     }
 
     /// 在已准备好的站点页面里，用浏览器登录态 fetch 搜索 URL。
@@ -187,6 +180,20 @@ impl KimiBrowser {
             ));
         }
         Ok(html)
+    }
+}
+
+/// 40 轮等待仍未拿到 token 时的错误：页面在后台和普通未验证分开提示，
+/// 现场能直接知道要不要切前台，不用猜。
+fn wait_timeout_error(last: &str, hidden: bool) -> anyhow::Error {
+    if hidden {
+        anyhow!(
+            "Kimi 打开的 audiences 标签页被浏览器判为后台（document.visibilityState=hidden），Cloudflare Turnstile 不会生成验证框；请把该标签页切到前台、让页面可见后重试（当前状态：{last}）"
+        )
+    } else {
+        anyhow!(
+            "audiences 搜索需要人工完成一次 Cloudflare 人机验证：请在 Kimi 打开的浏览器窗口里勾选“请验证您是真人”，然后重试（当前状态：{last}）"
+        )
     }
 }
 
@@ -355,5 +362,18 @@ mod tests {
             .fetch_search_html("https://audiences.example/search")
             .expect("200 要返回正文");
         assert_eq!(html, "<table>hit</table>");
+    }
+
+    #[test]
+    fn wait_timeout_error_distinguishes_hidden_tab() {
+        let hidden = r#"{"ready":true,"token":"","challenge":true,"visible":"hidden"}"#;
+        let err = wait_timeout_error(hidden, true).to_string();
+        assert!(err.contains("后台"), "{err}");
+        assert!(err.contains("切到前台"), "{err}");
+
+        let visible = r#"{"ready":true,"token":"","challenge":true,"visible":"visible"}"#;
+        let err = wait_timeout_error(visible, false).to_string();
+        assert!(err.contains("人机验证"), "{err}");
+        assert!(!err.contains("后台"), "{err}");
     }
 }

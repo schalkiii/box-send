@@ -162,9 +162,11 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 
 站点规范里仍按站配 `titleNoCjk`（主标题出现汉字即拦）、`descrOrder`（按给定标题标记检查顺序）、`requireLinks` / `requireMediainfo`。熊猫高清配 `titleNoCjk=true`，图数由硬规则给 4 张，并要求 `【转载出处】→【制作说明】→【海报】→【简介】→【info】→【截图】`；配置文件里的 `requireImages` 一律被覆盖。图片全部失效时不要绕过门禁，先把原图/海报/截图重传到可用图床，再改简介。
 
-**财神结构门禁（2026-11-28）**：`SiteRules` 新增 `separateMediainfo`、`descrNoMediainfo`、`descrNoLinkedImages` 三项，只有财神默认打开。`GateInput.mediainfo_field` 记录 MediaInfo 落在哪个独立字段，空值或「内嵌简介」都算没有独立栏；`descr_has_mediainfo_block` 先扫最终简介里的 `[code]` / `[quote]` / `<pre>` / `<fieldset>` / `<code>` 块，再扫整段正文，命中 MediaInfo/BDInfo 特征就拦；`has_url_wrapped_image` 扫 `[url]…[img]` 和 `<a>…<img>`。`reseed::form::enforce_structural_rules` 在 `assemble_descr_by_order` 装配完最终简介后再查同样三条，写进 `required_gaps`；手动 `reseed` 在提交前中止，自动发种也走同一套 `GateInput`。对应用例 `gates::tests::cspt_structure_gates_block_mediainfo_in_descr_and_linked_images` 和 `reseed::tests::cspt_structure_gaps_cover_mediainfo_and_linked_images`。
+**上传页标签逐项判据（2026-12-03）**：标签字段（`tags`、`tags[]`、`tags[4][]` 等）只由 `reseed/tags.rs` 决定。`plan_tags` 扫上传页所有 `tags...` 复选框，把每个文案归一后映射到 `TagKey`：能由标题、副标题、简介或 MediaInfo 推出的走 `Auto`；题材、声明、来源、无法核实的走 `Never` 并写理由；没有映射的进 `unknown`，`prepare_upload` 把它写进 `required_gaps`，提交前硬拦。`apply_tag_plan` 先清掉页面标签组里的旧值，再写本次 `check` 的项，防止旧的 `multiPicks.tags` 或上一次构造残留混进来。多标签组站点只勾当前分类的字段组：`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`；页面有多个组但站点没配当前组时全部落未知并阻断。`requiredTags` 是站点级显式必勾规则，允许按配置强制勾，但页面没有对应控件时同样记缺口。HDR 判据先剔除 `no-hdr`/`no-hdr-opt`/`no-hdr10`/`no-hdr10+`/`no-dhdr10` 这些否定声明；原盘只认 `BD25/BD50/BD66/BD100/BDMV/ISO/原盘` 或 MediaInfo 的 BDMV/Blu-ray Video，`Bluray x265` 是重编码，不能勾「原盘」。
 
-**幸运站中字硬断言（2026-11-28）**：`preflight` 对 `luckpt` 把「有中文字幕但没勾中字」从提示改成错误；`enforce_chinese_sub_tag` 再按最终 `picked_tags` 查一次，有中文字幕但表单实际没勾上「中字」就写 `required_gaps`，上传前硬拦。官方 LuckAudit 仍是最终证据：2026-11-28 用《人民的名义》草稿只读审阅，LuckAudit 报「中文字幕未选择中字标签」并让发布中止；这条标题/简介没有「中字」等标记、生成的 MediaInfo 也没有 Text 段，所以 `has_chinese_subs()` 没识别出来，靠的是官方预审这一层。不要把「预检通过」当成 LuckAudit 通过。
+`SiteRules` 新增 `separateMediainfo`、`descrNoMediainfo`、`descrNoLinkedImages` 三项，只有财神默认打开。`GateInput.mediainfo_field` 记录 MediaInfo 落在哪个独立字段，空值或「内嵌简介」都算没有独立栏；`descr_has_mediainfo_block` 先扫最终简介里的 `[code]` / `[quote]` / `<pre>` / `<fieldset>` / `<code>` 块，再扫整段正文，命中 MediaInfo/BDInfo 特征就拦；`has_url_wrapped_image` 扫 `[url]…[img]` 和 `<a>…<img>`。`reseed::form::enforce_structural_rules` 在 `assemble_descr_by_order` 装配完最终简介后再查同样三条，写进 `required_gaps`；手动 `reseed` 在提交前中止，自动发种也走同一套 `GateInput`。对应用例 `gates::tests::cspt_structure_gates_block_mediainfo_in_descr_and_linked_images` 和 `reseed::tests::cspt_structure_gaps_cover_mediainfo_and_linked_images`。
+
+**幸运站中字硬断言（2026-12-03 调整）**：`preflight` 不再用旧的 `wanted_tags` 列表判断中字；它只提示「检测到中文字幕，提交前按上传页标签判据检查『中字』」。真正的硬拦在 `prepare_upload` 之后：`tags::plan_tags` 逐个标签复选框判定，`enforce_chinese_sub_tag` 再按最终 `picked_tags` 查一次，有中文字幕但表单实际没勾上「中字」就写 `required_gaps`，上传前中止。官方 LuckAudit 仍是最终证据；不要把「预检通过」当成 LuckAudit 通过。2026-11-28 用《人民的名义》草稿只读审阅时，LuckAudit 报「中文字幕未选择中字标签」并让发布中止；这条标题/简介没有「中字」等标记、生成的 MediaInfo 也没有 Text 段，所以 `has_chinese_subs()` 没识别出来，靠的是官方预审这一层。
 
 **藏宝阁发后图片复探（2026-11-28）**：`verify_posted` 抓到新种详情页后，对 `cangbao` 额外用 `parse_release_page` 取页面简介，再调 `prune_dead_images` 逐图探测；有打不开的图就追加警告「新种页简介有 N 张图片复探打不开（藏宝阁审核会再查图）」。这是发后即时复探，不改覆盖状态、不自动换图，也没有 10 分钟定时器；定时复探等图床稳定性有更多记录再决定。
 
@@ -255,7 +257,7 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 1. qB 里这条种子 `progress` 必须到 100%，且状态是 `uploading / stalledUP / forcedUP`；暂停、停止、排队、重新校验都不算正在做种；
 2. 只看**目标站** tracker：qB 里同时挂着的别站 tracker 不算；`status=2` 是已回包，`status=1` 只是还没联系上，继续走第 3 步；tracker 明确回 `Banned Client` / `Anti-Cheater` 时提前停在 `published_checking_seed`；
-3. 打开详情页认当前登录账号（页眉“欢迎回来 / 歡迎回來”或“用户信息”图标），再打 `viewpeerlist.php?id=<种子 id>`，只看第一张做种者表，确认当前账号在里面。
+3. 打开详情页认当前登录账号（页眉“欢迎回来 / 歡迎回來”、`#userlink` / `#curuser` 容器或“用户信息”图标），再打 `viewpeerlist.php?id=<种子 id>`，只看第一张做种者表，确认当前账号在里面；自己那一行可能没有主页链接，按第一列纯文本显示名精确匹配。
 
 qB 校验 100%、目标站 tracker 在、站点同伴表看到当前账号，才写 `reseeded`（新发种）或 `assisted`（补挂）。**已经确认过的 `reseeded / assisted` 不因一次同伴表没刷新就降级**：仍留在原状态，note 记“本轮同伴表暂未看到、下一轮复核”；只有本来就在 `published_checking_seed` 的才继续留这个状态。同伴表打不开、认不出当前账号同理，只算“这轮没结论”，不把已确认的格子打回做种待确认。详情页如果又标“未审 / 审核不通过”，核验会改回 `published_awaiting_review / published_review_rejected`；详情页说没有这条就落 `gone_from_site`；qB 里找不到挂回种子或 tracker 没回包，留 `published_checking_seed`。演练模式照样请求和判断，但不写覆盖记录。每条最多两次站点请求，和审核回访共用站点节流和请求预算。
 

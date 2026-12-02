@@ -128,7 +128,7 @@ pub fn drill_upload_form_with_rules(
     let info = drill_release();
     match prepare_upload(target, &info) {
         Ok(mut prep) => {
-            let _ = prepare_category_fields(target, &mut prep, &info, rules);
+            prepare_category_fields(target, &mut prep, &info, rules);
             apply_site_rules(&mut prep, rules, None);
             analyze_form(&target.site_id, &target.site_name, &prep, &info)
         }
