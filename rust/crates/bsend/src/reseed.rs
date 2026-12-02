@@ -376,7 +376,9 @@ impl Preflight {
 }
 
 /// LuckAudit 三查：① 中文字幕要选中字标签 ② 简介要带 IMDb/豆瓣/TMDB ③ MediaInfo 不能为空
-/// 想勾的标签：中字 + 完结（站点没有对应复选框时匹配不到，不报错）
+/// 旧“想勾列表”只留在测试里做回归对照；生产标签判据在 `tags.rs`，
+/// 真实提交由上传页每个复选框逐项判定，不能再由这份列表驱动。
+#[cfg(test)]
 fn wanted_tags(info: &ReleaseInfo) -> Vec<&'static str> {
     let mut out = Vec::new();
     if info.has_chinese_subs() {
@@ -421,6 +423,8 @@ fn wanted_tags(info: &ReleaseInfo) -> Vec<&'static str> {
 /// 站点专属标签：通用推导后再补该站审核明确要求的标签。
 /// LongPT 的自动审核会点名“60FPS 要勾高帧”“HDR 要勾 HDR”“豆瓣 8 分以上要勾高分”；
 /// 1080p HDR 不在通用 `HDR10` 分支里，所以只在这里补，避免影响其他站。
+/// 仅供测试对照；生产标签判据在 `tags.rs`。
+#[cfg(test)]
 fn wanted_tags_for_site(site_id: &str, info: &ReleaseInfo) -> Vec<&'static str> {
     let mut out = wanted_tags(info);
     // 熊猫站要求 DIY 发布勾「DIY」标签；只在标题/副标题明写 DIY 时补，
@@ -545,7 +549,6 @@ fn longpt_douban_score(descr: &str) -> Option<f64> {
 
 pub fn preflight(
     info: &mut ReleaseInfo,
-    tags: &[String],
     rules: &crate::gates::SiteRules,
     site_id: &str,
 ) -> Preflight {
@@ -598,15 +601,13 @@ pub fn preflight(
     }
 
     // ① 中字标签：LuckAudit 会把“有中文字幕但没勾中字”直接判不通过。
-    // 幸运站按硬错误处理；其他站没有 LuckAudit，仍只提示，避免把没有该复选框的站全拦死。
-    if info.has_chinese_subs() && !tags.iter().any(|t| t.contains("中字")) {
-        let msg = "检测到中文字幕，必须勾上「中字」标签（LuckAudit 会按未选中字退回）";
-        if site_id == "luckpt" {
-            pf.errors.push(msg.into());
-        } else {
-            pf.warnings
-                .push(format!("{msg}；发布时自动勾选，表单没有该复选框才会漏"));
-        }
+    // 预检阶段还没有上传页，无法知道该站有没有「中字」复选框，也无法知道
+    // 勾选是否成功；这里只提示，最终由 `prepare_upload` 的逐项标签判据和
+    // 真实提交字段硬拦（`enforce_chinese_sub_tag` / `required_gaps`）。
+    if info.has_chinese_subs() {
+        pf.warnings.push(
+            "检测到中文字幕；提交前按上传页标签判据检查「中字」，没有该复选框或勾不上会阻断".into(),
+        );
     }
     pf
 }
@@ -3266,12 +3267,8 @@ fn prepare_released(
     }
 
     // ---- 2 LuckAudit 预检（三查）----
-    let tags: Vec<String> = wanted_tags_for_site(&req.target_site, &info)
-        .into_iter()
-        .map(|s| s.to_string())
-        .collect();
     let site_rules = cfg.coverage.rules_for(&req.target_site);
-    let pf = preflight(&mut info, &tags, &site_rules, &req.target_site);
+    let pf = preflight(&mut info, &site_rules, &req.target_site);
     for f in &pf.fixes {
         log(&format!("预检·已自动补：{f}"));
     }
@@ -3746,7 +3743,7 @@ fn run_reseed_inner(
         None => {
             let rules = cfg.coverage.rules_for(&req.target_site);
             let mut prep = prepare_upload(&tgt, &info)?;
-            prepare_category_fields(&tgt, &mut prep, &info, &rules)?;
+            prepare_category_fields(&tgt, &mut prep, &info, &rules);
             let ctx = DescrOrderCtx {
                 source_label: req.source_site.clone(),
                 source_url: req.source_url.clone(),

@@ -85,9 +85,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-03 当前基线**：`cargo test --workspace` 共 **799 条**全绿
-（核心库 682、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
-CLI 30、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
+**2026-12-03 当前基线**：`cargo test --workspace` 共 **809 条**全绿
+（核心库 690、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+CLI 30、`cli_smoke` 5、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。2026-12-02 新增 `preflight` 的 CLI 参数测试，
@@ -101,7 +101,7 @@ JSON 脱敏和判重命中阻断的断言。当天稍晚又加 5 条：结果页
 （不同制作组、不同声道、缺制作组分别判“不同版本/信息不足”，只有同组同编码才判
 同一版本）；1 条覆盖大小只接受 0.01 个显示单位（1.00 GB 的 10 MiB 内可过、12 MiB
 不过，41.37 GiB 与站内 41.46 GB 判不同）；1 条覆盖 LuckPT `team_sel` 回填
-「Other」且无中文字幕时不自动勾「中字」。2026-12-03 新增 10 条标签判据测试：标签复选框只收 `tags` 字段、`input + <img>` 图片标签、文字在控件前的 `<label>中字 <input>`、无引号 `type=checkbox`、未知标签阻断、多标签组只勾当前组、MediaInfo 判横竖屏、熊猫 DIY 从标题补勾、剩余站点文案全部有判据的回归用例，以及 `formcheck` 每个判定只输出一次、未知标签显示为 `unknown` 的报表用例；另有 1 条直接走 `prepare_upload`，同时验证 DIY 会勾上、没见过的标签会进必填缺口并阻断提交。此前 2026-12-01 给地区别名用例补了
+「Other」且无中文字幕时不自动勾「中字」。2026-12-03 新增 10 条标签判据测试：标签复选框只收 `tags` 字段、`input + <img>` 图片标签、文字在控件前的 `<label>中字 <input>`、无引号 `type=checkbox`、未知标签阻断、多标签组只勾当前组、MediaInfo 判横竖屏、熊猫 DIY 从标题补勾、剩余站点文案全部有判据的回归用例，以及 `formcheck` 每个判定只输出一次、未知标签显示为 `unknown` 的报表用例；另有 1 条直接走 `prepare_upload`，同时验证 DIY 会勾上、没见过的标签会进必填缺口并阻断提交。2026-12-03 当天又补了 4 条：x265 的 `no-hdr`/`no-dhdr10` 不能判成 HDR、`Bluray x265` 不能判成原盘；NexusPHP 的 `#userlink`/`#curuser` 能认出当前账号；同伴表里当前账号只有纯文本、没有主页链接时仍能匹配。另有 2 条 CLI 冒烟覆盖 `stats` / `preflight` 缺配置退出，1 条 Kimi 后台标签页提示，1 条做种回访保护：同伴表某一轮没看到自己时，已确认的 `reseeded` / `assisted` 不能被打回“做种待确认”。此前 2026-12-01 给地区别名用例补了
 `United Kingdom`、`United States`、`New Zealand`、`Mainland China`
 四个断言；新增的是断言，不新增测试函数。当天随后加了截图/豆影相关用例：
 `autoScreenshots` 配置、`--auto-images` 审阅开关、截图覆盖清单的
@@ -154,11 +154,11 @@ Ruff `EXE001` 再因 Windows 本地看不出可执行位而漏掉。
 ## 6. 当前缺口
 
 - `qbittorrent.rs`：全量列表已走 `all_torrents()` 分页，50,001 条假服务端用例覆盖；tracker `status` 已能读，但扫描 4 万条种子的批量路径还没逐条核对 status。
-- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 26 + `cli_smoke.rs` 3 条。集成冒烟仍只覆盖版本号、缺配置、坏配置三条退出路径，真实配置加载和网络命令仍缺。
+- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 30 + `cli_smoke.rs` 5 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置和 `preflight` 缺配置五条退出路径，真实配置加载和网络命令仍缺。
 - `bsend-gui`：状态文案、审核配色、配置路径、审阅凭据、结果映射、坏索引快照和 Cookie 文件保护已有 22 条纯状态/文件测试；真实窗口渲染与按钮可用性仍没有自动化。
 - `kimi.rs`：`prepare_search_page` 的 40 轮等待、后台标签 `visibilityState=hidden` 分支仍缺。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。
 - `review.rs` 的发布后做种核验已有假站点端到端，覆盖同伴表、异站 tracker、暂停态、未回包、未见自己、URL 找回和严格确认；仍缺真实浏览器/站点兼容性验证。
 - `scripts/`：已有 10 条锁行为测试；参数解析、坏输入、原子写和 dry-run 的脚本级覆盖仍不完整。
 
-详细缺口和新增用例记录见 `TEST-REPORT-2026-11-27.md`；旧 `TEST-REPORT-2026-11-25.md` 只作历史基线。当前审计结论见 `AUDIT-REPORT-2026-12-01-r2.md`。
+详细缺口和新增用例记录见 `TEST-REPORT-2026-11-27.md`；旧 `TEST-REPORT-2026-11-25.md` 只作历史基线。当前审计结论见 `AUDIT-REPORT-2026-12-03.md`。

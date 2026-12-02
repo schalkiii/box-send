@@ -979,12 +979,12 @@ pub fn prepare_category_fields(
     prep: &mut PreparedUpload,
     info: &ReleaseInfo,
     rules: &crate::gates::SiteRules,
-) -> Result<()> {
+) {
     let Some(type_val) = field_lookup(&prep.fields, "type") else {
-        return Ok(());
+        return;
     };
     let Some(rule) = rules.category_rules.iter().find(|r| r.category == type_val) else {
-        return Ok(());
+        return;
     };
     // 拉分类控件定义片段；拉不到就不猜字段名，记缺口落人工。
     let fragment: Option<String> = match &rule.detail_endpoint {
@@ -997,7 +997,7 @@ pub fn prepare_category_fields(
                     prep.required_gaps.push(format!(
                         "必填缺失：分类 {type_val} 的附加字段定义片段拉取失败（{e:#}），落人工核对"
                     ));
-                    return Ok(());
+                    return;
                 }
             }
         }
@@ -1011,7 +1011,6 @@ pub fn prepare_category_fields(
         controls_html,
         rule,
     );
-    Ok(())
 }
 
 /// 纯逻辑部分：按规则把派生值补进字段；控件不在片段/页面里、或派生不出值就记缺口。
@@ -3471,8 +3470,8 @@ pub fn apply_site_rules(
 }
 
 /// 幸运站（LuckPT）LuckAudit 硬断言：有中文字幕就必须真的勾上「中字」。
-/// `wanted_tags` 只是“想勾”，表单可能没有该复选框或勾选失败；最终以 `picked_tags`
-/// 为准，没勾上就写 `required_gaps`，上传前硬拦。
+/// 标签判据可能因为页面没有该复选框、或勾选结构不认识而不产生这个字段；
+/// 最终以 `picked_tags` 为准，没勾上就写 `required_gaps`，上传前硬拦。
 pub fn enforce_chinese_sub_tag(prep: &mut PreparedUpload, info: &ReleaseInfo, site_id: &str) {
     if site_id != "luckpt" || !info.has_chinese_subs() {
         return;
@@ -3631,9 +3630,19 @@ pub(super) fn apply_site_rules_tail(prep: &mut PreparedUpload, rules: &crate::ga
         }
     }
 
-    // multiPicks：复选框/多选组按页面真实标签勾选；匹配不到不臆造、保持未选
+    // multiPicks：复选框/多选组按页面真实标签勾选；匹配不到不臆造、保持未选。
+    // 标签字段（`tags...`）只由 `tags.rs` 的逐项判据决定，不能再让旧的
+    // multiPicks 配置绕过“每个标签都必须有判据”的门槛。
     let mut unmatched: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     for (prefix, wants) in &rules.multi_picks {
+        if super::tags::is_tag_field(prefix) {
+            if !wants.is_empty() {
+                prep.select_notes.push(format!(
+                    "{prefix}：标签由上传页逐项判据决定，忽略 multiPicks 配置"
+                ));
+            }
+            continue;
+        }
         let controls = input_controls(&prep.form_html, prefix, "checkbox");
         let mut miss: Vec<String> = Vec::new();
         for want in wants {
@@ -3657,8 +3666,9 @@ pub(super) fn apply_site_rules_tail(prep: &mut PreparedUpload, rules: &crate::ga
     }
 
     // requiredTags：配置声明上传必须勾选的标签（如 agsvpt ⛵方舟 value=52；
-    // 13 是杜比、51 是合并）。代码不预设某站所有种子必勾某个标签，是否需要由配置决定。
-    // 先按页面真实控件自动勾上；构造完仍未选中就记缺口，门禁阻断，不带空值 POST。
+    // 13 是杜比、51 是合并）。这是站点级显式规则，允许按配置强制勾；
+    // 页面没有对应控件时记缺口、上传前阻断，不臆造字段。
+    // 标签字段的普通内容判据仍由 `tags.rs` 决定，`multiPicks.tags` 不能绕过。
     for req in &rules.required_tags {
         let controls = input_controls(&prep.form_html, &req.field, "checkbox");
         let hit = controls.iter().find(|(_, value, label, _)| {

@@ -433,7 +433,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 - `posterFirst`：青蛙、AGSVPT 默认开启；提交前把简介第一张 `[img]` 图提到最前，已合规的简介不动，后面的截图顺序不变。代码在 `gates::SiteRules`、`CoverageSettings::rules_for`、`reseed/form.rs`。
 - `strip_cross_site_boilerplate`：`reseed/form.rs` 提交前删掉“引用块里有源站 bare host”的整段；只删源站引用，目标站自己的 `[quote]` 保留；2026-11-29 又识别“本站所有资源均为网友上传”“您的保种是”等固定声明，即使没有括号或源站域名、只要块里没有目标站标识也按源站残留删除；已有单测覆盖“删源站引用、保留目标站引用”和 CarPT 两条声明。
-- LongPT 站点标签：`wanted_tags_for_site` 在通用标签后补「高帧」「HDR」；只对 `longpt` 生效，避免影响其他站。
+- LongPT 站点标签：上传页每个 `tags...` 复选框由 `reseed/tags.rs` 逐项判定，LongPT 的「高帧」「HDR」「高分」「英字」「特效」「高码」都有内容判据；旧的 `wanted_tags_for_site` 只留在测试里做对照，不再参与生产。
 - 收件箱扫描脚本：`scripts/scan-site-messages.py`，按配置里的站点和 `cookies.json` 并发读 `messages.php`，输出 `%LOCALAPPDATA%\BoxSend\evidence\site-message-scan3-<日期>.json`；它只读，不点消息、不回信。另加 `scripts/browser-inbox-check.py` 用真实浏览器补读打不开的站。
 - 图片与编辑脚本：`scripts/seed-images.py` 新增 `--poster-file`，`upload_pixhost` 改成 6 次重试（120 秒超时、间隔 4 秒）；`scripts/edit-seed.py` 的 cookie 值先 `unquote` 再设置，编辑页 GET 改成 6 次重试（每次 25 秒、间隔 4 秒）。
 - 仍缺的自动化：`bsend` 还没有内置的消息正文阅读和回信；`bsend inbox` 只 GET `messages.php` 列表页，不点正文、不回信。`bsend followup` 已在审核回访后接上发布后做种核验（qB progress + 目标站 tracker + 站点同伴表），自动发种每轮开头也核 20 条；不再算缺口。
@@ -533,7 +533,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | 站点 | 详情页 | 内容 | 实际提交字段 | qB hash | 当前状态 |
 | --- | --- | --- | --- | --- | --- |
 | 麒麟 qilin | https://www.hdkyl.in/details.php?id=483983 | 《伪装者 The Disguiser 2015 S01 1080p HDTV x264 AAC-JING》 | `TV Series/电视剧`、`Earlier/更早`、`HDTV`、`H.264/AVC`、`AAC`、`1080p/1080i`、`CN/中国`、`Other`、`国语/完结` | `1f902d4391b772de0c80f76d836cda7e5d0ea608` | 页面 `title="未审"`；发布时站点页 1 做种者 / 8 下载者，qB tracker `status=1`、`uploaded=0`；覆盖 `verifying` |
-| 熊猫 panda | https://pandapt.net/details.php?id=142607 | 《怪宴 Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome》 | `type=401`、`source_sel=1`、`medium_sel=1`、`codec_sel=1`、`audiocodec_sel=3`、`standard_sel=1`、`team_sel=5 Other`、`tags=中字`、4 张图 | `4592b7d4b381f7ad1efedcec8847444ac2e0bcf7` | 2026-12-02 被 NoCaps 退审，原因“勾选DIY标签”；编辑页补勾 `tags[4][]=4` 后，页面拒绝标记消失，标签变为 `DIY` + `中字`；qB progress 1、tracker `status=1`；覆盖 `published_checking_seed`。代码侧 `wanted_tags_for_site` 对熊猫标题/副标题含 DIY 的发布补 `DIY` |
+| 熊猫 panda | https://pandapt.net/details.php?id=142607 | 《怪宴 Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome》 | `type=401`、`source_sel=1`、`medium_sel=1`、`codec_sel=1`、`audiocodec_sel=3`、`standard_sel=1`、`team_sel=5 Other`、`tags=中字`、4 张图 | `4592b7d4b381f7ad1efedcec8847444ac2e0bcf7` | 2026-12-02 被 NoCaps 退审，原因“勾选DIY标签”；编辑页补勾 `tags[4][]=4` 后，页面拒绝标记消失，标签变为 `DIY` + `中字`；qB progress 1、tracker `status=1`；覆盖 `published_checking_seed`。代码侧 `tags.rs` 对熊猫标题/副标题含 DIY 的发布补 `DIY` |
 | 红豆饭 hdfans | http://hdfans.org/details.php?id=288525 | 《女权之声 Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | `medium_sel=22 BD DIY`、`processing_sel=3 UK/英国`、`team_sel=29 Audies`、`codec_sel=1`、`audiocodec_sel=4`、`standard_sel=3`、`tags=中字` | `9981ec663de84f324a123a9eb5fc021d1a5416b6` | 上传回包没有跳详情页，按名称 + 总大小站内核对到 288525，随后 `bsend pull` 挂回；详情页 0 做种者 / 5 下载者，tracker `status=1`；覆盖 `verifying` |
 | 1PTBA ptba | https://1ptba.com/details.php?id=108586 | 同上 | `source_sel=19 Blu-ray/DIY`、`medium_sel=19 Blu-ray/DIY`、`processing_sel=1 Raw`、`team_sel=5 Other`、`tags=中字` | `d262be3a51b255e3e43bde0d8b3c31f54c820026` | 页面显示 `通过`；详情页 0 做种者 / 0 下载者，tracker `status=1`；覆盖 `verifying` |
 | 青蛙 qingwa | https://qingwapt.com/details.php?id=209538 | 《弥留之国的爱丽丝 Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | `type=402`、`source_sel=7 WEB-DL`、`codec_sel=6`、`audiocodec_sel=16`、`standard_sel=7`、`team_sel=5 Other`、`tags=中字/完结`、4 张图 | `65d0313e0b6d6724d1ba55d08c4a6000ada2aec7` | 2026-12-02 晚回访：审核结束，qB 校验 100%，站点同伴表 3 个做种者并看到当前账号；覆盖 `reseeded`，已确认 |
@@ -541,7 +541,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 **这轮补的站点字段映射**
 
 - 熊猫 `team_sel` 默认「请选择一项」，源组不是熊猫自家组时选 `Other=5`；新增 `fill_panda_quality_fields`。
-- 熊猫标题/副标题明写 `DIY` 时，`wanted_tags_for_site` 补 `DIY` 标签；退审 142607 就是漏了这个标签，补勾后页面拒绝标记消失。
+- 熊猫标题/副标题明写 `DIY` 时，`tags.rs` 对熊猫当前标签组补 `tags[4][]=4`；退审 142607 就是漏了这个标签，补勾后页面拒绝标记消失。
 - 红豆饭的质量档是「BD原盘 / BD DIY / BD Remux / 1080P/i压制」，通用按 `Blu-ray` 词元配不上；新增 `fill_hdfans_quality_fields`，按标题的 DIY/Remux/UHD 和简介产地补 `medium_sel`、`processing_sel`、`team_sel`。`release_group` 同时支持 `-DIY@Audies` 这种 `@` 后面的组名。
 - 1PTBA 的 `source_sel` / `medium_sel` 有独立的 `Blu-ray/DIY` 档，`processing_sel` 是 `Raw/Encode`；新增 `fill_ptba_quality_fields`，DIY 标题落 `19`，源盘类落 `Raw`，源组不在站内落 `Other`。
 - 青蛙 `team_sel` 没有默认值，源组不是 FROG/FROGE/FROGWeb 等驻站组时选 `Other=5`；新增 `fill_qingwa_quality_fields`。
@@ -636,6 +636,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 - hdbao 详情页 HTTP 500 共 4 条：54402、54403、54656、54876；页面打不开不算结论，下一轮回访再看。
 - sbpt《从地球到月球》：详情页在，但站点同伴表还没看到当前账号，留 `published_checking_seed`，不硬写已做种。
+- 已确认做种不能因“单轮同伴表没看到自己”降级：sbpt [21667](https://sbpt.link/details.php?id=21667)《坠入》2026-12-03 被旧逻辑误打回待确认，已按备份恢复 `reseeded`；回访代码现在保留 `reseeded` / `assisted`，只记下一轮复核。
 - ptlgs《Liar Game》：站点仍标「未审」，留 `published_awaiting_review`，等下一轮审核回访。
 
 这轮同时把覆盖状态名拆开：`pending_review` → `published_awaiting_review`（等站点审核），`verifying` → `published_checking_seed`（做种待确认），`review_pending` → `manual_check_pending`（待人工核对），`review_rejected` → `published_review_rejected`（站点审核没过）。旧名保留反序列化别名，历史账本已用 `scripts\migrate-coverage-status-names.py --apply` 迁移，备份在 `coverage.json.before-status-rename-20261202-171124`。
@@ -657,6 +658,31 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 - 星陨阁 xingyunge 当天两条真发都回 `HTTP 403 未识别的返回`：《伪装者》和《弥留之国的爱丽丝》；上传页 GET 正常，POST `takeupload.php` 被挡，站内没有建种。
 - 已修 `team_sel[4]` 默认 0 的缺口：空或 0 时选 `Other=5`，预检和审阅都显示 `team_sel[4]=5`。403 与字段无关，后续只复测站点 WAF/频率限制，不重投。
 - 全量测试 **789 条**（核心库 673）通过，格式和 Clippy 通过；提交 `49ca402 fix: 星云阁制作组默认选 Other`，已推送。
+
+### 2.24 2026-12-03 低发种站再发：ptzone、凤凰，pthome 候选补挂
+
+| 站点 | 详情页 | 内容 | 提交与挂回 | 当前状态 |
+| --- | --- | --- | --- | --- |
+| ptzone | https://ptzone.xyz/details.php?id=198693 | 《下一个素熙 Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro》 | 38.1 GiB；5 张 pixhost 图；目标种 hash `df46513ef313c86f4da5252a70cbe6fe9e806bf4`，构造 `686ac717b815415462bac192501111a621b4b138` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回；qB 校验 100%，tracker 还没回包，`published_checking_seed` |
+| 凤凰 fenghuang | https://pt.521.best/details.php?id=39719 | 《金枝欲孽 War and Beauty 2004 4K WEB-DL H.265 AAC 2Audio-PTerWEB》 | 55.7GB；4 张图（1 张 `img.pterclub.net` 海报 + 3 张新 pixhost 截图）；目标种 hash `0ee9a3860a62528db3755d7648faa8c5576a294a`，构造 `567a0257b2e1fdc55a80435ca446c4dbbe7849fc` | 发布成功；pieces 和文件清单一致后挂回；qB 校验 100%，tracker 还没回包，`published_checking_seed` |
+| pthome | https://www.pthome.net/details.php?id=285413 | 《Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | 35.91GB；候选区条目，发布者 `Schalkiii`；目标种 hash `53fa75acf1955a6c6738e148cd8346fe586ba7b7` | 历史 `manual_check_pending` 已定位为候选，不是正式种子；已下载、核对 pieces 后挂回 qB，校验 100%，tracker 未回包，`published_checking_seed` |
+
+**低发种站候选的阻塞（2026-12-03）**
+
+- `muxuege`：Poirot 合集、迷失 S01-S06 都来自 carpt；站点历史上 128GB《迷失》因 `Too many pieces` 被拒，Poirot 更大，不能按“预检通过”直接真发。
+- `tjupt`：Poirot 合集、周星驰合集；Poirot 274GB 合集此前上传 5 分钟回 HTTP 200 空正文、站上无条目，25GB 单条已成功，两条大合集都不适合直接重试。
+- `iloli`：只收动画/二次元，`allowedTypes=["动画"]` 硬拦知否和人民的名义；知否源站 soulvoice 当前详情页回 HTTP 522。
+- `itzmx`：周星驰合集 MediaInfo 为空、简介 0 图，且 `.torrent` 上限 266,240 字节；门禁已拦截。
+- `tey`：媒介下拉只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray，蓝光源会被门禁拦。
+- `hdfans`：Aquarela 2018、Antitrust 2001 两条源站 soulvoice 当前 HTTP 522，拉不到详情页，暂不能发。
+- `panda`：《The.Disguiser》在 dry-run 里因“简介图片仅 3 张 < 4”和“简介顺序不合规”被门禁拦。
+- `gtk`：User 等级周六 12:00–周日 23:59 发布，2026-12-03 是周四，不在窗口。
+- `cspt` 无发布权限；`hdbao` HTTP 500。
+
+**候选入口的判定**
+
+- pthome 的“该种子已存在”不能直接当成正式种子已发布；先查 `offers.php?search=`，再看 `details.php?id=285413` 的作者、发布时间和“候选”标记。候选同样要立即下载、核对 pieces 并挂回 qB，否则会被“候选 72 小时未通过”清掉。
+- pthome 候选规则：未曾发布过的用户需要通过候选发布种子；成功候选发布 5 个种子后可直接发布；候选添加 72 小时未通过会被删除；禁止中文标题、禁止故意删除小组名称；发布候选后要立即开始做种，没有做种的候选不会被通过。
 
 ## 3. 全部站点（148 个）
 

@@ -159,12 +159,7 @@ fn preflight_blocks_empty_mediainfo() {
         mediainfo: String::new(),
         ..Default::default()
     };
-    let pf = preflight(
-        &mut info,
-        &[],
-        &crate::gates::SiteRules::default(),
-        "luckpt",
-    );
+    let pf = preflight(&mut info, &crate::gates::SiteRules::default(), "luckpt");
     assert!(!pf.ok());
     assert!(pf.errors.iter().any(|e| e.contains("MediaInfo")));
 }
@@ -178,13 +173,7 @@ fn preflight_autofixes_links() {
         imdb: Some("tt4823720".into()),
         ..Default::default()
     };
-    let tags = vec!["中字".to_string()];
-    let pf = preflight(
-        &mut info,
-        &tags,
-        &crate::gates::SiteRules::default(),
-        "luckpt",
-    );
+    let pf = preflight(&mut info, &crate::gates::SiteRules::default(), "luckpt");
     assert!(pf.ok(), "{:?}", pf.errors);
     assert!(info.descr.contains("imdb.com"));
     assert!(!pf.fixes.is_empty());
@@ -203,7 +192,7 @@ fn preflight_relaxes_mediainfo_when_rules_allow() {
         require_mediainfo: Some(false),
         ..Default::default()
     };
-    let pf = preflight(&mut info, &[], &rules, "luckpt");
+    let pf = preflight(&mut info, &rules, "luckpt");
     assert!(
         pf.ok(),
         "requireMediaInfo=false 时不应阻断：{:?}",
@@ -3441,7 +3430,7 @@ Subtitle: Spanish / Portuguese / Italian / English";
         mediainfo: mi.into(),
         ..Default::default()
     };
-    let pf = preflight(&mut bad, &[], &crate::gates::SiteRules::default(), "qingwa");
+    let pf = preflight(&mut bad, &crate::gates::SiteRules::default(), "qingwa");
     assert!(
         pf.errors.iter().any(|e| e.contains("BDInfo")),
         "{:?}",
@@ -3732,6 +3721,102 @@ fn tag_policy_panda_diy_is_checked_from_title() {
     let plan = tags::plan_tags(page, "panda", &info);
     assert!(plan.unknown.is_empty(), "{:?}", plan.unknown);
     assert!(plan.picked.iter().any(|p| p == "DIY"), "{:?}", plan.picked);
+}
+
+#[test]
+fn tag_plan_replaces_stale_tag_fields() {
+    // 旧配置或上一次构造留下的标签字段不能继续生效；apply_tag_plan 先清后写。
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="4" />DIY</label>
+<label><input type="checkbox" name="tags[4][]" value="6" />中字</label>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Plain.Release.2024.1080p.BluRay.x264-GRP".into(),
+        subtitle: "中字".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("tags[4][]".to_string(), "4".to_string())];
+    let plan = tags::apply_tag_plan(&mut fields, page, "panda", &info);
+    assert!(plan.picked.iter().any(|p| p == "中字"), "{:?}", plan.picked);
+    assert!(!plan.picked.iter().any(|p| p == "DIY"), "{:?}", plan.picked);
+    assert!(
+        !fields
+            .iter()
+            .any(|(name, value)| name == "tags[4][]" && value == "4"),
+        "旧的 DIY 勾选应被清掉：{fields:?}"
+    );
+    assert!(
+        fields
+            .iter()
+            .any(|(name, value)| name == "tags[4][]" && value == "6"),
+        "中字应写入：{fields:?}"
+    );
+}
+
+#[test]
+fn multi_picks_do_not_override_tag_policy() {
+    let mut prep = mock_prepared_upload("https://target.example");
+    prep.form_html = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="4" />DIY</label>
+<label><input type="checkbox" name="tags[4][]" value="6" />中字</label>
+</form>"#
+        .into();
+    let mut rules = crate::gates::SiteRules::default();
+    rules.multi_picks.insert("tags".into(), vec!["中字".into()]);
+    apply_site_rules_tail(&mut prep, &rules);
+    assert!(
+        !prep.fields.iter().any(|(name, _)| name.starts_with("tags")),
+        "multiPicks 里的 tags 不能绕过逐项判据：{:?}",
+        prep.fields
+    );
+    assert!(
+        prep.select_notes
+            .iter()
+            .any(|n| n.contains("忽略 multiPicks")),
+        "{:?}",
+        prep.select_notes
+    );
+}
+
+#[test]
+fn tag_policy_ignores_x265_no_hdr_and_encode_for_disc_tags() {
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="1" />HDR 真彩</label>
+<label><input type="checkbox" name="tags[4][]" value="2" />原盘</label>
+<label><input type="checkbox" name="tags[4][]" value="3" />1080p</label>
+</form>"#;
+    let encode = ReleaseInfo {
+        name: "Agatha.Christies.Poirot.S01-S13.Collection.Bluray.1080p.x265.10bit.MNHD-FRDS".into(),
+        mediainfo: "Encoding settings : cpuid=1 / no-hdr / no-hdr-opt / no-dhdr10-opt".into(),
+        ..Default::default()
+    };
+    let plan = tags::plan_tags(page, "muxuege", &encode);
+    assert!(
+        !plan.picked.iter().any(|tag| tag == "HDR 真彩"),
+        "x265 的 no-hdr 不能当成 HDR：{:?}",
+        plan.picked
+    );
+    assert!(
+        !plan.picked.iter().any(|tag| tag == "原盘"),
+        "Bluray x265 是重编码，不能勾原盘：{:?}",
+        plan.picked
+    );
+    assert!(
+        plan.picked.iter().any(|tag| tag == "1080p"),
+        "{:?}",
+        plan.picked
+    );
+
+    let disc = ReleaseInfo {
+        name: "Coraline (2009) - BD50 (Shout! Factory)".into(),
+        ..Default::default()
+    };
+    let disc_plan = tags::plan_tags(page, "muxuege", &disc);
+    assert!(
+        disc_plan.picked.iter().any(|tag| tag == "原盘"),
+        "BD50 原盘仍应自动勾：{:?}",
+        disc_plan.picked
+    );
 }
 
 #[test]

@@ -694,7 +694,7 @@ pub fn review_reseed_with_options(
     log("抓目标站上传表单，构造提交字段…");
     let rules = cfg.coverage.rules_for(&req.target_site);
     let mut prepared = prepare_upload(&rel.tgt, &rel.info)?;
-    prepare_category_fields(&rel.tgt, &mut prepared, &rel.info, &rules)?;
+    prepare_category_fields(&rel.tgt, &mut prepared, &rel.info, &rules);
     let ctx = DescrOrderCtx {
         source_label: rel.src.site_name.clone(),
         source_url: req.source_url.clone(),
@@ -733,7 +733,7 @@ pub fn review_reseed_with_options(
                         if apply_image_override(cfg, req, &mut rel.info, log) {
                             log("补图后重新构造提交字段…");
                             prepared = prepare_upload(&rel.tgt, &rel.info)?;
-                            prepare_category_fields(&rel.tgt, &mut prepared, &rel.info, &rules)?;
+                            prepare_category_fields(&rel.tgt, &mut prepared, &rel.info, &rules);
                             // ctx 里存的是补图前的 info；段序/海报前置等规则必须看新简介，
                             // 否则会把刚注入的截图按旧简介重排掉。
                             let refreshed_ctx = DescrOrderCtx {

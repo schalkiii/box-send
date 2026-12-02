@@ -9,6 +9,14 @@
 
 - **每个标签都要有结论，未知标签硬拦（2026-12-03）**：新增 `reseed/tags.rs`，把上传页 `tags...` 复选框逐项映射成“按内容判据自动勾”或“明确不自动勾 + 理由”；页面出现没映射的标签时，`formcheck` 输出 `tagUnknown`，真发把缺口写进 `required_gaps` 并在 POST 前拦下，不再像旧逻辑那样匹配不到就静默留空。判据覆盖中字/国语/粤语/英语/中英双语、完结/连载/分集、Remux/DIY/原盘/UHD Blu-ray/WEB-DL/mUHD/3D、4K/1080p/8K、横竖屏、HDR10/HDR10+/杜比视界/HLG/菁彩 HDR/SDR、10bit、60fps/高帧、高码、高分、特效/特效字幕、Atmos/杜比、Hi-Res、多音轨、国英双语；声明类、题材/分类、制作组/平台、站点运营类明确不勾。多标签组只勾当前分类字段组（`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`）。
 - **全量盘点结果**：2026-12-03 对 46 个自动发种站跑只读 `formcheck`，43 个取到上传页，39 个有标签复选框，共 730 个选项、去重 217 个文案（62 个有内容判据，155 个明确不自动勾），`tagUnknown` 为 0；cspt（无发布权限）、hdbao（HTTP 500）、gtk（隧道失败）当次没取到上传页。标签文案解析同时修了 `input + <img>`（麒麟）和文字在控件前（`<label>中字 <input>`）两种结构，避免把半截 HTML 或空文案当成标签。`formcheck` 的标签结果改为直接来自逐项判定，pthome 那种一格塞两行（`演唱会` + `音乐标签`）的文案不会再因为显示文本和判定文本不一致被误报 `unknown`；新增 10 条标签测试，其中 1 条直接走 `prepare_upload` 验证 DIY 会勾上、没见过的标签会进必填缺口。
+- **标签字段只认逐项判据（2026-12-03）**：`multiPicks.tags` 不再直接往提交字段里塞标签，只记提示；`requiredTags` 保留站点级显式必勾，但页面没有对应控件时记缺口。`apply_tag_plan` 写之前先清掉标签组旧值，防止上一次构造或旧配置残留。`wanted_tags*` 加 `#[cfg(test)]` 退出生产，`preflight` 不再接收标签列表，LuckPT 中字硬拦改由 `enforce_chinese_sub_tag` 按最终 `picked_tags` 执行；新增 `tag_plan_replaces_stale_tag_fields`、`multi_picks_do_not_override_tag_policy` 和 `wait_timeout_error_distinguishes_hidden_tab` 三条回归。另修做种回访把已确认状态误打回“做种待确认”的降级问题，新增 `peerlist_miss_does_not_downgrade_confirmed_seeding_status`。全 workspace **809 条**测试。
+
+### Fixed — 账号识别与标签误判（2026-12-03）
+
+- **NexusPHP 当前账号识别补齐 `#userlink` / `#curuser`（2026-12-03）**：`page_current_user` 原来只认“欢迎回来”后的链接或带“用户信息/个人资料”标题的链接；南洋 PT 的页眉没有欢迎语，左侧账号在 `<span id="userlink">`，点赞区在 `<span id="curuser">`，麒麟也有同类结构。新增容器选择器后，南洋 5 条、麒麟 3 条、pthome 7 条都核到“校验 100% + tracker 回包 + 同伴表看到当前账号”。
+- **同伴表里自己只有纯文本也能认（2026-12-03）**：`parse_peerlist` 原来只遍历每行第一个 `<a>`；UBits 给当前账号 `Schalkiii` 不挂主页链接，只有纯文本，导致一直“没看到自己”。改为先找主页链接，再读第一列 `td` 纯文本按当前显示名精确匹配；UBits 3 条全部确认做种。
+- **`no-hdr` 不再判成 HDR，`Bluray x265` 不再判成原盘（2026-12-03）**：Poirot 1080p Blu-ray x265 的 MediaInfo 带 `no-hdr`/`no-dhdr10-opt`，旧逻辑看到 `hdr` 就勾「HDR 真彩」；标题带 `Bluray` 但实际是重编码，旧逻辑也勾「原盘」。新增 `hdr_hay` 先剔除否定声明，新增 `is_bluray_disk` 要求 BD25/BD50/BDMV/ISO/原盘或 MediaInfo BDMV；重建发布版复查 `preflight --site muxuege --only Poirot` 已不再出现这两个标签。
+- **`existed` 可能是候选区条目（2026-12-03）**：pthome 285413 的“该种子已存在”不是正式种子，而是 `offers.php` 候选；已下载目标种、核对 pieces 后挂回 qB，覆盖从 `manual_check_pending` 改为 `published_checking_seed`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。
 
 ### Changed — 覆盖状态改名（2026-12-02）
 

@@ -625,6 +625,15 @@ fn confirmed_status(current: CoverageStatus, posted_here: bool) -> CoverageStatu
     }
 }
 
+/// 同伴表本轮没看到自己时，已经确认过的做种状态不能被打回“做种待确认”；
+/// 只有本来就在校验中的才继续留在 `Verifying`。
+fn unconfirmed_status(current: CoverageStatus) -> CoverageStatus {
+    match current {
+        CoverageStatus::Reseeded | CoverageStatus::Assisted => current,
+        _ => CoverageStatus::Verifying,
+    }
+}
+
 /// 写一条做种核验结论。状态没变时不改 `at`（`at` 是结论时间），只更新
 /// `last_seed_check`，让下一轮按最久没看过的顺序轮转。
 fn write_seed_cell(
@@ -1093,17 +1102,28 @@ pub fn check_seeding(
             }
             summary.confirmed += 1;
         } else {
-            let note = format!(
-                "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{} 个做种者），不能确认做种，下一轮复核",
-                peers.seeders.unwrap_or(0)
+            let kept = matches!(
+                unconfirmed_status(current),
+                CoverageStatus::Reseeded | CoverageStatus::Assisted
             );
+            let note = if kept {
+                format!(
+                    "校验到 100%，{tracker_note}；站点同伴表本轮没看到当前账号（{} 个做种者），保留此前已确认的做种状态，下一轮复核",
+                    peers.seeders.unwrap_or(0)
+                )
+            } else {
+                format!(
+                    "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{} 个做种者），不能确认做种，下一轮复核",
+                    peers.seeders.unwrap_or(0)
+                )
+            };
             log(&format!("同伴表未见自己（{name} → {site}）：{note}"));
             if !opts.dry_run {
                 dirty |= write_seed_cell(
                     index,
                     &key,
                     &site,
-                    CoverageStatus::Verifying,
+                    unconfirmed_status(current),
                     &note,
                     Some(&hash),
                     now_unix(),
@@ -1192,6 +1212,27 @@ mod tests {
         assert_eq!(
             confirmed_status(CoverageStatus::Reseeded, true),
             CoverageStatus::Reseeded
+        );
+    }
+
+    #[test]
+    fn peerlist_miss_does_not_downgrade_confirmed_seeding_status() {
+        // 同伴表某一轮没看到自己，不能把已确认的做种打回“做种待确认”。
+        assert_eq!(
+            unconfirmed_status(CoverageStatus::Reseeded),
+            CoverageStatus::Reseeded
+        );
+        assert_eq!(
+            unconfirmed_status(CoverageStatus::Assisted),
+            CoverageStatus::Assisted
+        );
+        assert_eq!(
+            unconfirmed_status(CoverageStatus::Verifying),
+            CoverageStatus::Verifying
+        );
+        assert_eq!(
+            unconfirmed_status(CoverageStatus::Seeding),
+            CoverageStatus::Verifying
         );
     }
 

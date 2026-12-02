@@ -318,16 +318,75 @@ fn touch_owned(path: &Path, token: &str) -> std::io::Result<TouchOutcome> {
 }
 
 fn is_stale(path: &Path) -> bool {
+    is_stale_with_liveness(path, process_is_alive)
+}
+
+/// 锁是否可接管：超过 `STALE_SECS` 没刷新，或锁里记录的进程已经不存在。
+///
+/// 只看 mtime 会把崩溃后 2 小时内的锁都当成“有人正在跑”，用户只能手动删锁；
+/// 因此在锁还没到时间阈值时，再核对一次 `pid=` 是否仍活着。进程号可能被复用，
+/// 所以“活着”时仍然保守地视为不可接管，宁可等满 2 小时。
+fn is_stale_with_liveness(path: &Path, alive: impl Fn(u32) -> bool) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };
     let Ok(modified) = meta.modified() else {
         return false;
     };
-    SystemTime::now()
+    let old = SystemTime::now()
         .duration_since(modified)
         .map(|d| d > Duration::from_secs(STALE_SECS))
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if old {
+        return true;
+    }
+    match lock_owner_pid(path) {
+        Some(pid) if pid != std::process::id() && pid > 0 => !alive(pid),
+        _ => false,
+    }
+}
+
+fn lock_owner_pid(path: &Path) -> Option<u32> {
+    let content = std::fs::read_to_string(path).ok()?;
+    content.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("pid=")
+            .and_then(|value| value.trim().parse().ok())
+    })
+}
+
+#[cfg(windows)]
+fn process_is_alive(pid: u32) -> bool {
+    // tasklist 在所有受支持的 Windows 上都存在；查询失败时按“还活着”处理，
+    // 避免因为一次系统调用失败误抢别人的锁。
+    let Ok(output) = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+        .output()
+    else {
+        return true;
+    };
+    if !output.status.success() {
+        return true;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines()
+        .any(|line| line.contains(&format!("\"{pid}\"")))
+}
+
+#[cfg(target_os = "linux")]
+fn process_is_alive(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn process_is_alive(_pid: u32) -> bool {
+    // macOS 没有 /proc；没有额外依赖时宁可按“还活着”处理，仍由 2 小时阈值兜底。
+    true
+}
+
+#[cfg(not(any(windows, unix)))]
+fn process_is_alive(_pid: u32) -> bool {
+    true
 }
 
 /// 把陈旧锁原子改名到唯一名字，再删除改名后的文件。改名是抢占点：
@@ -615,11 +674,15 @@ mod tests {
         assert!(is_stale(&path), "先确认原锁是陈旧的");
         // 模拟另一个进程在“看到陈旧”和“真正改名”之间完成了接管：
         // 同一路径已经是新锁，后来的进程不能再把它抢走。
-        std::fs::write(&path, "pid=2\ntoken=fresh-owner\n").unwrap();
+        std::fs::write(
+            &path,
+            format!("pid={}\ntoken=fresh-owner\n", std::process::id()),
+        )
+        .unwrap();
         take_over_stale(&path).unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "pid=2\ntoken=fresh-owner\n",
+            format!("pid={}\ntoken=fresh-owner\n", std::process::id()),
             "拿到边车锁后要重新确认，不能抢新锁"
         );
         assert!(!d.join("bsend-state.lock.takeover").exists());
@@ -707,6 +770,19 @@ mod tests {
         assert!(
             !d.join("bsend-state.lock.takeover").exists(),
             "接管后不能留下边车锁"
+        );
+    }
+
+    #[test]
+    fn dead_owner_pid_is_stale_before_age_timeout() {
+        let d = dir("dead-pid-fresh");
+        let path = d.join("bsend-state.lock");
+        std::fs::write(&path, "pid=999999\ntoken=crashed\n").unwrap();
+        // 锁文件刚写过，年龄还没到 2 小时；只有 PID 死亡这一条线索。
+        assert!(is_stale_with_liveness(&path, |_| false));
+        assert!(
+            !is_stale_with_liveness(&path, |_| true),
+            "PID 还活着时不能按陈旧锁抢走"
         );
     }
 

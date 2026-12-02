@@ -869,9 +869,23 @@ pub fn page_current_user(html: &str) -> (Option<String>, Option<String>) {
             return (Some(uid), name);
         }
     }
-    // 没有页眉问候语的主题：认带“用户信息/个人资料”标题的页眉图标链接。
-    // 不能随便拿第一个用户链接——那可能是种子发布者。
+    // 没有页眉问候语的主题：优先认 NexusPHP 标准的当前账号容器
+    // `#userlink` / `#curuser`。南洋 PT 的页眉没有“欢迎回来”，但左侧用户栏和
+    // 点赞区都用这两个 id 包着当前账号；不能退回“第一个用户链接”，那可能是发布者。
     let doc = Html::parse_document(html);
+    let current_sel = Selector::parse("#userlink a, #curuser a")
+        .expect("固定选择器 #userlink/#curuser 必须能解析");
+    for el in doc.select(&current_sel) {
+        let Some(href) = el.value().attr("href") else {
+            continue;
+        };
+        if let Some(uid) = uploader_uid_from_href(href) {
+            let name: String = el.text().collect::<String>().trim().to_string();
+            return (Some(uid), (!name.is_empty()).then_some(name));
+        }
+    }
+    // 再认带“用户信息/个人资料”标题的页眉图标链接。
+    // 不能随便拿第一个用户链接——那可能是种子发布者。
     let title_sel = Selector::parse("a[title]").expect("固定选择器 a[title] 必须能解析");
     for el in doc.select(&title_sel) {
         let title = el.value().attr("title").unwrap_or("").to_lowercase();
@@ -983,20 +997,33 @@ pub fn parse_peerlist(
     };
     let row_sel = Selector::parse("tr").expect("固定选择器 tr 必须能解析");
     let link_sel = Selector::parse("a").expect("固定选择器 a 必须能解析");
+    let cell_sel = Selector::parse("td").expect("固定选择器 td 必须能解析");
     let mut self_seeding = false;
     for row in table.select(&row_sel) {
-        let Some(link) = row.select(&link_sel).next() else {
-            continue;
-        };
-        let Some(href) = link.value().attr("href") else {
-            continue;
-        };
-        let uid = uploader_uid_from_href(href);
-        let name: String = link.text().collect::<String>().trim().to_string();
-        let uid_hit = matches!((uid.as_deref(), self_uid), (Some(a), Some(b)) if a == b);
-        let name_hit =
-            !name.is_empty() && self_name.is_some_and(|n| name.eq_ignore_ascii_case(n.trim()));
-        if uid_hit || name_hit {
+        let link = row.select(&link_sel).find_map(|link| {
+            let href = link.value().attr("href")?;
+            let uid = uploader_uid_from_href(href)?;
+            let name: String = link.text().collect::<String>().trim().to_string();
+            Some((uid, name))
+        });
+        let uid_hit = matches!((link.as_ref().map(|(uid, _)| uid.as_str()), self_uid), (Some(a), Some(b)) if a == b);
+        let name_hit = link
+            .as_ref()
+            .map(|(_, name)| name.as_str())
+            .filter(|name| !name.is_empty())
+            .is_some_and(|name| self_name.is_some_and(|n| name.eq_ignore_ascii_case(n.trim())));
+        // 有些站点把当前账号做成纯文本（ubits 的同伴表就不给“自己”挂主页链接），
+        // 只看 <a> 会漏掉自己。第一列是用户列，纯文本精确等于当前展示名也算命中。
+        let cell_name = row
+            .select(&cell_sel)
+            .next()
+            .map(|cell| cell.text().collect::<String>())
+            .map(|text| text.split_whitespace().next().unwrap_or("").to_string())
+            .filter(|name| !name.is_empty());
+        let cell_hit = cell_name
+            .as_deref()
+            .is_some_and(|name| self_name.is_some_and(|n| name.eq_ignore_ascii_case(n.trim())));
+        if uid_hit || name_hit || cell_hit {
             self_seeding = true;
             break;
         }
@@ -1148,6 +1175,22 @@ mod tests {
     }
 
     #[test]
+    fn current_user_comes_from_nexusphp_userlink_container() {
+        // 南洋 PT 没有“欢迎回来”，左侧用户栏用 #userlink 包当前账号；
+        // 页面上还有发布者链接，不能把发布者当成当前账号。
+        let html = r#"
+            <td class="leftside">
+              <span id="userlink"><span class="nowrap"><a href="userdetails.php?id=18687" class='CrazyUser_Name'><b>Schalkiii</b></a></span></span>
+            </td>
+            <div>由 <a href="userdetails.php?id=999" class='CrazyUser_Name'><b>someone-else</b></a> 发布于 2026-12-02</div>
+        "#;
+        assert_eq!(
+            page_current_user(html),
+            (Some("18687".to_string()), Some("Schalkiii".to_string()))
+        );
+    }
+
+    #[test]
     fn peerlist_reads_seeders_table_only() {
         let html = r#"
             <b>2 做种者</b>
@@ -1177,6 +1220,21 @@ mod tests {
         let summary = parse_peerlist(html, Some("10265"), Some("Schalkiii"));
         assert_eq!(summary.seeders, Some(1));
         assert!(!summary.self_seeding);
+    }
+
+    #[test]
+    fn peerlist_matches_self_name_without_profile_link() {
+        // ubits 会把“自己”的用户名渲染成纯文本，不给主页链接；只按 <a> 找会漏掉。
+        let html = r#"
+            <b>1 做种者</b>
+            <table>
+              <tr><td>Schalkiii</td><td>上海</td><td>100%</td><td>qBittorrent/5.3.0</td></tr>
+            </table>
+            <b>0 下载者</b>
+        "#;
+        let summary = parse_peerlist(html, Some("10537"), Some("Schalkiii"));
+        assert_eq!(summary.seeders, Some(1));
+        assert!(summary.self_seeding);
     }
 
     #[test]

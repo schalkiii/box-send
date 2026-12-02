@@ -2084,7 +2084,7 @@ pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: b
         let site_rules = cfg.coverage.rules_for(&a.site_id);
         let mut prep = match bsend::reseed::prepare_upload(a, &info) {
             Ok(mut p) => {
-                let _ = bsend::reseed::prepare_category_fields(a, &mut p, &info, &site_rules);
+                bsend::reseed::prepare_category_fields(a, &mut p, &info, &site_rules);
                 p
             }
             Err(e) => {
