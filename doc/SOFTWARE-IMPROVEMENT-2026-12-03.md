@@ -2,7 +2,7 @@
 
 ## 结论
 
-本轮走 **测试分支**，只补与审计风险点直接相关的回归，不混做架构重写或功能性改动。基线是 799 条测试，最终 **809 条全绿**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 本轮已在 809 基线重跑通过。代码和文档里可控的问题已经清零；站点审核、tracker 回包、passkey 轮换、第三方夹具脱敏、本地行覆盖率属于外部或环境项，在文末单列，不冒充已清零。
+本轮走 **测试分支**，只补与审计风险点直接相关的回归，不混做架构重写或功能性改动。基线是 799 条测试，最终 **810 条全绿**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 本轮已在 810 基线重跑通过。代码和文档里可控的问题已经清零；站点审核、tracker 回包、passkey 轮换、第三方夹具脱敏、本地行覆盖率属于外部或环境项，在文末单列，不冒充已清零。
 
 ## 1. 覆盖率缺口分析
 
@@ -34,11 +34,12 @@
 | `wait_timeout_error_distinguishes_hidden_tab` | 后台标签明确报错 | `visibilityState=hidden` 的 Kimi 回包 | 报“标签页在后台”，不报普通超时 | 通过 |
 | `stats_with_missing_config_exits_nonzero` | CLI 缺配置不假装成功 | 不存在的配置文件路径 | 非 0 退出，错误可读 | 通过 |
 | `preflight_with_missing_config_exits_nonzero` | 预检缺配置不假装成功 | 不存在的配置文件路径 | 非 0 退出，错误可读 | 通过 |
+| `prune_bluray_hotlink_on_ubits_but_keep_pixhost_poster` | UBits 只保留可用图床 | UBits 简介含 `blu-ray.com` 热链和 pixhost 海报 | UBits 剪掉热链、保留 pixhost；其他站不剪 | 通过 |
 
 ## 3. 测试结果
 
-- `cargo test --workspace`：**809 条全绿**，0 失败、0 忽略。
-  - 核心库 690
+- `cargo test --workspace`：**810 条全绿**，0 失败、0 忽略。
+  - 核心库 691
   - `coverage_e2e` 58
   - `other_version` 2
   - `skip_keywords` 2
@@ -48,12 +49,12 @@
 - `cargo fmt --all -- --check`：通过。
 - `cargo clippy --workspace --all-targets -- -D warnings`：通过；只有第三方 `proc-macro-error2 2.0.1` 的未来兼容提示。
 - 定向回归：`tag_policy` 8 条、`nexusphp::detail::tests` 13 条、`lock` 16 条、`review::tests` 13 条、`cli_smoke` 5 条全部通过。
-- 真实发布回放：ptzone《下一个素熙》、凤凰《金枝欲孽》均发布成功并挂回 qB；pthome 候选 285413 补挂；三条都是 `published_checking_seed`，tracker 未回包，没写成已做种。
+- 真实发布回放：ptzone《下一个素熙》《妇女参政论者》、凤凰《金枝欲孽》、panda《侠女》均发布成功并挂回 qB；pthome 候选 285413 补挂；前四条因 qB 5.3.0 被目标 tracker 拒（`Banned Client` 或 `Anti-Cheater`）仍是 `published_checking_seed`，panda 页面标「未审」已落 `published_awaiting_review`；UBits《绝世天劫》被站点 `Disallowed Content Detected` 拒绝，落 `failed`，没有挂回。
 
 ## 4. 覆盖率提升
 
-- 测试函数从 **799** 到 **809**，净增 **10 条**（标签 3、账号/同伴表 2、锁 1、Kimi 1、CLI 冒烟 2、做种回访 1）。
-- 本轮没有本地行覆盖率数字；不能把“多 10 条”当成行覆盖率提升。CI 的 `--fail-under-lines 77` 仍是硬门槛，下一次 CI 结果才是行覆盖率的权威数字。
+- 测试函数从 **799** 到 **810**，净增 **11 条**（标签 3、账号/同伴表 2、锁 1、Kimi 1、CLI 冒烟 2、做种回访 1、UBits 图床 1）。
+- 本轮没有本地行覆盖率数字；不能把“多 11 条”当成行覆盖率提升。CI 的 `--fail-under-lines 77` 仍是硬门槛，下一次 CI 结果才是行覆盖率的权威数字。
 - 新增用例都可独立运行，无顺序依赖；`cargo test --workspace` 一键执行。
 
 ## 5. 发现并修复的真实问题
@@ -74,7 +75,7 @@
 | A2 `wanted_tags*` 双口径 | 已清零 | 退出生产，只留测试 |
 | A3 LuckPT 中字预检脱节 | 已清零 | 硬拦移到最终 `picked_tags` |
 | A4 `prepare_category_fields` 假 `Result` | 已清零 | 改返回 `()` |
-| A5 文档过期数字/指针 | 已清零 | 809 条、195 条、报告指针已同步 |
+| A5 文档过期数字/指针 | 已清零 | 810 条、197 条、报告指针已同步 |
 | A6 测试缺口 | 代码侧已清零 | 标签/Kimi/CLI 已补；GUI 真实窗口保留 |
 | A7 上传页未覆盖 | 未清零（外部） | cspt 无权限、hdbao 500、gtk 窗口、hdfans 502、sbpt 超时 |
 | A8 历史 passkey | 未清零（需用户） | haidan/hdsky/pter 轮换；历史重写未执行 |
@@ -85,8 +86,8 @@
 | A13 候选区挂回 | 已清零 | pthome 285413 已挂回 qB |
 | A14 做种回访降级 | 已清零 | 保留已确认状态 + 1 条回归；sbpt 21667 已按备份恢复 |
 | `manual_check_pending` | 已归 0 | 候选补挂后从 1 变 0 |
-| `published_awaiting_review` | 63 条（等站点） | 不是代码问题，按轮回访 |
-| `published_checking_seed` | 9 条（等 tracker/站点） | 明细见洁癖报告，不写成已做种 |
+| `published_awaiting_review` | 64 条（等站点） | 不是代码问题，按轮回访；panda 142727 已加入 |
+| `published_checking_seed` | 4 条（等 tracker/站点） | ptzone 198693、ptzone 198707、凤凰 39719、pthome 285413；qB 5.3.0 被 tracker 拒，明细见洁癖报告，不写成已做种 |
 | `pending_offers` | 1 条（青蛙 Poirot） | 站点要求 `offers.php` 候选，程序不自动提交 |
 
 ## 7. 完成判据自查

@@ -2,18 +2,18 @@
 
 ## 结论
 
-本轮做了两遍知识收尾：第一遍在标签判据改动后，第二遍在 Project Audit、修复和软件改进之后，收尾自查时又发现并修了“做种回访把已确认状态打回待确认”的降级问题。最终基线是 **809 条测试全绿**，`bsend stats` 为 **44 个站、去重后 195 条**，`manual_check_pending` 已归 0；代码、运行态、文档、规则和记忆已经对过一遍，本轮改动和三份报告已提交（提交信息 `fix: 修标签判据、账号识别与做种回访降级`），工作区干净。
+本轮做了两遍知识收尾：第一遍在标签判据改动后，第二遍在 Project Audit、修复和软件改进之后，收尾自查时又发现并修了“做种回访把已确认状态打回待确认”的降级问题。最终基线是 **810 条测试全绿**，`bsend stats` 为 **44 个站、去重后 197 条**，`manual_check_pending` 已归 0；代码、运行态、文档、规则和记忆已经对过一遍。当前还有 4 条做种待确认、6 条失败记录、1 条候选入口和 2 条站上已消失，属于站点/客户端或人工决定项，不能靠代码清零；本轮新发 ptzone《妇女参政论者》和 panda《侠女》，并复核了 qB 5.3.0 被 ptzone、凤凰、pthome 拒绝的现场。
 
 ## 事实矩阵
 
 | 事实面 | 状态 | 依据 |
 | --- | --- | --- |
-| 代码 | committed-and-verified | `HEAD` 是本轮提交 `fix: 修标签判据、账号识别与做种回访降级`；`master` 与 `origin/master` 提交前同步、提交后待推送；809 条测试、格式检查、Clippy 全部通过 |
-| 运行态 | verified-current | 配置 148 个源站、46 个自动发种站；`bsend stats` 44 个站、195 条；`reseeded=170`、`published_awaiting_review=63`、`published_checking_seed=9`、`pending_offers=1`、`manual_check_pending=0` |
-| 文档 | committed | `README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 已同步 809 条、195 条、本轮新发和 A11–A14；三份新报告已随本轮提交落盘 |
-| 规则 | verified-current | `AGENTS.md` 已补账号识别、同伴表纯文本、已确认做种不降级、HDR 否定词、原盘结构、`existed` 候选区六条规则；与 `tags.rs`、`nexusphp/detail.rs`、`review.rs` 的实际行为一致 |
+| 代码 | verified-current（待提交） | 当前 HEAD 仍是 `fix: 修标签判据、账号识别与做种回访降级`；UBits 图床拦截和本轮文档在本轮工作区，尚未提交；810 条测试、格式检查、Clippy 全部通过 |
+| 运行态 | verified-current | 配置 148 个源站、46 个自动发种站；`bsend stats` 44 个站、197 条；`reseeded=176`、`published_awaiting_review=64`、`published_checking_seed=4`、`pending_offers=1`、`manual_check_pending=0`、`failed=6`、`gone_from_site=2` |
+| 文档 | 已同步，待提交 | `README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 已同步 810 条、197 条、本轮新发和 qB 5.3.0 拒绝原因；三份新报告已落盘 |
+| 规则 | verified-current | `AGENTS.md` 已补账号识别、同伴表纯文本、已确认做种不降级、HDR 否定词、原盘结构、`existed` 候选区六条规则，并把凤凰加入 qB 5.3.0 拒绝名单；与 `tags.rs`、`nexusphp/detail.rs`、`review.rs` 的实际行为一致 |
 | 记忆 | verified-current（只读） | 现有偏好仍准确；本轮没有新增或修改长期记忆 |
-| 工作区 | clean | 只有 `master` 一个分支、一个工作树；忽略目录为 `.pytest_cache/`、`.ruff_cache/`、`.workbuddy/`、`rust/.pytest_cache/`、`rust/target/`；没有 `artifacts/` |
+| 工作区 | dirty（仅本轮改动） | `master...origin/master [ahead 1]`；未提交 `reseed/form.rs`、`reseed/tests.rs` 和本轮文档；无 `bsend-state.lock` |
 
 ## 这轮经验
 
@@ -27,6 +27,8 @@
 8. **当前账号不一定在“欢迎回来”后面。** NexusPHP 的 `#userlink`、`#curuser` 都可能包当前账号；同伴表里自己也可能没有主页链接，只剩纯文本显示名。
 9. **`existed` 不一定是正式种子。** pthome 的候选区也会回“该种子已存在”；先查 `offers.php` 和 `details.php`，候选也要下载、核对 pieces、挂回 qB，不能停在 `manual_check_pending`。
 10. **“本轮没看到”不等于“已经掉种”。** 站点同伴表有统计延迟，回访不能把上一轮已确认的 `reseeded` / `assisted` 无条件改回 `Verifying`；状态收尾要保留已有证据。sbpt 21667 就是被旧逻辑误降级的现场，已按备份恢复。
+11. **tracker `status=1` 不一定是没回包，可能是客户端被拒。** qB 5.3.0 在 ptzone、凤凰回 `Banned Client`，在 pthome 回 `Anti-Cheater: You may use Aria2`；种子已挂回、校验 100% 也不能写已做种。先直接请求 announce，确认原因后再决定换客户端，不能反复重投。
+12. **图床规则要落到站点边界。** UBits 只认 pixhost，`blu-ray.com` 热链海报即使本机能打开也要剪；这条只在 UBits 生效，不能扩大到所有站，否则会误删正常海报。
 
 ## 改动
 
@@ -37,24 +39,22 @@
 - `rust/crates/bsend/src/kimi.rs`：后台标签页 `visibilityState=hidden` 的明确提示和测试。
 - `rust/crates/bsend-cli/tests/cli_smoke.rs`：补 `stats`、`preflight` 缺配置两条。
 - `rust/crates/bsend/src/review.rs`：新增 `unconfirmed_status`，同伴表本轮没看到自己时保留已确认的 `reseeded` / `assisted`；新增 `peerlist_miss_does_not_downgrade_confirmed_seeding_status`；按备份恢复 sbpt 21667《坠入》。
-- 文档：`README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 同步 809 条测试、195 条发种、本轮 ptzone/凤凰/pthome 记录和 A11–A14。
+- `rust/crates/bsend/src/reseed/form.rs`、`reseed/tests.rs`：UBits 的 `blocked_image_host` 增加 `blu-ray.com` 拦截；新增 `prune_bluray_hotlink_on_ubits_but_keep_pixhost_poster`。
+- 文档：`README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 同步 810 条测试、197 条发种、本轮 ptzone/凤凰/pthome/panda 新发、qB 5.3.0 拒绝原因和星陨阁 403 复测。
 - 报告：`doc/AUDIT-REPORT-2026-12-03.md` 增加 A11–A14 和执行记录；`doc/SOFTWARE-IMPROVEMENT-2026-12-03.md` 记录测试分支的问题清零；本报告重写为最终版。
 
 ## 遗留
 
-- **已提交**：本轮代码、文档和三份报告都已提交（提交信息 `fix: 修标签判据、账号识别与做种回访降级`）；提交后工作区干净，推送另行执行。
-- **`published_awaiting_review=63`**：等站点审核，当前不能用代码强制收口；下一轮按站点回访。
-- **`published_checking_seed=9`**：
-  - sbpt [21690](https://sbpt.link/details.php?id=21690)：tracker 3、同伴表 2，没看到自己。
-  - sbpt [21653](https://sbpt.link/details.php?id=21653)：tracker 1、同伴表 0。
-  - 凤凰 [39719](https://pt.521.best/details.php?id=39719)：新发，tracker 未回包。
-  - novahd [229162](https://pt.novahd.top/details.php?id=229162)：tracker `status=1`，测试端口 6881 被站点列黑名单。
-  - 龙之家 [49362](https://www.dragonhd.xyz/details.php?id=49362)：tracker 未回包。
-  - 咖啡 [142798](https://kufei.org/details.php?id=142798)：tracker 未回包。
-  - railgun [61140](https://bilibili.download/details.php?id=61140)：tracker `status=1`，测试端口 6881 被站点列黑名单。
-  - ptzone [198693](https://ptzone.xyz/details.php?id=198693)：新发，tracker 未回包。
-  - pthome [285413](https://www.pthome.net/details.php?id=285413)：候选补挂，tracker 未回包。
-- **`pending_offers=1`**：青蛙 Poirot 294GB 合集，站点要求走 `offers.php` 候选入口；程序没有自动提交候选页，青蛙 cookies 本轮访问 `offers.php` 回登录页。
+- **提交状态**：`HEAD` 仍是 `5953ed6 fix: 修标签判据、账号识别与做种回访降级`；UBits 图床拦截、本轮站点结果和文档尚未提交；`master...origin/master [ahead 1]`，推送仍受代理/网络阻塞。
+- **`published_awaiting_review=64`**：等站点审核，当前不能用代码强制收口；panda [142727](https://pandapt.net/details.php?id=142727)《侠女》已加入，下一轮按站点回访。
+- **`published_checking_seed=4`**：
+  - ptzone [198693](https://ptzone.xyz/details.php?id=198693)：tracker 直接回 `Banned Client`，qB 5.3.0 不在允许列表。
+  - ptzone [198707](https://ptzone.xyz/details.php?id=198707)：同上，新发《妇女参政论者》。
+  - 凤凰 [39719](https://pt.521.best/details.php?id=39719)：同上，新发《金枝欲孽》。
+  - pthome [285413](https://www.pthome.net/details.php?id=285413)：tracker 直接回 `Anti-Cheater: You may use Aria2`，候选补挂。
+- **已收口**：sbpt 21690、sbpt 21653、novahd 229162、dragonhd 49362、railgun 61140、kufei 142798、pthome 285413 以外的一批已在 2026-12-03 批量回访确认做种；`reseeded` 从 171 升到 176。
+- **`failed=6`**：lajidui《迷失》Too many pieces、haoxue 检索 404、sbpt《星战前传2》本地清单读不到、xingyunge《伪装者》上传 403、luckpt/ptba《脱罪大师》源站没有；其中 xingyunge 本轮复测仍 403，不继续重投，其余保留现场原因。
+- **`pending_offers=1`**：青蛙 Poirot 294GB 合集，站点要求走 `offers.php` 候选入口；程序没有自动提交候选页，青蛙 cookies 访问 `offers.php` 回登录页。
 - **`gone_from_site=2`**：熊猫 [141276](https://pandapt.net/details.php?id=141276)、麒麟 [479362](https://www.hdkyl.in/details.php?id=479362)；qB 里仍挂该站 tracker，删不删由人决定。
 - **公开 Git 历史 passkey**：haidan、hdsky、pter 的历史夹具仍有真实形态值，需要用户在三个站点轮换；历史重写要单独确认。
 - **第三方夹具**：`Tests/BoxSendTests/Fixtures/` 下 76 个含 `userdetails.php?id=` 的页面快照未大规模脱敏；后续新增夹具先脱敏。

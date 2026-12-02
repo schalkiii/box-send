@@ -2982,8 +2982,9 @@ pub(super) fn blocked_image_host(src: &str, site_url: &str) -> bool {
     if global.iter().any(|h| lower.contains(*h)) {
         return true;
     }
-    // UBits 审核明确报过 imgbox 图床域名失效；该站只认 pixhost。
-    if site_url.contains("ubits") && lower.contains("imgbox.com") {
+    // UBits 审核明确报过 imgbox 图床域名失效；该站只认 pixhost，外站热链海报也不要带过去。
+    if site_url.contains("ubits") && (lower.contains("imgbox.com") || lower.contains("blu-ray.com"))
+    {
         return true;
     }
     false

@@ -3291,6 +3291,24 @@ fn prune_imgbox_on_ubits_but_not_other_sites() {
 }
 
 #[test]
+fn prune_bluray_hotlink_on_ubits_but_keep_pixhost_poster() {
+    let html = concat!(
+        r#"<img src="http://www.blu-ray.com/images/movies/covers/3_front.jpg">"#,
+        r#"<img src="https://img3.pixhost.to/images/1/poster.jpg">"#,
+    );
+    let (out, n) =
+        prune_dead_images_with_site(html, "https://ubits.club/upload.php", &mut |_| true);
+    assert_eq!(n, 1, "{out}");
+    assert!(!out.contains("blu-ray.com"), "{out}");
+    assert!(out.contains("pixhost.to"), "{out}");
+
+    let (out2, n2) =
+        prune_dead_images_with_site(html, "https://qingwapt.com/upload.php", &mut |_| true);
+    assert_eq!(n2, 0);
+    assert!(out2.contains("blu-ray.com"));
+}
+
+#[test]
 fn prune_bbcode_hotlink_keeps_pixhost() {
     let text = "正文[img]https://hdsky.me/a.jpg[/img][img=200x100]https://img3.pixhost.to/images/1/a.jpg[/img]";
     let (out, n) =
