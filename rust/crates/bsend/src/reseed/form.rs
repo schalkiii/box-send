@@ -2342,6 +2342,7 @@ pub(super) fn fill_selects(fields: &mut Vec<Field>, page: &str, info: &ReleaseIn
         let mut relevant_seen = false;
         let mut filled_seen = false;
         let mut ambiguous_tok: Option<String> = None;
+        let mut audio_other_note: Option<String> = None;
         for fname in &names {
             let cur = field_lookup(fields, fname).unwrap_or("").to_string();
             if !cur.is_empty() && cur != "0" {
@@ -2457,10 +2458,30 @@ pub(super) fn fill_selects(fields: &mut Vec<Field>, page: &str, info: &ReleaseIn
                     }
                 }
             }
+            // DDP/E-AC-3 在部分站点的音频下拉里没有独立档（ptcafe、ptlgs 实测只有
+            // AAC/AC3/Other）。这时不能冒充 AC3，也不能留空卡住发布门禁；有 Other
+            // 就按 Other 提交，让审核从 MediaInfo 看真实音轨。
+            let has_ddp = tokens
+                .iter()
+                .any(|t| matches!(norm_token(t).as_str(), "eac3" | "ddp" | "dd+" | "ec3"));
+            if picked.is_none() && *prefix == "audiocodec_sel" && has_ddp {
+                if let Some(v) = match_option(&options, "Other")
+                    .or_else(|| match_option(&options, "其他"))
+                    .or_else(|| match_option(&options, "其它"))
+                {
+                    picked = Some(v);
+                    audio_other_note.get_or_insert_with(|| {
+                        format!("{fname}：站点没有 DDP/E-AC-3 档，按「Other」提交（不冒充 AC3）")
+                    });
+                }
+            }
             if let Some(v) = picked {
                 set_field(fields, fname, v);
                 filled_seen = true;
             }
+        }
+        if let Some(note) = audio_other_note {
+            notes.push(note);
         }
         // 只有一组都没配对时才点名；歧义与「标签没配对」分开说
         if tokens.is_empty() || filled_seen || !relevant_seen {
@@ -3637,13 +3658,47 @@ fn strip_cross_site_boilerplate_field(prep: &mut PreparedUpload) {
     };
     let cur = field_lookup(&prep.fields, field).unwrap_or("").to_string();
     let (next, removed) = strip_cross_site_boilerplate(&cur, &prep.form_url);
-    if removed == 0 {
+    let (next, stray_closers) = drop_unmatched_quote_closers(&next);
+    if removed == 0 && stray_closers == 0 {
         return;
     }
     set_field(&mut prep.fields, field, next);
-    prep.select_notes.push(format!(
-        "简介删掉 {removed} 段源站免责声明/保种提示（跨站复制清洗）"
-    ));
+    if removed > 0 {
+        prep.select_notes.push(format!(
+            "简介删掉 {removed} 段源站免责声明/保种提示（跨站复制清洗）"
+        ));
+    }
+    if stray_closers > 0 {
+        prep.select_notes.push(format!(
+            "简介清掉 {stray_closers} 个多余的 [/quote] 结束标签"
+        ));
+    }
+}
+
+/// 删掉没有对应开标签的 `[/quote]` 行。
+/// HTML 转 BBCode 时，有些源站会多带一个闭合标签；留在简介开头会被目标站原样显示。
+pub(super) fn drop_unmatched_quote_closers(descr: &str) -> (String, usize) {
+    let mut kept = Vec::new();
+    let mut depth = 0usize;
+    let mut removed = 0usize;
+    for line in descr.lines() {
+        let opens = line.matches("[quote]").count();
+        let closes = line.matches("[/quote]").count();
+        if line.trim() == "[/quote]" && depth == 0 {
+            removed += 1;
+            continue;
+        }
+        depth = depth.saturating_add(opens).saturating_sub(closes);
+        kept.push(line);
+    }
+    let mut out = kept.join("\n");
+    if removed > 0 {
+        while out.contains("\n\n\n") {
+            out = out.replace("\n\n\n", "\n\n");
+        }
+        out = out.trim().to_string();
+    }
+    (out, removed)
 }
 
 /// 删掉从别的站点复制过来的免责声明/保种提示。只处理 `[quote]...[/quote]`

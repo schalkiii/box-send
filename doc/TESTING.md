@@ -85,8 +85,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-02 当前基线**：`cargo test --workspace` 共 **783 条**全绿
-（核心库 667、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+**2026-12-02 当前基线**：`cargo test --workspace` 共 **788 条**全绿
+（核心库 672、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
 CLI 29、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，

@@ -29,6 +29,10 @@
 
 ### Fixed
 
+- **熊猫 DIY 发布自动补勾 DIY 标签（2026-12-02）**：标题或副标题明写 `DIY` 时，`wanted_tags_for_site` 对熊猫补 `DIY` 标签；142607《怪宴》因漏勾被 NoCaps 退审，编辑页补勾后拒绝标记消失，标签变为 `DIY` + `中字`。其他站和普通发布不跟着变，新增 `panda_diy_release_adds_diy_tag` 回归测试。
+- **上传成功但回包仍是上传表单时按未确认处理（2026-12-02）**：站点已经建种、回包却不跳详情页也不给成功提示时，旧逻辑会当成“必填字段缺失”直接记失败；现在按未确认发布处理，再用发布名 + 总大小站内核对，红豆饭 288554 的现场不会再被误判。
+- **站点没有 DDP/E-AC-3 档时音频回退 Other（2026-12-02）**：咖啡、劳改所的音频下拉只有 AAC/AC3/Other，DDP 标题原来会卡在 `audiocodec_sel` 未选；现在有 `Other/其他/其它` 就选它，并在审阅提示“不冒充 AC3”，普通 DD 不触发。
+
 - **tracker 拒绝客户端不再写成普通报错（2026-12-02）**：`tracker_status_note` 以前只按 status=4 输出“tracker 报错：Banned Client”，看不出是站点拒绝当前客户端。现在先认 `Banned Client` / `Anti-Cheater` / “客户端被禁用/禁止”，直接写“tracker 拒绝当前客户端（原因），换站点允许的客户端后再试”；status=2 仍优先，避免别站 tracker 的拒绝字样盖过目标站已回包。只改提示文案和判定复用，不把这类格子记成已做种，也不触发重投。扩展原有 tracker 快照单测；全 workspace 仍 758 条。
 
 - **GitHub Actions 的 EXE001 失败收口（2026-12-02）**：`2fe505a` 的 scripts 任务在 Linux 上把 16 个带 shebang 的 Python 脚本判成 `EXE001`（shebang 存在但文件在 Git 索引里不是可执行），当时 Windows 本地 Ruff 看不出来。批量补过可执行位后又清出剩余两处：`scripts/ci-check.sh` 和 `windows/make_icon.py` 现在是 100755。新增 `scripts/tests/test_script_modes.py`，直接查 `git ls-files -s` 和 `git grep`，带 shebang 的文件不是 100755 就在本地和 CI 一起失败，不再等 Linux 任务才发现。Python 行为测试 **67 条**全绿，Ruff `EXE001` 单独复跑通过。

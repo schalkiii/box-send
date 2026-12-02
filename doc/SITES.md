@@ -532,7 +532,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | 站点 | 详情页 | 内容 | 实际提交字段 | qB hash | 当前状态 |
 | --- | --- | --- | --- | --- | --- |
 | 麒麟 qilin | https://www.hdkyl.in/details.php?id=483983 | 《伪装者 The Disguiser 2015 S01 1080p HDTV x264 AAC-JING》 | `TV Series/电视剧`、`Earlier/更早`、`HDTV`、`H.264/AVC`、`AAC`、`1080p/1080i`、`CN/中国`、`Other`、`国语/完结` | `1f902d4391b772de0c80f76d836cda7e5d0ea608` | 页面 `title="未审"`；发布时站点页 1 做种者 / 8 下载者，qB tracker `status=1`、`uploaded=0`；覆盖 `verifying` |
-| 熊猫 panda | https://pandapt.net/details.php?id=142607 | 《怪宴 Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome》 | `type=401`、`source_sel=1`、`medium_sel=1`、`codec_sel=1`、`audiocodec_sel=3`、`standard_sel=1`、`team_sel=5 Other`、`tags=中字`、4 张图 | `4592b7d4b381f7ad1efedcec8847444ac2e0bcf7` | 页面审核状态未取到（抓取时连接被重置）；qB `stalledUP`、progress 1、tracker `status=1`；覆盖 `verifying` |
+| 熊猫 panda | https://pandapt.net/details.php?id=142607 | 《怪宴 Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome》 | `type=401`、`source_sel=1`、`medium_sel=1`、`codec_sel=1`、`audiocodec_sel=3`、`standard_sel=1`、`team_sel=5 Other`、`tags=中字`、4 张图 | `4592b7d4b381f7ad1efedcec8847444ac2e0bcf7` | 2026-12-02 被 NoCaps 退审，原因“勾选DIY标签”；编辑页补勾 `tags[4][]=4` 后，页面拒绝标记消失，标签变为 `DIY` + `中字`；qB progress 1、tracker `status=1`；覆盖 `published_checking_seed`。代码侧 `wanted_tags_for_site` 对熊猫标题/副标题含 DIY 的发布补 `DIY` |
 | 红豆饭 hdfans | http://hdfans.org/details.php?id=288525 | 《女权之声 Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | `medium_sel=22 BD DIY`、`processing_sel=3 UK/英国`、`team_sel=29 Audies`、`codec_sel=1`、`audiocodec_sel=4`、`standard_sel=3`、`tags=中字` | `9981ec663de84f324a123a9eb5fc021d1a5416b6` | 上传回包没有跳详情页，按名称 + 总大小站内核对到 288525，随后 `bsend pull` 挂回；详情页 0 做种者 / 5 下载者，tracker `status=1`；覆盖 `verifying` |
 | 1PTBA ptba | https://1ptba.com/details.php?id=108586 | 同上 | `source_sel=19 Blu-ray/DIY`、`medium_sel=19 Blu-ray/DIY`、`processing_sel=1 Raw`、`team_sel=5 Other`、`tags=中字` | `d262be3a51b255e3e43bde0d8b3c31f54c820026` | 页面显示 `通过`；详情页 0 做种者 / 0 下载者，tracker `status=1`；覆盖 `verifying` |
 | 青蛙 qingwa | https://qingwapt.com/details.php?id=209538 | 《弥留之国的爱丽丝 Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | `type=402`、`source_sel=7 WEB-DL`、`codec_sel=6`、`audiocodec_sel=16`、`standard_sel=7`、`team_sel=5 Other`、`tags=中字/完结`、4 张图 | `65d0313e0b6d6724d1ba55d08c4a6000ada2aec7` | 2026-12-02 晚回访：审核结束，qB 校验 100%，站点同伴表 3 个做种者并看到当前账号；覆盖 `reseeded`，已确认 |
@@ -540,6 +540,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 **这轮补的站点字段映射**
 
 - 熊猫 `team_sel` 默认「请选择一项」，源组不是熊猫自家组时选 `Other=5`；新增 `fill_panda_quality_fields`。
+- 熊猫标题/副标题明写 `DIY` 时，`wanted_tags_for_site` 补 `DIY` 标签；退审 142607 就是漏了这个标签，补勾后页面拒绝标记消失。
 - 红豆饭的质量档是「BD原盘 / BD DIY / BD Remux / 1080P/i压制」，通用按 `Blu-ray` 词元配不上；新增 `fill_hdfans_quality_fields`，按标题的 DIY/Remux/UHD 和简介产地补 `medium_sel`、`processing_sel`、`team_sel`。`release_group` 同时支持 `-DIY@Audies` 这种 `@` 后面的组名。
 - 1PTBA 的 `source_sel` / `medium_sel` 有独立的 `Blu-ray/DIY` 档，`processing_sel` 是 `Raw/Encode`；新增 `fill_ptba_quality_fields`，DIY 标题落 `19`，源盘类落 `Raw`，源组不在站内落 `Other`。
 - 青蛙 `team_sel` 没有默认值，源组不是 FROG/FROGE/FROGWeb 等驻站组时选 `Other=5`；新增 `fill_qingwa_quality_fields`。
