@@ -85,10 +85,10 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-03 当前基线**：`cargo test --workspace` 共 **813 条**全绿
-（核心库 694、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+**2026-12-03 当前基线**：`cargo test --workspace` 共 **814 条**全绿
+（核心库 694、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 30、`cli_smoke` 5、GUI 22）；`cargo fmt --all -- --check` 和
-`cargo clippy --workspace --all-targets -- -D warnings` 都通过。2026-12-03 晚又补 2 条北洋园 `cname` 回归和 1 条 hdfans 地区档回归，核心库从 691 到 694，全量 813。GUI 的
+`cargo clippy --workspace --all-targets -- -D warnings` 都通过。2026-12-03 晚又补 2 条北洋园 `cname` 回归、1 条 hdfans 地区档回归和 1 条账号识别失败保留已确认做种的回归，核心库从 691 到 694，`coverage_e2e` 从 58 到 59，全量 814。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。2026-12-02 新增 `preflight` 的 CLI 参数测试，
 覆盖 `--draft`、`--site` 和 `--json` 的组合；同一条审阅渲染测试还补了
