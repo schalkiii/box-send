@@ -4519,6 +4519,42 @@ fn dragonhd_adds_year_series_and_other_team() {
 }
 
 #[test]
+fn qingwa_moves_series_marker_before_year() {
+    let info = ReleaseInfo {
+        name: "Alice.in.Borderland.2020.S01.2160p.NF.WEB-DL.DDP5.1.H.265".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        title_for_site(&info, "qingwa"),
+        "Alice.in.Borderland.S01.2020.2160p.NF.WEB-DL.DDP5.1.H.265"
+    );
+    assert_eq!(
+        title_for_site(&info, "novahd"),
+        "Alice.in.Borderland.S01.2020.2160p.NF.WEB-DL.DDP5.1.H.265"
+    );
+}
+
+#[test]
+fn city13_fills_region_in_processing_field() {
+    let info = ReleaseInfo {
+        name: "Mad.Men.S01-S07.2007-2014.1080p.Blu-ray.x265.AC3￡cXcY@FRDS".into(),
+        descr: "◎国　　家　美国".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="text" name="name" value="">
+<select name="processing_sel[4]"><option value="0">请选择一项</option><option value="1">中国（含港澳台）</option><option value="2">日本</option><option value="3">泰国</option><option value="4">印度</option><option value="5">韩国</option><option value="6">欧美</option><option value="7">Other（其他）&#8203;</option></select>
+</form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "city13");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "processing_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("6")
+    );
+}
+
+#[test]
 fn picked_tags_use_wanted_label_not_form_value() {
     // luckpt form values are numeric; picked_tags must keep the requested label
     // ("中字"), otherwise enforce_chinese_sub_tag reports a checked tag as missing.
