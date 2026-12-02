@@ -572,6 +572,50 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tracker 状态是 62 个 `status=1`、6 个 `status=2`、1 个 `status=4`；说明 `status=1` 是 qB 公告队列积压的全局现象，不是这 8 条新种被单站拒绝。新种校验 100% 后先记 `verifying`，等 qB 排到公告、站点同伴表看到自己再改 `seeded_confirmed`；不能因为页面显示 0 做种者就写成失败。
 
+### 2.20 2026-12-02 续测：城市 13、HDVideo、Tey，以及青蛙标题修正
+
+这一轮先处理了青蛙 209538 的退审：站点明确要求「季集(Sxx) 必须在年份之前」，已在站点编辑页把标题从 `Alice in Borderland 2020 S01 ...` 改成 `Alice in Borderland S01 2020 ...`，其他字段原样保留；站点提示修改后自动进入待审队列，覆盖从 `review_rejected` 改为 `pending_review`。代码侧新增 `move_series_before_year`，对 `qingwa` 的标题在构造表单时先调整顺序，单测 `qingwa_moves_series_marker_before_year` 覆盖。
+
+| 站点 | 详情页 | 内容 | 实际提交字段 | qB hash | 当前状态 |
+| --- | --- | --- | --- | --- | --- |
+| 城市 13 city13 | https://13city.org/details.php?id=88756 | 《广告狂人 S01-S07 Mad Men 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS》 | `type=402`、`medium_sel=7 Encode`、`codec_sel=2 HEVC`、`audiocodec_sel=12 DD/AC3`、`standard_sel=3 1080p`、`team_sel=6 FRDS`、`processing_sel=6 欧美`、标签「中字/完结」、13 张图 | `2f85d4afa40028240162ef58726f6d801e20a2c4` | 站点已收下，页面 `未审`；上传回包未识别，按名称+总大小站内核对到 88756；qB 校验 100%，但 tracker 直接回 `Banned Client`（13city 只允许 uTorrent / Deluge / Transmission 等，qB 5.3.0 不在列表），站点同伴表 0 做种者 / 2 下载者；覆盖 `pending_review` |
+| HDVideo hdvideo | https://hdvideo.top/details.php?id=79402 | 《伪装者 The Disguiser 1080p HDTV x264 AAC-JING》 | `type=402`、`medium_sel=16 UHDTV/HDTV`、`codec_sel=7 AVC/H.264`、`audiocodec_sel=21 AAC`、`standard_sel=8 1080p`、标签「完结/国语/中字」、3 张图 | `de3b5821e5d423f766cbc8700bf1c5fb1a643a92` | 发布成功；站点自带两条同站 announce，`hdvideo.top/announce.php` 直接回 `Banned Client`，已从该 qB 种子移除，保留可用的 `tracker.hdvideo.top`；qB 仍 `status=1`，站点同伴表 0 做种者 / 1 下载者，未确认做种；覆盖 `verifying` |
+
+**Tey 没发成**：两条草稿《大侦探波洛 S01-S13》和《周星驰合集》都是 Blu-ray 编码，但 Tey 的 `medium_sel[4]` 只有 `WEB-DL / HDTV / DVDR / CD / Track`，没有 Blu-ray 或 Encode 档；预检 G2 直接阻断，不能为了过审硬选 WEB-DL，未上传、未挂回。
+
+**这轮补的代码和字段**
+
+- `fill_city13_quality_fields`：城市 13 的 `processing_sel[4]` 实际是地区（中国/日本/泰国/印度/韩国/欧美/Other），不是处理方式；只在选项确实是地区时按简介 `◎国 家 美国` 选 `欧美=6`，不硬塞。新增 `city13_fills_region_in_processing_field`。
+- `move_series_before_year`：青蛙标题把 `Sxx` 移到年份前，已用于 qingwa 的 `title_for_site`；新增 `qingwa_moves_series_marker_before_year`。
+- 城市 13 的 `medium_sel=7` 是 Encode、`team_sel=6` 是 FRDS，已按详情页复核；HDVideo 的 `medium_sel=16`、`codec_sel=7`、`audiocodec_sel=21`、`standard_sel=8` 也是站点实际选项，不是通用值。
+
+**qB 客户端限制**
+
+- 13city 的 FAQ 只列 Azureus、uTorrent、BitTorrent、Deluge、Rufus、Transmission、rTorrent，qBittorrent 不在允许列表；tracker 对 `qBittorrent/5.3.0` 直接回 `Banned Client`。
+- HDVideo 的 `hdvideo.top/announce.php` 同样回 `Banned Client`，但 `tracker.hdvideo.top/announce.php` 直接用脚本请求能回包；qB 仍卡在 `status=1`，先保留可用 tracker，下一轮看是否只是公告队列。
+- 这两条都说明「站点收下种子」不等于「qB 能在这个站做种」；覆盖记录不能只写 `seeded_confirmed`。
+
+### 2.21 2026-12-02 低发种站续测：Railgun、Lajidui、NovaHD，Xingyunge 403
+
+| 站点 | 详情页 | 内容 | 实际提交字段 | qB hash | 当前状态 |
+| --- | --- | --- | --- | --- | --- |
+| Railgun railgun | https://bilibili.download/details.php?id=61140 | 《伪装者 The Disguiser 1080p HDTV x264 AAC-JING》 | `type=402`、`medium_sel=5 HDTV`、`codec_sel=1 AVC`、`audiocodec_sel=7 AAC`、`standard_sel=2 1080p`、标签「中字/国语」、3 张图 | `58eed7219cf8ed9b2f6994b5bdeb7cdfec86db82` | 发布成功；qB 校验 100%，tracker 仍 `status=1`（尚未联系），直接请求 tracker 可回包（`complete 0 / incomplete 0`，测试端口 6881 被站点列入黑名单）；站点同伴表 0 做种者 / 1 下载者，未确认做种；覆盖 `verifying` |
+| Lajidui lajidui | https://pt.lajidui.top/details.php?id=86573 | 《鬼妈妈 Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE》 | `type=405`、`medium_sel=1 Blu-ray`、`codec_sel=1 AVC`、`audiocodec_sel=9 DTS-HD MA`、`standard_sel=1 1080p`、`team_sel=5 Other`、`source_sel=1`、5 张图 | `ee98f73a750146b05b7a25554a4639b59add28dc` | 发布成功，站点页面标「未审」；qB 校验 100%，tracker 仍 `status=1`，直接请求 tracker 可回包（`complete 0 / incomplete 0`）；站点同伴表 0 做种者 / 2 下载者，未确认做种；覆盖 `pending_review` |
+| NovaHD novahd | https://pt.novahd.top/details.php?id=229162 | 《Alice in Borderland S01 2020 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | `type=402`、`medium_sel=11`、`codec_sel=6`、`audiocodec_sel=9`、`standard_sel=5`、标签「中字/完结」、4 张图 | `70ea9cb3b6cfcb8343ea779bd55dd94e1074573d` | 发布成功，站点无审核标记；标题按站内习惯改为 `S01 2020`；qB 校验 100%，tracker 仍 `status=1`，直接请求 tracker 可回包（`complete 0 / incomplete 0`）；站点同伴表 0 做种者 / 0 下载者，未确认做种；覆盖 `verifying` |
+
+**没发成的两条**
+
+- **Lajidui《迷失 S01-S06》**：`takeupload.php` 回「Too many pieces」，未发布、未挂回；同站改发体积更小的《Coraline》BD50 成功。Lajidui 的覆盖格记 `failed`，不再反复重试这条大合集。
+- **Xingyunge《伪装者》**：上传页 GET 正常（HTTP 200，49,903 字节），`takeupload.php` POST 返回 HTTP 403（未识别返回）；站内搜索只有 2160p WEB-DL 等版本，没有这条 1080p HDTV 版，确认未发布、未挂回。覆盖格记 `failed`，先不动代码，后续复测是否为站点 WAF/频率限制。
+
+**这轮补的标题规则**
+
+- `title_for_site` 现在对 `qingwa` 和 `novahd` 都把 `Sxx` 移到年份前：`Alice in Borderland 2020 S01 ...` → `Alice in Borderland S01 2020 ...`。NovaHD 站内现有同剧标题都是这个顺序，实际发出去的详情页标题已确认正确；单测 `qingwa_moves_series_marker_before_year` 同时覆盖两站。
+
+**qB 公告队列观察**
+
+- 本轮新加的 Railgun、Lajidui、NovaHD 三条在 qB 里都是 `progress=1`、`state=stalledUP`，tracker `status=1`（尚未联系），强制 reannounce、暂停再恢复、等 60 秒都没有变成 `status=2`；直接请求三个 tracker 都能正常回包。说明不是站点拒绝，更像 qB 在 4 万多条种子下的公告队列积压，后续 followup 继续复核，暂不把这三条记成 `seeded_confirmed`。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
@@ -750,6 +794,10 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 关站或换形态 | momentpt、ptlao、movie52、yinghua | 告别页、404、域名解析失败 | 已从暂停名单摘除，保持 `enabled:false`，备注写 `statusNote` |
 | 源站故障/过载 | aling、hdu | aling 首页/登录页/上传页全 HTTP 500（`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站报错，不是 WAF）；hdu 四个页面都回 200 但都是 253–264 字节「服务器负载过高，正在重试，请稍后...」刷新壳，页面上的 `[EASY-UPLOAD]` 是本机浏览器扩展注入，不是站点组件 | 待恢复后复测，不伪造字段 |
 | 代理可达、等发布窗口 | gtk | 配该站 `overrides.proxy` 后走代理链路可达；波洛合集站内真重复不重发，知否字段补齐但 User 等级限周六 12:00–周日 23:59 发布，等窗口；站内已有 5 个其他版本知否，有判重风险 | 已临时加进 `autoReseedSites`，窗口内再发，见 2.9 |
+| 客户端被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换允许的客户端前只记 `pending_review`/`verifying` |
+| 缺媒介档 | tey | 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 或 Encode；两条 Blu-ray 草稿被 G2 阻断 | 不硬选 WEB-DL，换站内真有对应媒介的内容再发 |
+| 上传被站点限制 | lajidui、muxuege | 大合集上传回 `Too many pieces`；lajidui 的《迷失 S01-S06》574,632 字节种子被拒 | 换同站小体积内容（lajidui 改发《Coraline》BD50 成功），不反复重试大种子 |
+| 上传 POST 403 | xingyunge | 上传页 GET 200、`takeupload.php` POST 403；站内搜索确认未建种 | 先记 `failed`，后续复测是否 WAF/频率限制；不改表单硬闯 |
 
 ## 5. 已确认关站的站
 

@@ -329,6 +329,9 @@ pub fn build_upload_fields_for_site(
     if site_id == "dragonhd" {
         fill_dragonhd_quality_fields(&mut fields, page, &mut notes);
     }
+    if site_id == "city13" {
+        fill_city13_quality_fields(&mut fields, &site_info, page, &mut notes);
+    }
     if site_id == "ptlgs" {
         fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
     }
@@ -373,7 +376,53 @@ pub(super) fn title_for_site(info: &ReleaseInfo, site_id: &str) -> String {
     if matches!(site_id, "qilin" | "dragonhd") {
         site_info.name = add_series_marker(&site_info);
     }
+    if matches!(site_id, "qingwa" | "novahd") {
+        site_info.name = move_series_before_year(&site_info.name);
+    }
     site_info.name
+}
+
+/// 青蛙站规要求剧集标题里 `Sxx` 排在年份前；NovaHD 站内现有标题
+/// 也是 `S01 2020` 这种顺序。源标题是 `... 2020 S01 ...` 时，
+/// 改成 `... S01 2020 ...`；已经符合顺序的标题保持不动。
+fn move_series_before_year(name: &str) -> String {
+    let sep = if name.contains(' ') {
+        ' '
+    } else if name.contains('.') {
+        '.'
+    } else {
+        return name.to_string();
+    };
+    let mut parts: Vec<String> = name
+        .split(sep)
+        .filter(|t| !t.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    let Some(series_at) = parts.iter().position(|t| is_series_marker(t)) else {
+        return name.to_string();
+    };
+    let Some(year_at) = parts.iter().position(|t| is_year_token(t)) else {
+        return name.to_string();
+    };
+    if series_at < year_at {
+        return name.to_string();
+    }
+    let series = parts.remove(series_at);
+    parts.insert(year_at, series);
+    parts.join(&sep.to_string())
+}
+
+fn is_series_marker(token: &str) -> bool {
+    let t = token.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    let b = t.as_bytes();
+    b.len() >= 2 && b[0] == b'S' && b[1].is_ascii_digit()
+}
+
+fn is_year_token(token: &str) -> bool {
+    let t = token.trim_matches(|c: char| !c.is_ascii_digit());
+    t.len() == 4
+        && t.parse::<u16>()
+            .is_ok_and(|year| (1900..=2099).contains(&year))
 }
 
 /// ptlgs 的 `team_sel` 留 0（请选择）会被 takeupload.php 原样打回上传页。
@@ -683,6 +732,32 @@ fn fill_dragonhd_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut
             && fill_select_by_label(fields, page, "team_sel", "Other")
         {
             notes.push(format!("{name}：按龙之家规则选「Other」（源组不在站内）"));
+        }
+    }
+}
+
+/// 城市 13 的 `processing_sel` 不是处理方式，而是地区（中国/日本/韩国/欧美…）。
+/// 通用选档把它当处理方式，2026-12-02 预检《广告狂人》时留在“请选择”；
+/// 这里只在选项确实是地区时，按简介里的产地行补。
+fn fill_city13_quality_fields(
+    fields: &mut Vec<Field>,
+    info: &ReleaseInfo,
+    page: &str,
+    notes: &mut Vec<String>,
+) {
+    if let Some(name) = select_field_names(fields, "processing_sel")
+        .into_iter()
+        .next()
+    {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
+            let options = select_options(page, &name);
+            if options_are_regions(&options) {
+                let hay = format!("{} {} {}", info.name, info.subtitle, info.descr);
+                if let Some((value, label)) = match_region_option(&options, &hay) {
+                    set_field(fields, &name, value);
+                    notes.push(format!("{name}：按城市 13 地区档选「{label}」"));
+                }
+            }
         }
     }
 }
