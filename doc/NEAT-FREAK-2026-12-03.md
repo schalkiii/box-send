@@ -2,7 +2,7 @@
 
 ## 结论
 
-本轮做了四遍知识收尾：第一遍在标签判据改动后，第二遍在 Project Audit、修复和软件改进之后，第三遍在低发种站真发和凌晨卡死回访排查之后，第四遍在 A18 回访降级修复和 40 条回访之后。最终基线是 **814 条测试全绿**，`bsend stats` 为 **44 个站、去重后 202 条**，`manual_check_pending` 已归 0；代码、运行态、文档、规则和记忆已经对过一遍。
+本轮做了五遍知识收尾：第一遍在标签判据改动后，第二遍在 Project Audit、修复和软件改进之后，第三遍在低发种站真发和凌晨卡死回访排查之后，第四遍在 A18 回访降级修复和 40 条回访之后，第五遍在 A18 提交、814 条门禁和第二次 40/40 回访之后。最终基线是 **814 条测试全绿**，`bsend stats` 为 **44 个站、去重后 202 条**，`manual_check_pending` 已归 0；代码、运行态、文档、规则和记忆已经对过一遍。
 
 当前运行态：`reseeded=176`、`published_awaiting_review=68`、`published_checking_seed=5`、`pending_offers=1`、`failed=6`、`gone_from_site=2`。这些是站点审核、tracker 回包或人工决定项，不能靠代码清零，下面逐条列明。
 
@@ -10,7 +10,7 @@
 
 | 事实面 | 状态 | 依据 |
 | --- | --- | --- |
-| 代码 | verified-current | HEAD 是 `e3fd4a0`，已推送；`cname`、回访总超时、hdfans 地区档、账号识别失败不降级都在提交里；814 条测试、格式检查、Clippy 全部通过 |
+| 代码 | verified-current | HEAD 是 `801cc2c`，已推送；`cname`、回访总超时、hdfans 地区档、账号识别失败不降级都在提交里；814 条测试、格式检查、Clippy 全部通过 |
 | 运行态 | verified-current | 配置 148 个源站、46 个自动发种站；`bsend stats` 44 个站、202 条；`reseeded=176`、`published_awaiting_review=68`、`published_checking_seed=5`、`pending_offers=1`、`manual_check_pending=0`、`failed=6`、`gone_from_site=2` |
 | 文档 | 已同步，已提交 | `README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 已同步 814 条、202 条、五条新发、`cname`、回访超时和 hdfans 地区档 |
 | 规则 | verified-current | `AGENTS.md` 已补后台回访总超时、北洋园 `cname` 取法、hdfans 只按产地行取地区、账号识别、同伴表纯文本、已确认做种不降级、HDR 否定词、原盘结构、`existed` 候选区等规则；与 `form.rs`、`tags.rs`、`nexusphp/detail.rs`、`review.rs`、`bsend-followup.ps1` 的实际行为一致 |
@@ -43,7 +43,7 @@
 - `rust/crates/bsend/src/reseed/form.rs`、`reseed/tests.rs`：北洋园 `cname` 先取无括号副标题的中文名段，再只读 `◎译名/◎中文名/◎片名` 行；hdfans 地区档只取产地行，意大利等欧洲国家归 `EU/欧洲`。新增 `category_rule_cname_uses_plain_subtitle_before_descr_quote`、`category_rule_cname_reads_only_labeled_descr_line`、`hdfans_region_uses_production_country_not_mpaa_line`。
 - `rust/crates/bsend/src/review.rs`：`check_seeding` 的“页面上认不出当前账号”分支改用 `unconfirmed_status(current)`，和同伴表打不开分支一样保留已确认的 `reseeded / assisted`；爱萝莉 56513 从 `published_checking_seed` 恢复为 `reseeded`。
 - `scripts/bsend-followup.ps1`：新增 `TimeoutMinutes=45`，用 `Start-Process` + `WaitForExit` 限时，超时杀 bsend 并记 exit=124；保留 stdout/stderr 到日志。
-- 运行态：停掉凌晨 5:08 卡死的 `followup` 进程，释放运行锁；新脚本回访 20 条审核、20 条做种，确认在做种 8、还在等 5、打不开 7；A18 之后又跑 40 条审核、40 条做种，确认在做种 28、还在等 3、打不开 9。
+- 运行态：停掉凌晨 5:08 卡死的 `followup` 进程，释放运行锁；新脚本回访 20 条审核、20 条做种，确认在做种 8、还在等 5、打不开 7；A18 之后又跑 40 条审核、40 条做种，确认在做种 28、还在等 3、打不开 9；提交后再跑 40 条审核、40 条做种，确认在做种 28、还在等 1、打不开 11，审核结论仍是等审核 38、不通过或站上没有 2。`reseeded / published_checking_seed` 没有因为账号识别失败被打回。
 - 低发种站真发 5 条，全部按 pieces + 文件清单核对后挂回 qB，校验 100%：
   - muxuege [60659](https://pt.muxuege.org/details.php?id=60659)《怪宴》，目标 hash `10bef80c…`，等审核。
   - tey [628](https://pt.tey.cc/details.php?id=628)《坠入》，目标 hash `17f759ab…`，等审核。
@@ -54,7 +54,7 @@
 
 ## 遗留
 
-- **提交状态**：本轮改动已提交并推送，HEAD `cc66747`；`master...origin/master` 同步，无 `bsend-state.lock`。
+- **提交状态**：本轮改动已提交并推送，HEAD `801cc2c`；`master...origin/master` 同步，无 `bsend-state.lock`。
 - **`published_awaiting_review=68`**：等站点审核，不能用代码强制收口；本轮新增 muxuege、tey、tjupt、hdfans 四条，下一轮按站点回访。
 - **`published_checking_seed=5`**：
   - ptzone [198693](https://ptzone.xyz/details.php?id=198693)：tracker 直接回 `Banned Client`，qB 5.3.0 不在允许列表。
