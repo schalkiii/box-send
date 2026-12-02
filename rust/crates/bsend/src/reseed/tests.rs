@@ -509,6 +509,29 @@ fn ubits_quality_fields_get_region_and_team_defaults() {
 }
 
 #[test]
+fn luckpt_defaults_team_to_other_and_flags_missing_tags() {
+    let form = r#"<form action="takeupload.php" method="post">
+<select name="team_sel[4]"><option value="0" selected>请选择一项</option><option value="5">Other</option></select>
+<input type="checkbox" name="tags[4][]" value="6"> 中字
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro".into(),
+        subtitle: "下一个素熙".into(),
+        descr: "韩语，法语字幕".into(),
+        ..Default::default()
+    };
+    let (fields, picked, notes) = build_upload_fields_for_site(&info, form, &[], "luckpt");
+    assert!(fields.contains(&("team_sel[4]".into(), "5".into())));
+    assert!(picked.is_empty(), "没有中文字幕不能自动勾中字：{picked:?}");
+    assert!(
+        notes.iter().any(|n| n.contains("至少一个内容标签")),
+        "{notes:?}"
+    );
+}
+
+#[test]
 fn lajidui_quality_fields_fill_region_container_and_team() {
     let form = r#"<form action="takeupload.php" method="post">
 <select name="source_sel[4]"><option value="0" selected>请选择一项</option><option value="7">大陆</option></select>
@@ -4091,6 +4114,7 @@ fn review_render_masks_secret_field_values() {
                 detail_url: "https://x/details.php?id=1".into(),
                 title: "Show.Name.2026".into(),
                 via: "name",
+                note: None,
             }),
             ..TargetDuplicateScan::default()
         },
@@ -4138,6 +4162,7 @@ fn preflight_lists_same_name_other_versions_without_blocking() {
             detail_url: "https://x/details.php?id=9".into(),
             title: "Show.Name.2026.2160p".into(),
             via: "name",
+            note: None,
         }],
         other_versions_checked: true,
         ..TargetDuplicateScan::default()
@@ -4179,13 +4204,14 @@ fn preflight_lists_same_name_other_versions_without_blocking() {
         .iter()
         .any(|w| w.as_str().unwrap().contains("同片其他版本未核对")));
 
-    // 译名命中且大小接近要按判重命中阻断，不能当普通其他版本放行
+    // 译名命中且大小在 0.01 GB 内、制作组/视频/音频一致，才按判重命中阻断
     let alias_hit = make(TargetDuplicateScan {
         checked: true,
         hit: Some(TargetDuplicateHit {
             detail_url: "https://x/details.php?id=7002".into(),
             title: "Next Sohee 2022 1080p FRA Blu-ray AVC".into(),
             via: "译名",
+            note: Some("制作组 Psaro、视频 h264、音频 dts-hd ma 一致".into()),
         }),
         ..TargetDuplicateScan::default()
     });

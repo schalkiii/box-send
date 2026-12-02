@@ -314,7 +314,34 @@ pub fn build_upload_fields_for_site(
     if site_id == "ptlgs" {
         fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
     }
+    if site_id == "luckpt" {
+        fill_luckpt_quality_fields(&mut fields, page, &mut notes, &picked);
+    }
     (fields, picked, notes)
+}
+
+/// LuckPT 的 `team_sel[4]` 留 0（请选择）不符合站规；源组不是驻站组时选 Other。
+/// 另外 LuckPT 影视要求至少一个内容标签，源内容没有可匹配标签时明确提示，
+/// 不能为了过审去勾「中字/原创/DIY」。
+fn fill_luckpt_quality_fields(
+    fields: &mut Vec<Field>,
+    page: &str,
+    notes: &mut Vec<String>,
+    picked: &[String],
+) {
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按 LuckPT 规则选「Other」（源组不在站内）"));
+        }
+    }
+    if picked.is_empty() && page.contains("name=\"tags[4][]\"") {
+        notes.push(
+            "LuckPT 要求至少一个内容标签，但源内容没有可匹配的标签；不要勾「中字/原创/DIY」凑数，需人工决定是否走复核"
+                .into(),
+        );
+    }
 }
 
 /// 目标站实际提交的标题：先按站点写法规整，再按站点习惯补年份。

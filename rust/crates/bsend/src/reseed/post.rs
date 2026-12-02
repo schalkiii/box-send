@@ -1,5 +1,6 @@
 //! 发后审阅、详情链接定位与发后自检。
 
+use super::compare::*;
 use super::*;
 use serde_json::{json, Value};
 
@@ -205,8 +206,10 @@ pub struct TargetDuplicateScan {
 pub struct TargetDuplicateHit {
     pub detail_url: String,
     pub title: String,
-    /// `imdb` / `name`
+    /// `imdb` / `name` / `译名`
     pub via: &'static str,
+    /// 判重或列为其他版本的原因（制作组/视频/音频差异，或信息不足）
+    pub note: Option<String>,
 }
 
 /// 发种前检查报告：审阅字段 + 发布门禁 + 目标站判重。
@@ -246,8 +249,13 @@ impl PreflightReport {
             }
         }
         if let Some(hit) = &self.duplicate.hit {
+            let extra = hit
+                .note
+                .as_deref()
+                .map(|n| format!("；{n}"))
+                .unwrap_or_default();
             out.push(format!(
-                "目标站已有条目「{}」{}（判重方式：{}）",
+                "目标站已有条目「{}」{}（判重方式：{}{extra}）",
                 hit.title, hit.detail_url, hit.via
             ));
         }
@@ -262,10 +270,17 @@ impl PreflightReport {
         let mut out = self.review.render(max);
         out.push_str("\n==== 发种前检查（只读，不上传）====\n");
         match (&self.duplicate.hit, &self.duplicate.error) {
-            (Some(hit), _) => out.push_str(&format!(
-                "目标站判重：命中「{}」{}（{}）\n",
-                hit.title, hit.detail_url, hit.via
-            )),
+            (Some(hit), _) => {
+                let extra = hit
+                    .note
+                    .as_deref()
+                    .map(|n| format!("；{n}"))
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "目标站判重：命中「{}」{}（{}{extra}）\n",
+                    hit.title, hit.detail_url, hit.via
+                ))
+            }
             (None, Some(err)) => out.push_str(&format!("目标站判重：未完成（{err}）\n")),
             (None, None) if self.duplicate.checked => {
                 out.push_str("目标站判重：没有命中（按 IMDb/片名 + 大小核对）\n")
@@ -279,7 +294,12 @@ impl PreflightReport {
                     self.duplicate.other_versions.len()
                 ));
                 for hit in &self.duplicate.other_versions {
-                    out.push_str(&format!("  - {} {}\n", hit.title, hit.detail_url));
+                    let note = hit
+                        .note
+                        .as_deref()
+                        .map(|n| format!("（{n}）"))
+                        .unwrap_or_default();
+                    out.push_str(&format!("  - {} {}{note}\n", hit.title, hit.detail_url));
                 }
             }
             if !self.duplicate.other_versions_checked {
@@ -356,6 +376,7 @@ impl PreflightReport {
                     "detailUrl": hit.detail_url,
                     "title": hit.title,
                     "via": hit.via,
+                    "note": hit.note,
                 })),
                 "otherVersions": self
                     .duplicate
@@ -365,6 +386,7 @@ impl PreflightReport {
                         "detailUrl": hit.detail_url,
                         "title": hit.title,
                         "via": hit.via,
+                        "note": hit.note,
                     }))
                     .collect::<Vec<_>>(),
                 "otherVersionsChecked": self.duplicate.other_versions_checked,
@@ -421,6 +443,7 @@ fn check_target_duplicate(
                     detail_url,
                     title,
                     via: "imdb",
+                    note: None,
                 }),
                 ..TargetDuplicateScan::default()
             };
@@ -456,6 +479,7 @@ fn check_target_duplicate(
                     detail_url: hit.detail_url,
                     title: hit.title,
                     via: "name",
+                    note: None,
                 }),
                 ..TargetDuplicateScan::default()
             }
@@ -503,29 +527,89 @@ fn check_target_duplicate(
         carry.page.size_bytes,
         &mut gate,
     );
-    let versions: Vec<TargetDuplicateHit> = other
+    let local = ReleaseTraits::from_release(&review.info);
+    let mut versions: Vec<TargetDuplicateHit> = other
         .versions
         .iter()
-        .map(|hit| TargetDuplicateHit {
-            detail_url: hit.detail_url.clone(),
-            title: hit.title.clone(),
-            via: "name",
-        })
-        .collect();
-    // 按译名命中且大小接近：很可能就是同一条内容（不同英文名/改写标题），
-    // 不能再当成普通“其他版本”放行，交给人工按种子内容确认。
-    if let Some(hit) = other.same_size.first() {
-        log(&format!(
-            "目标站判重命中（译名，大小接近）：{} {}",
-            hit.title, hit.detail_url
-        ));
-        return TargetDuplicateScan {
-            checked: true,
-            hit: Some(TargetDuplicateHit {
+        .map(|hit| {
+            let candidate = ReleaseTraits::from_title(&hit.title);
+            let note = match compare_release(&local, &candidate) {
+                SameRelease::Same => Some("制作组/视频/音频与源一致".to_string()),
+                SameRelease::Different(reason) => Some(reason),
+                SameRelease::Unknown(reason) => Some(format!("信息不足：{reason}")),
+            };
+            TargetDuplicateHit {
                 detail_url: hit.detail_url.clone(),
                 title: hit.title.clone(),
-                via: "译名",
-            }),
+                via: "name",
+                note,
+            }
+        })
+        .collect();
+    // 大小只认 0.01 个显示单位内的；即便大小相同，也要制作组、视频、音频
+    // 都一致才判重复。制作组不同（如 Psaro vs Fury@HDSky）就是另一个版本。
+    let mut duplicate: Option<TargetDuplicateHit> = None;
+    for hit in &other.same_size {
+        let candidate = ReleaseTraits::from_title(&hit.title);
+        match compare_release(&local, &candidate) {
+            SameRelease::Same => {
+                log(&format!(
+                    "目标站判重命中（译名，大小在 0.01 GB 内，制作组/视频/音频一致）：{} {}",
+                    hit.title, hit.detail_url
+                ));
+                duplicate = Some(TargetDuplicateHit {
+                    detail_url: hit.detail_url.clone(),
+                    title: hit.title.clone(),
+                    via: "译名",
+                    note: Some(format!(
+                        "制作组 {}、视频 {}、音频 {} 一致",
+                        local.group.as_deref().unwrap_or("?"),
+                        local.video.as_deref().unwrap_or("?"),
+                        local.audio.as_deref().unwrap_or("?")
+                    )),
+                });
+                break;
+            }
+            SameRelease::Different(reason) => {
+                log(&format!(
+                    "同片其他版本（大小相同但特征不同）：{} {}（{reason}）",
+                    hit.title, hit.detail_url
+                ));
+                if let Some(v) = versions.iter_mut().find(|v| v.detail_url == hit.detail_url) {
+                    v.note = Some(reason);
+                } else {
+                    versions.push(TargetDuplicateHit {
+                        detail_url: hit.detail_url.clone(),
+                        title: hit.title.clone(),
+                        via: "译名",
+                        note: Some(reason),
+                    });
+                }
+            }
+            SameRelease::Unknown(reason) => {
+                log(&format!(
+                    "同片其他版本（大小相同但信息不足，不判重复）：{} {}（{reason}）",
+                    hit.title, hit.detail_url
+                ));
+                if let Some(v) = versions.iter_mut().find(|v| v.detail_url == hit.detail_url) {
+                    v.note = Some(format!("信息不足：{reason}"));
+                } else {
+                    versions.push(TargetDuplicateHit {
+                        detail_url: hit.detail_url.clone(),
+                        title: hit.title.clone(),
+                        via: "译名",
+                        note: Some(format!("信息不足：{reason}")),
+                    });
+                }
+            }
+        }
+    }
+    versions.truncate(5);
+    if let Some(hit) = duplicate {
+        versions.retain(|v| v.detail_url != hit.detail_url);
+        return TargetDuplicateScan {
+            checked: true,
+            hit: Some(hit),
             other_versions: versions,
             other_versions_checked: other.checked,
             other_versions_note: other.note,
@@ -535,10 +619,7 @@ fn check_target_duplicate(
     if let Some(note) = &other.note {
         log(&format!("同片其他版本未核对：{note}"));
     } else {
-        log(&format!(
-            "同片其他版本：{} 条（不算重复）",
-            other.versions.len()
-        ));
+        log(&format!("同片其他版本：{} 条（不算重复）", versions.len()));
     }
     TargetDuplicateScan {
         checked: true,
