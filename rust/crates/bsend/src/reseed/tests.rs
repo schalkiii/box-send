@@ -600,6 +600,33 @@ fn ptzone_adds_year_to_title_and_unknown_team_uses_other() {
 }
 
 #[test]
+fn qilin_adds_year_to_title() {
+    let form = r#"<form action="takeupload.php" method="post">
+<select name="processing_sel[4]"><option value="0" selected>请选择一项</option><option value="12">2026</option><option value="8">2016</option><option value="9">Earlier/更早</option></select>
+<select name="team_sel[4]"><option value="0" selected>请选择一项</option><option value="5">Other</option></select>
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The Disguiser 1080p HDTV x264 AAC-JING".into(),
+        subtitle: "国产剧--伪装者[无台标完整版 全41集1080P]".into(),
+        descr: "◎出品时间  2015年1月\n◎首播日期  2015年8月31日".into(),
+        mediainfo: "Complete name : J:\\Download\\EP01.mp4\nFormat : MPEG-4".into(),
+        ..Default::default()
+    };
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "qilin");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "name")
+            .map(|(_, v)| v.as_str()),
+        Some("The Disguiser 2015 S01 1080p HDTV x264 AAC-JING")
+    );
+    assert!(fields.contains(&("processing_sel[4]".into(), "9".into())));
+    assert!(fields.contains(&("team_sel[4]".into(), "5".into())));
+}
+
+#[test]
 fn ptzone_keeps_title_without_a_year() {
     let form = r#"<form action="takeupload.php" method="post">
 <select name="team_sel[4]"><option value="0" selected>请选择一项</option><option value="5">Other</option></select>
@@ -3396,6 +3423,14 @@ Language : Chinese")
     let t = wanted_tags(&mk("Audio #1
 Language : Chinese"));
     assert!(t.contains(&"国语"), "{t:?}");
+    // 源页 MediaInfo 把中文音轨标成 English，但简介语言行写着汉语普通话。
+    let from_descr = ReleaseInfo {
+        descr: "◎语　　言  汉语普通话\n◎字　　幕  无".into(),
+        mediainfo: "Audio #1\nLanguage : English".into(),
+        ..Default::default()
+    };
+    assert!(from_descr.has_chinese_audio());
+    assert!(wanted_tags(&from_descr).contains(&"国语"));
 }
 
 #[test]
@@ -6147,6 +6182,16 @@ fn region_dropdown_matches_chinese_japanese_and_falls_back_to_other() {
         field_lookup(&fs, "source_sel"),
         Some("1"),
         "国产 → 大陆：{notes:?}"
+    );
+
+    // qilin 的选项写「CN/中国」，不是「大陆」；国产剧也要落到中国。
+    let qilin_form = r#"<select name="source_sel[4]">
+<option value="0">请选择一项</option><option value="15">CN/中国</option><option value="14">Other/其他</option></select>"#;
+    let (fs, _p, notes) = build_upload_fields(&cn, qilin_form, &[]);
+    assert_eq!(
+        field_lookup(&fs, "source_sel"),
+        Some("15"),
+        "国产 → CN/中国：{notes:?}"
     );
 
     let jp = ReleaseInfo {

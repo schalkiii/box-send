@@ -286,6 +286,20 @@ impl ReleaseInfo {
                 return true;
             }
         }
+        // 有的源页 MediaInfo 把中文音轨写成 English（qilin 伪装者实测），
+        // 但简介的 `◎语　　言 汉语普通话` 是可靠线索；只认语言行，避免
+        // 剧情/字幕里的“中文”误判成国语音轨。
+        for line in self.descr.lines() {
+            let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+            if (compact.contains("语言") || compact.contains("◎语"))
+                && (compact.contains("国语")
+                    || compact.contains("普通话")
+                    || compact.contains("汉语")
+                    || compact.contains("中文"))
+            {
+                return true;
+            }
+        }
         false
     }
 
