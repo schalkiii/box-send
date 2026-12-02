@@ -639,6 +639,24 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 这轮同时把覆盖状态名拆开：`pending_review` → `published_awaiting_review`（等站点审核），`verifying` → `published_checking_seed`（做种待确认），`review_pending` → `manual_check_pending`（待人工核对），`review_rejected` → `published_review_rejected`（站点审核没过）。旧名保留反序列化别名，历史账本已用 `scripts\migrate-coverage-status-names.py --apply` 迁移，备份在 `coverage.json.before-status-rename-20261202-171124`。
 
+### 2.23 2026-12-02 夜间：龙之家再发《人民的名义》，星陨阁 403
+
+| 站点 | 详情页 | 内容 | 实际提交字段 | qB hash | 当前状态 |
+| --- | --- | --- | --- | --- | --- |
+| 龙之家 dragonhd | https://www.dragonhd.xyz/details.php?id=49362 | 《人民的名义 In the Name of People 2017 S01 2160p 60fps WEB-DL HEVC 10bit AAC》 | `type=411`、`medium_sel=6 WEB-DL`、`codec_sel=2 H.265`、`audiocodec_sel=6 AAC`、`standard_sel=3 4K/2160p`、`team_sel=8 Other`、4 张图 | `e27913d61005e3e85376b7391dd7da92b5a8c2dd` | 发布成功；站点改写了标题和 `info.source`，pieces 和文件清单核对一致后挂回；qB 校验 100%，tracker 还没回包，覆盖 `published_checking_seed`；页面没有审核标记 |
+
+**字段与发布结果**
+
+- 预检 13 个字段，简介 9776 字节、4 张图；`type=411` 是剧集，`medium_sel=6` 是 WEB-DL，`codec_sel=2` 是 H.265(HEVC)，`audiocodec_sel=6` 是 AAC，`standard_sel=3` 是 4K/2160p，`team_sel=8` 是 Other。
+- 龙之家表单没有「完结/国语」类标签复选框，程序只能提示发布后人工补；这次没有硬塞不存在的字段。
+- 上传后站点把标题改回源种风格 `[人民的名义].In.the.Name.of.People...QHstudIo`，目标种 hash 与构造的 `2c2d09e3363b…` 不同；分片和文件清单一致，按白名单规则放行挂回。
+
+**星陨阁 403**
+
+- 星陨阁 xingyunge 当天两条真发都回 `HTTP 403 未识别的返回`：《伪装者》和《弥留之国的爱丽丝》；上传页 GET 正常，POST `takeupload.php` 被挡，站内没有建种。
+- 已修 `team_sel[4]` 默认 0 的缺口：空或 0 时选 `Other=5`，预检和审阅都显示 `team_sel[4]=5`。403 与字段无关，后续只复测站点 WAF/频率限制，不重投。
+- 全量测试 **789 条**（核心库 673）通过，格式和 Clippy 通过；提交 `49ca402 fix: 星云阁制作组默认选 Other`，已推送。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
@@ -717,7 +735,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | cspt | 财神 | cspt.top | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 | 2026-11-23 已实发 259870，`cf56…`；tracker 在 `tracker.cspt.cc`，已补别名；站点改写 hash，挂回校验 100%。**2026-11-26 复核：当天 4 条审计都是“该账号无发布权限”**；**2026-11-28 晚复核：收件箱 211299/211298 只是《The Disguiser 1080p HDTV》和《知否》两条种子审核通过，不代表上传权限恢复；带登录态访问 `upload.php` 仍回“你没有发布种子的权限，普通会员请到候选区提交”**。结构门禁已补：MediaInfo 独立栏、简介不带 MediaInfo、图片不包 `[url]`、1 张海报 + 3 张截图。259870 仍是旧重复草稿、页面 `(禁止)`，正确合集 `Mad Men S01-S07` 已另发，不编辑成第二条重复。 |
 | cyanbug | 大青虫 | cyanbug.net | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 |  |
 | dicmusic | 海豚 | dicmusic.com | NexusPHP | 是 | — | — | ok | type 未选 | 未测 | 3 |  |
-| dragonhd | 龙之家 | dragonhd.xyz | NexusPHP | 是 | — | — | ok | team_sel 未选 | unsupported | 5 |  |
+| dragonhd | 龙之家 | dragonhd.xyz | NexusPHP | 是 | — | — | ok | — | unsupported | 5 | 2026-12-02 晚实发 49362《人民的名义》，`team_sel=8 Other`，发布成功并挂回，qB 校验 100%、tracker 未回包；见 2.23 |
 | dubhe | 天枢 | dubhe.site | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-23 已实发 55492，`b5eb…`；判重搜索偶发超时；站点改写 hash，挂回校验 100% |
 | fenghuang | 凤凰 | pt.521.best | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-27 实发 39168（《广告狂人 Mad Men S01-S07》，源 ptba 5565，95.10GB / 107 文件）；2026-11-28 收件箱 1557“种子被编辑”指向该条：简介开头是 1PTBA 免责声明/保种提示，11 张图全失效（9 张 `t1.picb.cc`、1 张 `i.loli.net`、1 张 `pt.keepfrds.com` 表情图），正文整体复制自 1PTBA 5565。已用 `seed-images.py` 从本地海报和 S01E01 抽帧，上传 4 张 pixhost 图，删掉两段含 1PTBA 的 `[quote]` 和全部死图后 `edit-seed.py --apply`；复查 `1PTBA` 计数 0、新图各出现 2 次、标签仍“中字”、标题/大小未变。qB hash 前缀 `f8a8abe66511`，校验 100%；见 2.12 |
 | haitang | 海棠 | htpt.cc | NexusPHP | 是 | — | — | ok | type 未选 | 未测 | 7 |  |
