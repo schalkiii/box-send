@@ -4432,6 +4432,73 @@ fn ptlgs_selects_other_team_instead_of_zero() {
 }
 
 #[test]
+fn panda_selects_other_team_instead_of_zero() {
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><select name="team_sel[4]"><option value="0">请选择一项</option><option value="5">Other</option></select></form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&drill_release(), form, &[], "panda");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "team_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("5")
+    );
+}
+
+#[test]
+fn hdfans_fills_bd_diy_region_and_group() {
+    let info = ReleaseInfo {
+        name: "Suffragette.2015.1080p.Blu-ray.AVC.DTS-HD.MA.5.1-DIY@Audies".into(),
+        subtitle: "女权之声".into(),
+        descr: "◎产　　地　英国".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file">
+<select name="medium_sel[4]"><option value="0">请选择一项</option><option value="21">BD原盘</option><option value="22">BD DIY</option><option value="23">BD Remux</option><option value="5">WEB-DL</option></select>
+<select name="processing_sel[4]"><option value="0">请选择一项</option><option value="1">CN/中国大陆</option><option value="3">UK/英国</option><option value="9">Other/其他</option></select>
+<select name="team_sel[4]"><option value="0">请选择一项</option><option value="29">Audies</option><option value="27">Others</option></select>
+</form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "hdfans");
+    let get = |n: &str| fields.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+    assert_eq!(get("medium_sel[4]"), Some("22"));
+    assert_eq!(get("processing_sel[4]"), Some("3"));
+    assert_eq!(get("team_sel[4]"), Some("29"));
+}
+
+#[test]
+fn ptba_maps_diy_bluray_and_raw_processing() {
+    let info = ReleaseInfo {
+        name: "Suffragette.2015.1080p.Blu-ray.AVC.DTS-HD.MA.5.1-DIY@Audies".into(),
+        subtitle: "女权之声".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file">
+<select name="source_sel[4]"><option value="0">请选择一项</option><option value="1">Blu-ray(原盘)</option><option value="19">Blu-ray/DIY</option></select>
+<select name="medium_sel[4]"><option value="0">请选择一项</option><option value="1">Blu-ray(原盘)</option><option value="19">Blu-ray/DIY</option></select>
+<select name="processing_sel[4]"><option value="0">请选择一项</option><option value="1">Raw</option><option value="2">Encode</option></select>
+<select name="team_sel[4]"><option value="0">请选择一项</option><option value="5">Other</option></select>
+</form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "ptba");
+    let get = |n: &str| fields.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+    assert_eq!(get("source_sel[4]"), Some("19"));
+    assert_eq!(get("medium_sel[4]"), Some("19"));
+    assert_eq!(get("processing_sel[4]"), Some("1"));
+    assert_eq!(get("team_sel[4]"), Some("5"));
+}
+
+#[test]
+fn qingwa_selects_other_team_instead_of_zero() {
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><select name="team_sel[4]"><option value="0">请选择一项</option><option value="5">Other</option><option value="6">FROG</option></select></form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&drill_release(), form, &[], "qingwa");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "team_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("5")
+    );
+}
+
+#[test]
 fn picked_tags_use_wanted_label_not_form_value() {
     // luckpt form values are numeric; picked_tags must keep the requested label
     // ("中字"), otherwise enforce_chinese_sub_tag reports a checked tag as missing.
