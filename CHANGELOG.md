@@ -23,8 +23,9 @@
 
 - **北洋园 `cname` 不再取到简介引用块（2026-12-03）**：tjupt《坠入》副标题没有 `【】`，旧逻辑扫简介里第一段含汉字的行，把 `[quote]` 里的 `ARDTU工具自动发布` HTML 当成中文名。现在先取副标题 `|` 前的名称段，再只认简介 `◎译名/◎中文名/◎片名` 行；无括号副标题也能得到 `坠落`。新增 `category_rule_cname_uses_plain_subtitle_before_descr_quote`、`category_rule_cname_reads_only_labeled_descr_line` 两条回归。
 - **后台回访默认 45 分钟总超时（2026-12-03）**：`scripts/bsend-followup.ps1` 原来直接同步调用 bsend，网络请求卡住时会一直占着运行锁；凌晨 5:08 的计划任务就卡了 16 小时。现在用 `Start-Process` + `WaitForExit` 限时，超时杀进程并记 exit=124，下一轮按陈旧锁接管。
-- **低发种站真发 5 条（2026-12-03）**：muxuege [60659](https://pt.muxuege.org/details.php?id=60659)、tey [628](https://pt.tey.cc/details.php?id=628)、tjupt [654512](https://www.tjupt.org/details.php?id=654512)、itzmx [13159](https://pt.itzmx.com/details.php?id=13159)、hdfans [288564](http://hdfans.org/details.php?id=288564)；均按 pieces + 文件清单核对后挂回 qB，校验 100%，当前等审核或 tracker 回包。全 workspace **813 条**测试、格式和 Clippy 通过。
+- **低发种站真发 5 条（2026-12-03）**：muxuege [60659](https://pt.muxuege.org/details.php?id=60659)、tey [628](https://pt.tey.cc/details.php?id=628)、tjupt [654512](https://www.tjupt.org/details.php?id=654512)、itzmx [13159](https://pt.itzmx.com/details.php?id=13159)、hdfans [288564](http://hdfans.org/details.php?id=288564)；均按 pieces + 文件清单核对后挂回 qB，校验 100%，当前等审核或 tracker 回包。全 workspace **814 条**测试、格式和 Clippy 通过。
 - **hdfans 地区档只按产地行取（2026-12-03）**：`processing_sel` 原来拿整段简介匹配，《最佳出价》被 MPAA 行里的 `III(香港)` 抢先选成 `HK/香港`，实际产地是意大利。现在先取 `region_from_metadata`，意大利、西班牙等欧洲国家归到 `EU/欧洲`；产地行认不出才退回标题+简介。新增 `hdfans_region_uses_production_country_not_mpaa_line`。
+- **认不出账号不再把已确认做种降级（2026-12-03）**：`check_seeding` 的“页面上认不出当前账号”分支原来无条件写“做种待确认”；爱萝莉 [56513](https://mua.xloli.cc/details.php?id=56513) 在 qB 校验 100%、tracker 已回包的情况下被从 `reseeded` 打回。现在和同伴表打不开的分支一样用 `unconfirmed_status(current)`，已有 `reseeded / assisted` 保持原状态；按备份恢复爱萝莉 56513 的 `reseeded`，`bsend status` 回到 `reseeded=176 / published_checking_seed=5`。
 
 ### Changed — 覆盖状态改名（2026-12-02）
 

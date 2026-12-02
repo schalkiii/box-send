@@ -2,7 +2,7 @@
 
 ## 结论
 
-本轮做了三遍知识收尾：第一遍在标签判据改动后，第二遍在 Project Audit、修复和软件改进之后，第三遍在低发种站真发和凌晨卡死回访排查之后。最终基线是 **813 条测试全绿**，`bsend stats` 为 **44 个站、去重后 202 条**，`manual_check_pending` 已归 0；代码、运行态、文档、规则和记忆已经对过一遍。
+本轮做了四遍知识收尾：第一遍在标签判据改动后，第二遍在 Project Audit、修复和软件改进之后，第三遍在低发种站真发和凌晨卡死回访排查之后，第四遍在 A18 回访降级修复和 40 条回访之后。最终基线是 **814 条测试全绿**，`bsend stats` 为 **44 个站、去重后 202 条**，`manual_check_pending` 已归 0；代码、运行态、文档、规则和记忆已经对过一遍。
 
 当前运行态：`reseeded=176`、`published_awaiting_review=68`、`published_checking_seed=5`、`pending_offers=1`、`failed=6`、`gone_from_site=2`。这些是站点审核、tracker 回包或人工决定项，不能靠代码清零，下面逐条列明。
 
@@ -10,9 +10,9 @@
 
 | 事实面 | 状态 | 依据 |
 | --- | --- | --- |
-| 代码 | verified-current | HEAD 是 `cc66747`，已推送；`cname`、回访总超时、hdfans 地区档修复都在提交里；813 条测试、格式检查、Clippy 全部通过 |
+| 代码 | verified-current | HEAD 是 `e3fd4a0`，已推送；`cname`、回访总超时、hdfans 地区档、账号识别失败不降级都在提交里；814 条测试、格式检查、Clippy 全部通过 |
 | 运行态 | verified-current | 配置 148 个源站、46 个自动发种站；`bsend stats` 44 个站、202 条；`reseeded=176`、`published_awaiting_review=68`、`published_checking_seed=5`、`pending_offers=1`、`manual_check_pending=0`、`failed=6`、`gone_from_site=2` |
-| 文档 | 已同步，已提交 | `README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 已同步 813 条、202 条、五条新发、`cname`、回访超时和 hdfans 地区档 |
+| 文档 | 已同步，已提交 | `README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 已同步 814 条、202 条、五条新发、`cname`、回访超时和 hdfans 地区档 |
 | 规则 | verified-current | `AGENTS.md` 已补后台回访总超时、北洋园 `cname` 取法、hdfans 只按产地行取地区、账号识别、同伴表纯文本、已确认做种不降级、HDR 否定词、原盘结构、`existed` 候选区等规则；与 `form.rs`、`tags.rs`、`nexusphp/detail.rs`、`review.rs`、`bsend-followup.ps1` 的实际行为一致 |
 | 记忆 | verified-current（只读） | 现有偏好仍准确；本轮没有新增或修改长期记忆 |
 | 工作区 | clean | `master...origin/master` 同步；无 `bsend-state.lock` |
@@ -36,19 +36,21 @@
 15. **候选池按体积排序时，小站点会被大合集挡住。** `reseed` 的草稿按体积优先，且每站只取 `dailyLimit` 条；低发种站默认只看得到 200GB+ 合集。临时配置放大 `dailyLimit` 只用于找候选，真实配置没有改。
 16. **上传回包认不出来不等于失败。** hdfans《暗花》回的是“服务器未跳转到详情页”，程序按名称 + 总大小站内找到 288564，下载目标种、核对 pieces 后挂回；不能直接记 `failed` 或重投。
 17. **地区字段只能认产地行，不能让分级行抢答。** hdfans《最佳出价》整段简介里有 `III(香港)`，旧逻辑把意大利片选成 HK/香港。先取 `region_from_metadata`，再把欧洲国家归到 `EU/欧洲`；认不出产地才退回全文。
+18. **“认不出账号”也是证据缺口，不是掉种。** 同伴表没看到自己、页面认不出账号、同伴表打不开，都只能算本轮没结论；已确认的 `reseeded / assisted` 要保留。爱萝莉 56513 就是账号识别分支把已确认做种打回的现场，已按备份恢复。
 
 ## 改动
 
 - `rust/crates/bsend/src/reseed/form.rs`、`reseed/tests.rs`：北洋园 `cname` 先取无括号副标题的中文名段，再只读 `◎译名/◎中文名/◎片名` 行；hdfans 地区档只取产地行，意大利等欧洲国家归 `EU/欧洲`。新增 `category_rule_cname_uses_plain_subtitle_before_descr_quote`、`category_rule_cname_reads_only_labeled_descr_line`、`hdfans_region_uses_production_country_not_mpaa_line`。
+- `rust/crates/bsend/src/review.rs`：`check_seeding` 的“页面上认不出当前账号”分支改用 `unconfirmed_status(current)`，和同伴表打不开分支一样保留已确认的 `reseeded / assisted`；爱萝莉 56513 从 `published_checking_seed` 恢复为 `reseeded`。
 - `scripts/bsend-followup.ps1`：新增 `TimeoutMinutes=45`，用 `Start-Process` + `WaitForExit` 限时，超时杀 bsend 并记 exit=124；保留 stdout/stderr 到日志。
-- 运行态：停掉凌晨 5:08 卡死的 `followup` 进程，释放运行锁；新脚本回访 20 条审核、20 条做种，确认在做种 8、还在等 5、打不开 7。
+- 运行态：停掉凌晨 5:08 卡死的 `followup` 进程，释放运行锁；新脚本回访 20 条审核、20 条做种，确认在做种 8、还在等 5、打不开 7；A18 之后又跑 40 条审核、40 条做种，确认在做种 28、还在等 3、打不开 9。
 - 低发种站真发 5 条，全部按 pieces + 文件清单核对后挂回 qB，校验 100%：
   - muxuege [60659](https://pt.muxuege.org/details.php?id=60659)《怪宴》，目标 hash `10bef80c…`，等审核。
   - tey [628](https://pt.tey.cc/details.php?id=628)《坠入》，目标 hash `17f759ab…`，等审核。
   - tjupt [654512](https://www.tjupt.org/details.php?id=654512)《坠入》，目标 hash `05b58ef9…`，等审核。
   - itzmx [13159](https://pt.itzmx.com/details.php?id=13159)《坠入》，目标 hash `6ed40fef…`，tracker 未回包，做种待确认。
   - hdfans [288564](http://hdfans.org/details.php?id=288564)《暗花》，目标 hash `b894e2e2…`，上传回包未识别但站内已找到，等审核。
-- 文档：`README.md`、`AGENTS.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`CHANGELOG.md` 同步 813 条、202 条、五条新发和三条修复；`doc/SOFTWARE-IMPROVEMENT-2026-12-03.md` 追加本轮问题清零记录。
+- 文档：`README.md`、`AGENTS.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`CHANGELOG.md` 同步 814 条、202 条、五条新发和四条修复；`doc/SOFTWARE-IMPROVEMENT-2026-12-03.md` 追加本轮问题清零记录，`doc/AUDIT-REPORT-2026-12-03.md` 追加 A18。
 
 ## 遗留
 

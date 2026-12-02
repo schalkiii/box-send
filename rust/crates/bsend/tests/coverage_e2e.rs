@@ -3443,12 +3443,17 @@ fn review_settle_server(torrent: Arc<Vec<u8>>) -> MockServer {
     }))
 }
 
-fn seeding_peerlist_server_with_self(include_self: bool) -> MockServer {
+fn seeding_peerlist_server_with_self(include_self: bool, identify_self: bool) -> MockServer {
     MockServer::start(Arc::new(move |_method, path, _body| {
         if path.starts_with("/details.php?id=2001") {
+            let welcome = if identify_self {
+                r#"<div>欢迎回来, <a href="userdetails.php?id=10265"><b>Schalkiii</b></a></div>"#
+            } else {
+                ""
+            };
             let html = format!(
                 r#"<html><body>
-<div>欢迎回来, <a href="userdetails.php?id=10265"><b>Schalkiii</b></a></div>
+{welcome}
 <h1 id="top">{NAME}</h1>
 <a href="download.php?id=2001">下载种子</a>
 </body></html>"#
@@ -3900,17 +3905,35 @@ fn run_seeding_check_scenario(
     trackers: &[(&'static str, i32)],
     include_self: bool,
 ) -> (ContentIndex, SeedingCheckSummary, Vec<String>) {
+    run_seeding_check_scenario_with(
+        name,
+        state,
+        trackers,
+        include_self,
+        true,
+        CoverageStatus::Verifying,
+    )
+}
+
+fn run_seeding_check_scenario_with(
+    name: &str,
+    state: &'static str,
+    trackers: &[(&'static str, i32)],
+    include_self: bool,
+    identify_self: bool,
+    initial: CoverageStatus,
+) -> (ContentIndex, SeedingCheckSummary, Vec<String>) {
     let dir = temp_dir(name);
     let target_hash = "a".repeat(40);
     let qb = qb_seeding_server(target_hash.clone(), state, trackers);
-    let site = seeding_peerlist_server_with_self(include_self);
+    let site = seeding_peerlist_server_with_self(include_self, identify_self);
     let mut cfg = test_config(qb.port, site.port, site.port, &dir);
     cfg.coverage.per_site_interval_sec = 0.0;
     let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let key = "m:seeding-evidence";
     let detail_url = format!("http://localhost:{}/details.php?id=2001", site.port);
-    insert_review_cell(&mut index, key, detail_url, CoverageStatus::Verifying);
+    insert_review_cell(&mut index, key, detail_url, initial);
     let cell = index
         .contents
         .get_mut(key)
@@ -3963,7 +3986,7 @@ fn e2e_seeding_origin_survives_verifying_round_trip() {
         Some(progress.clone()),
         None,
     );
-    let site = seeding_peerlist_server_with_self(true);
+    let site = seeding_peerlist_server_with_self(true, true);
     let cfg = test_config(qb.port, site.port, site.port, &dir);
     let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
     let detail_url = format!("http://localhost:{}/details.php?id=2001", site.port);
@@ -4187,6 +4210,28 @@ fn e2e_peerlist_without_self_does_not_confirm_seeding() {
             false,
         ),
         "没看到当前账号",
+    );
+}
+
+#[test]
+fn e2e_missing_current_account_keeps_confirmed_seeding() {
+    let (index, summary, logs) = run_seeding_check_scenario_with(
+        "missing-current-account",
+        "uploading",
+        &[("http://localhost/announce?passkey=ZZZ", 2)],
+        true,
+        false,
+        CoverageStatus::Reseeded,
+    );
+    assert_eq!(summary.pending, 1, "日志：{logs:?}");
+    assert_eq!(summary.confirmed, 0, "日志：{logs:?}");
+    let cell = &index.contents["m:seeding-evidence"].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Reseeded, "{cell:?}");
+    assert!(
+        cell.note
+            .as_deref()
+            .is_some_and(|note| note.contains("保留此前已确认")),
+        "{cell:?}"
     );
 }
 

@@ -1042,18 +1042,17 @@ pub fn check_seeding(
         }
 
         if page.current_uid.is_none() && page.current_name.is_none() {
-            let note = "校验到 100%，tracker 已回包；但页面上认不出当前账号，没法核对站点同伴表，下一轮复核".to_string();
+            let status = unconfirmed_status(current);
+            let kept = matches!(status, CoverageStatus::Reseeded | CoverageStatus::Assisted);
+            let note = if kept {
+                "校验到 100%，tracker 已回包；但页面上认不出当前账号，没法核对站点同伴表；保留此前已确认的做种状态，下一轮复核".to_string()
+            } else {
+                "校验到 100%，tracker 已回包；但页面上认不出当前账号，没法核对站点同伴表，下一轮复核".to_string()
+            };
             log(&format!("认不出当前账号（{name} → {site}）：{note}"));
             if !opts.dry_run {
-                dirty |= write_seed_cell(
-                    index,
-                    &key,
-                    &site,
-                    CoverageStatus::Verifying,
-                    &note,
-                    Some(&hash),
-                    now_unix(),
-                );
+                dirty |=
+                    write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
             }
             summary.pending += 1;
             continue;
@@ -1070,19 +1069,19 @@ pub fn check_seeding(
         let peers = match tgt.fetch_peerlist(&url, &page) {
             Ok(p) => p,
             Err(e) => {
-                let note =
-                    format!("校验到 100%，{tracker_note}；但站点同伴表打不开（{e:#}），下一轮复核");
+                let status = unconfirmed_status(current);
+                let kept = matches!(status, CoverageStatus::Reseeded | CoverageStatus::Assisted);
+                let note = if kept {
+                    format!(
+                        "校验到 100%，{tracker_note}；但站点同伴表打不开（{e:#}），保留此前已确认的做种状态，下一轮复核"
+                    )
+                } else {
+                    format!("校验到 100%，{tracker_note}；但站点同伴表打不开（{e:#}），下一轮复核")
+                };
                 log(&format!("同伴表打不开（{name} → {site}）：{note}"));
                 if !opts.dry_run {
-                    dirty |= write_seed_cell(
-                        index,
-                        &key,
-                        &site,
-                        CoverageStatus::Verifying,
-                        &note,
-                        Some(&hash),
-                        now_unix(),
-                    );
+                    dirty |=
+                        write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
                 }
                 summary.pending += 1;
                 summary.errors += 1;

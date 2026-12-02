@@ -2,7 +2,7 @@
 
 ## 结论
 
-本轮走 **测试分支**，只补与审计风险点直接相关的回归，不混做架构重写或功能性改动。基线是 799 条测试，最终 **813 条全绿**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 本轮已在 813 基线重跑通过。代码和文档里可控的问题已经清零；站点审核、tracker 回包、passkey 轮换、第三方夹具脱敏、本地行覆盖率属于外部或环境项，在文末单列，不冒充已清零。
+本轮走 **测试分支**，只补与审计风险点直接相关的回归，不混做架构重写或功能性改动。基线是 799 条测试，最终 **814 条全绿**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 本轮已在 814 基线重跑通过。代码和文档里可控的问题已经清零；站点审核、tracker 回包、passkey 轮换、第三方夹具脱敏、本地行覆盖率属于外部或环境项，在文末单列，不冒充已清零。
 
 ## 1. 覆盖率缺口分析
 
@@ -41,9 +41,9 @@
 
 ## 3. 测试结果
 
-- `cargo test --workspace`：**813 条全绿**，0 失败、0 忽略。
+- `cargo test --workspace`：**814 条全绿**，0 失败、0 忽略。
   - 核心库 694
-  - `coverage_e2e` 58
+  - `coverage_e2e` 59
   - `other_version` 2
   - `skip_keywords` 2
   - CLI 单测 30
@@ -56,8 +56,8 @@
 
 ## 4. 覆盖率提升
 
-- 测试函数从 **799** 到 **813**，净增 **14 条**（标签 3、账号/同伴表 2、锁 1、Kimi 1、CLI 冒烟 2、做种回访 1、UBits 图床 1、北洋园 `cname` 2、hdfans 地区档 1）。
-- 本轮没有本地行覆盖率数字；不能把“多 11 条”当成行覆盖率提升。CI 的 `--fail-under-lines 77` 仍是硬门槛，下一次 CI 结果才是行覆盖率的权威数字。
+- 测试函数从 **799** 到 **814**，净增 **15 条**（标签 3、账号/同伴表 2、锁 1、Kimi 1、CLI 冒烟 2、做种回访 1、UBits 图床 1、北洋园 `cname` 2、hdfans 地区档 1、账号识别失败保留做种 1）。
+- 本轮没有本地行覆盖率数字；不能把“多 15 条”当成行覆盖率提升。CI 的 `--fail-under-lines 77` 仍是硬门槛，下一次 CI 结果才是行覆盖率的权威数字。
 - 新增用例都可独立运行，无顺序依赖；`cargo test --workspace` 一键执行。
 
 ## 5. 发现并修复的真实问题
@@ -73,6 +73,7 @@
 9. **后台回访没有总超时**：计划任务凌晨 5:08 的 `followup` 卡在一个网络请求上 16 小时，占着运行锁；`scripts/bsend-followup.ps1` 已加 `TimeoutMinutes=45`，超时杀 bsend 并记 exit=124。
 10. **低发种站候选被大体积排序挡住**：`reseed` 按体积优先、每站只取 `dailyLimit` 条，小站默认只看到 200GB+ 合集；用临时配置放大 `dailyLimit` 找候选，真实配置未改，最终真发 5 条小种。
 11. **hdfans 地区档被 MPAA 分级带偏**：`processing_sel` 用整段简介匹配，`III(香港)` 先于 `◎产　　地　意大利` 命中，导致《最佳出价》被选成 HK/香港；已改成只取产地行，并把意大利等欧洲国家归到 `EU/欧洲`。**这次在真发前人工核对时拦下，没有提交。**
+12. **认不出账号把已确认做种降级**：`check_seeding` 的“页面上认不出当前账号”分支无条件写 `Verifying`；爱萝莉 [56513](https://mua.xloli.cc/details.php?id=56513) 在 qB 校验 100%、tracker 已回包时从 `reseeded` 被打回。已改用 `unconfirmed_status(current)` 保留已有确认，并按备份恢复该格；`bsend status` 回到 176 / 5。
 
 ## 6. 问题清零矩阵
 
@@ -82,7 +83,7 @@
 | A2 `wanted_tags*` 双口径 | 已清零 | 退出生产，只留测试 |
 | A3 LuckPT 中字预检脱节 | 已清零 | 硬拦移到最终 `picked_tags` |
 | A4 `prepare_category_fields` 假 `Result` | 已清零 | 改返回 `()` |
-| A5 文档过期数字/指针 | 已清零 | 813 条、202 条、报告指针已同步 |
+| A5 文档过期数字/指针 | 已清零 | 814 条、202 条、报告指针已同步 |
 | A6 测试缺口 | 代码侧已清零 | 标签/Kimi/CLI/`cname` 已补；GUI 真实窗口保留 |
 | A7 上传页未覆盖 | 未清零（外部） | cspt 无权限、hdbao 500、gtk 窗口、hdfans 已恢复、sbpt 超时 |
 | A8 历史 passkey | 未清零（需用户） | haidan/hdsky/pter 轮换；历史重写未执行 |
@@ -95,6 +96,7 @@
 | A15 北洋园 `cname` 取到引用块 | 已清零 | 副标题/`◎译名` 行取法 + 2 条回归 |
 | A16 后台回访无总超时 | 已清零 | 脚本 45 分钟超时；卡死进程已停止 |
 | A17 hdfans 地区档被 MPAA 行带偏 | 已清零 | 只取产地行；欧洲国家映射 EU/欧洲；1 条回归 |
+| A18 认不出账号降级已确认做种 | 已清零 | 账号识别失败沿用 `unconfirmed_status`；爱萝莉 56513 已恢复 |
 | `manual_check_pending` | 已归 0 | 候选补挂后从 1 变 0 |
 | `published_awaiting_review` | 68 条（等站点） | 不是代码问题，按轮回访；本轮新增 muxuege、tey、tjupt、hdfans 四条 |
 | `published_checking_seed` | 5 条（等 tracker/站点） | ptzone 198693、ptzone 198707、凤凰 39719、pthome 285413、itzmx 13159；qB 5.3.0 被 tracker 拒或 tracker 未回包，明细见洁癖报告，不写成已做种 |
