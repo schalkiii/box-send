@@ -311,6 +311,9 @@ pub fn build_upload_fields_for_site(
     if site_id == "ptzone" {
         fill_ptzone_quality_fields(&mut fields, page);
     }
+    if site_id == "qilin" {
+        fill_qilin_quality_fields(&mut fields, &site_info, page, &mut notes);
+    }
     if site_id == "ptlgs" {
         fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
     }
@@ -349,8 +352,11 @@ fn fill_luckpt_quality_fields(
 pub(super) fn title_for_site(info: &ReleaseInfo, site_id: &str) -> String {
     let mut site_info = info.clone();
     site_info.name = normalize_title_for_site(&site_info.name, site_id);
-    if site_id == "ptzone" {
-        site_info.name = add_ptzone_release_year(&site_info);
+    if matches!(site_id, "ptzone" | "qilin") {
+        site_info.name = add_release_year(&site_info);
+    }
+    if site_id == "qilin" {
+        site_info.name = add_qilin_series_marker(&site_info);
     }
     site_info.name
 }
@@ -367,9 +373,36 @@ fn fill_ptlgs_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Ve
     }
 }
 
-/// ptzone 的标题习惯带发行年份；源标题没有年份时，从副标题/简介/MediaInfo
+/// qilin 的剧集标题规范是「名称 年份 S**E** ...」；源标题只有 `Complete`、
+/// 正规化时又被去掉时，补一个 `S01`，避免整季合集发成没有季集的标题。
+/// 副标题里没有「全 N 集 / 第 N 季 / SxxExx」这类信号就保持原样，不猜。
+fn add_qilin_series_marker(info: &ReleaseInfo) -> String {
+    let name = info.name.trim();
+    if name.is_empty() || has_episode_marker(name) || !has_episode_marker(&info.subtitle) {
+        return name.to_string();
+    }
+    let sep = if name.contains(' ') {
+        ' '
+    } else if name.contains('.') {
+        '.'
+    } else {
+        return name.to_string();
+    };
+    let mut parts: Vec<String> = name
+        .split(sep)
+        .filter(|t| !t.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    let Some(at) = parts.iter().position(|t| super::tech_rank(t).is_some()) else {
+        return name.to_string();
+    };
+    parts.insert(at, "S01".to_string());
+    parts.join(&sep.to_string())
+}
+
+/// ptzone / qilin 的标题习惯带发行年份；源标题没有年份时，从副标题/简介/MediaInfo
 /// 抽一个四位年份，插在第一个技术参数前。抽不到就保持原样，不硬编年份。
-fn add_ptzone_release_year(info: &ReleaseInfo) -> String {
+fn add_release_year(info: &ReleaseInfo) -> String {
     let name = info.name.trim();
     if name.is_empty() || name.contains('[') || has_release_year(name) {
         return name.to_string();
@@ -394,6 +427,46 @@ fn add_ptzone_release_year(info: &ReleaseInfo) -> String {
     };
     parts.insert(at, year.to_string());
     parts.join(&sep.to_string())
+}
+
+/// qilin 的 `processing_sel[4]` 是发行年代，不是文件容器；留 0 会被站点
+/// 原样打回。按标题/副标题/简介里的年份选对应档，源组不是驻站组时选 Other。
+fn fill_qilin_quality_fields(
+    fields: &mut Vec<Field>,
+    info: &ReleaseInfo,
+    page: &str,
+    notes: &mut Vec<String>,
+) {
+    if let Some(name) = select_field_names(fields, "processing_sel")
+        .into_iter()
+        .next()
+    {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
+            if let Some(year) = release_year(info) {
+                let year = year.to_string();
+                if fill_select_by_label(fields, page, "processing_sel", &year) {
+                    notes.push(format!("{name}：按发行年份选「{year}」"));
+                } else if fill_select_by_label(fields, page, "processing_sel", "Earlier")
+                    || fill_select_by_label(fields, page, "processing_sel", "更早")
+                {
+                    notes.push(format!(
+                        "{name}：发行年份 {year} 早于站点年代档，选「Earlier/更早」"
+                    ));
+                } else {
+                    notes.push(format!("{name}：站点年代档没有「{year}」，需人工选择"));
+                }
+            } else {
+                notes.push(format!("{name}：源内容抽不到发行年份，需人工选择"));
+            }
+        }
+    }
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按 qilin 规则选「Other」（源组不在站内）"));
+        }
+    }
 }
 
 /// ptzone 的 `team_sel` 只有少数驻站组；源组不在列表里时不能留“请选择一项”，
@@ -1041,7 +1114,7 @@ pub(super) const PROCESSING_KEYWORDS: &[&str] =
 pub(super) const REGION_GROUPS: &[(&[&str], &[&str])] = &[
     (
         &["国产", "大陆", "内地", "中国大陆"],
-        &["大陆", "内地", "中国大陆", "国产", "chn"],
+        &["大陆", "内地", "中国大陆", "国产", "中国", "chn", "cn"],
     ),
     (&["香港", "港剧", "港片"], &["香港", "hkg", "hk"]),
     (&["台湾", "台剧", "台片"], &["台湾", "twn", "tw"]),
