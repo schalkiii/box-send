@@ -2,15 +2,15 @@
 
 ## 1. 现状描述
 
-- 审计基线：`master = c01b83d feat: 上传页标签逐个判据与未知阻断`，父提交 `7910ac6`；`master` 与 `origin/master` 同步。审计开始时工作区干净；本轮修复、两份报告和文档同步尚未提交。
+- 审计基线：`master = c01b83d feat: 上传页标签逐个判据与未知阻断`，父提交 `7910ac6`。收尾时已到 `cc66747` 并推送 `origin/master`；审计开始时工作区干净，本轮修复和文档都已提交。
 - 仓库是公开仓库；受版本控制文件 442 个，Rust 源码 65 个文件、57,434 行，Markdown 33 份，Python 脚本 26 个，PowerShell 脚本 10 个。
 - 开发主线是 Rust workspace：`bsend` 核心库、`bsend-cli`、`bsend-gui`。`Sources/`、`Tests/`、`windows/` 是早期存档或打包目录，不作为主线。
-- 运行态：配置 148 个源站、自动发种白名单 46 个；`bsend stats` 44 个站、去重后 195 条发种记录；`bsend status` 覆盖记录里 `reseeded=170`、`published_awaiting_review=63`、`published_checking_seed=9`、`pending_offers=1`、`manual_check_pending=0`、`gone_from_site=2`、`failed=6`、`skipped=25`、`reseed_draft=52`、`other_version=22`、`same_hash_skip=1`、`assisted=5`。
-- 本轮新发 ptzone [198693](https://ptzone.xyz/details.php?id=198693)、凤凰 [39719](https://pt.521.best/details.php?id=39719)；pthome 历史 `manual_check_pending` 定位为候选 [285413](https://www.pthome.net/details.php?id=285413)，已补挂回 qB。三条都还是 `published_checking_seed`，卡在 tracker 未回包。
-- 质量基线：审计开始时 `cargo test --workspace` 799 条全绿（核心 682、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、CLI 30、`cli_smoke` 3、GUI 22）。本轮修复和回归补完后 **809 条全绿**（核心 690、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、CLI 30、`cli_smoke` 5、GUI 22），`cargo fmt --all -- --check` 通过；Clippy 已在 809 基线重跑通过。
+- 运行态：配置 148 个源站、自动发种白名单 46 个；`bsend stats` 44 个站、去重后 **202 条**发种记录；`bsend status` 覆盖记录里 `reseeded=176`、`published_awaiting_review=68`、`published_checking_seed=5`、`pending_offers=1`、`manual_check_pending=0`、`gone_from_site=2`、`failed=6`、`skipped=25`、`reseed_draft=52`、`other_version=22`、`same_hash_skip=1`、`assisted=5`。
+- 本轮新发：ptzone [198693](https://ptzone.xyz/details.php?id=198693)、凤凰 [39719](https://pt.521.best/details.php?id=39719)、muxuege [60659](https://pt.muxuege.org/details.php?id=60659)、tey [628](https://pt.tey.cc/details.php?id=628)、tjupt [654512](https://www.tjupt.org/details.php?id=654512)、itzmx [13159](https://pt.itzmx.com/details.php?id=13159)、hdfans [288564](http://hdfans.org/details.php?id=288564)；pthome 历史 `manual_check_pending` 定位为候选 [285413](https://www.pthome.net/details.php?id=285413)，已补挂回 qB。
+- 质量基线：审计开始时 `cargo test --workspace` 799 条全绿；收尾时 **813 条全绿**（核心 694、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、CLI 30、`cli_smoke` 5、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
 - CI 已有 Linux/Windows 测试、MSRV 1.88、`cargo llvm-cov --workspace --exclude bsend-gui --fail-under-lines 77` 覆盖率门槛；`scripts.yml` 有 `py_compile`、`ruff check scripts`、Python unittest、Markdown lint；`rust-release.yml` 在 `v*` tag 构建 CLI/GUI。
 - 本机已装 `cargo-llvm-cov` 和 `llvm-tools`，但 Windows GNU 工具链此前报 `can't find crate for profiler_builtins`，所以本轮没有本地跑出行覆盖率；上一次 CI 行覆盖率基线是 80.33%，门槛 77%。
-- 站点侧遗留：`published_awaiting_review=63` 等站点审核，`published_checking_seed=9` 分别卡在 tracker 未回包、站点禁用 qBittorrent 5.3.0、测试端口 6881 被列黑名单、同伴表未显示自己；`pending_offers=1` 是青蛙 Poirot 294GB 合集，站点要求走 `offers.php` 候选入口。
+- 站点侧遗留：`published_awaiting_review=68` 等站点审核，`published_checking_seed=5` 分别卡在 tracker 未回包、站点禁用 qBittorrent 5.3.0；`pending_offers=1` 是青蛙 Poirot 294GB 合集，站点要求走 `offers.php` 候选入口。
 
 ## 2. 问题清单
 
@@ -189,6 +189,16 @@
 - affected_files：`scripts/bsend-followup.ps1`、`AGENTS.md`。
 - 验证方式：停掉卡死进程后，用 `-TimeoutMinutes 10` 跑完 20 条审核 + 20 条做种核验，正常退出。
 
+### A17：hdfans 地区档被 MPAA 分级行带偏
+
+- 维度：代码写法、测试严谨性。
+- 严重程度：中。
+- 位置：`rust/crates/bsend/src/reseed/form.rs` 的 `fill_hdfans_quality_fields`。
+- 问题描述：`processing_sel` 用整段简介匹配地区，《最佳出价》的 `◎MPAA评级　R(美国) / T(Italy) / III(香港)` 先命中“香港”，把产地意大利的片选成 `HK/香港`。人工预检时拦下，没有提交。
+- 改进建议：地区只取 `region_from_metadata` 的产地/国家行；意大利、西班牙等欧洲国家归到 `EU/欧洲`；产地行认不出才退回标题+全文。
+- affected_files：`reseed/form.rs`、`reseed/tests.rs`、`AGENTS.md`、`SITES.md`。
+- 验证方式：新增 `hdfans_region_uses_production_country_not_mpaa_line`，断言 `processing_sel=8`（EU/欧洲）；全量 813 条通过。
+
 ## 3. 改进建议汇总
 
 | 编号 | 优先级 | 建议 | affected_files | 并行性 |
@@ -209,11 +219,12 @@
 | A14 | P0 | 同伴表本轮没看到自己时，已确认的 `reseeded` / `assisted` 不能降级 | `review.rs`、`coverage.json`、`AGENTS.md`、`ARCHITECTURE.md` | 已修，新增 1 条回归并恢复 sbpt 21667 |
 | A15 | P1 | `cname` 先取副标题名称段，再只读 `◎译名/◎中文名/◎片名` 行 | `reseed/form.rs`、`reseed/tests.rs`、`AGENTS.md`、`SITES.md` | 已修，新增 2 条回归 |
 | A16 | P0 | 后台回访加总超时，超时杀 bsend 并记 exit=124 | `scripts/bsend-followup.ps1`、`AGENTS.md` | 已修，卡死进程已停止 |
+| A17 | P1 | hdfans 地区只取产地行；欧洲国家归 EU/欧洲 | `reseed/form.rs`、`reseed/tests.rs`、`AGENTS.md`、`SITES.md` | 已修，新增 1 条回归 |
 
 ## 4. 优先级与并行性
 
 - **P0（先处理）**：A1、A8、A11、A12、A14、A16。A1 是标签字段能被旧配置绕过；A8 是公开仓库历史里的真实形态凭据，代码改动无法替代站点轮换；A11 会让已做种种子永远停在待确认；A12 会把没有 HDR 的重编码勾成 HDR/原盘；A14 会把已确认做种打回待确认；A16 会让后台回访占锁不释放。
-- **P1（随后做）**：A2、A3、A13、A15。先把旧标签列表退出生产，再把 LuckPT 中字硬拦放到最终字段；A13 是候选区条目的挂回流程；A15 是中文名字段取到广告行。
+- **P1（随后做）**：A2、A3、A13、A15、A17。先把旧标签列表退出生产，再把 LuckPT 中字硬拦放到最终字段；A13 是候选区条目的挂回流程；A15 是中文名字段取到广告行；A17 是地区字段被分级行带偏。
 - **P2（并行做）**：A4、A5、A6、A10。A4 只改分类字段调用链；A5 只改文档；A6 的标签/Kimi/CLI 部分已完成，GUI 真实窗口保留；A10 只动 CI/本机工具链。四者文件基本不重叠。
 - **P3（按站点时间窗）**：A7、A9。A7 的 `gtk` 必须等周六 12:00 后的发布窗口；A9 只约束后续新增夹具。
 
@@ -235,6 +246,7 @@
 - A14：`check_seeding` 增加 `unconfirmed_status`，同伴表本轮没看到自己时不再把 `reseeded` / `assisted` 打回 `Verifying`；新增 `peerlist_miss_does_not_downgrade_confirmed_seeding_status`。按备份恢复 sbpt 21667《坠入》的 `reseeded`，并在 note 写明恢复依据。
 - A15：`ChineseName` 增加 `chinese_name_from_plain_subtitle` 和 `chinese_name_from_descr`；tjupt《坠入》复审判 `cname=坠落`，不再取 `[quote]` 里的广告行；新增 2 条回归。
 - A16：`scripts/bsend-followup.ps1` 增加 `TimeoutMinutes=45`，用 `Start-Process` + `WaitForExit` 限时；停掉凌晨卡死 16 小时的 pid=117712，释放运行锁。
+- A17：`fill_hdfans_quality_fields` 的地区线索改为 `region_from_metadata(&info.descr)`，意大利等欧洲国家归 `EU/欧洲`；新增 `hdfans_region_uses_production_country_not_mpaa_line`，全量 813 条通过。
 - 追加真发：muxuege 60659、tey 628、tjupt 654512、itzmx 13159、hdfans 288564，均按 pieces + 文件清单核对后挂回 qB，校验 100%。
 - 真实发种：ptzone 198693、凤凰 39719 已发布并挂回；两条仍是 `published_checking_seed`，tracker 未回包。
 

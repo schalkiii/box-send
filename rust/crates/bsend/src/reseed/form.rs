@@ -651,7 +651,11 @@ fn fill_hdfans_quality_fields(
     {
         if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
             let options = select_options(page, &name);
-            let region_hay = format!("{} {}", hay, info.descr);
+            // 只认产地/国家行，避免 MPAA 分级里的「III(香港)」抢先命中；
+            // 产地行没有可识别国家时再退回标题+简介全文。
+            let region_hay = region_from_metadata(&info.descr)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{} {}", hay, info.descr));
             if let Some((value, label)) = match_region_option(&options, &region_hay) {
                 set_field(fields, &name, value);
                 notes.push(format!("{name}：按红豆饭地区档选「{label}」"));
@@ -1439,16 +1443,28 @@ pub(super) const REGION_GROUPS: &[(&[&str], &[&str])] = &[
     (
         &[
             "欧美",
+            "欧洲",
             "美国",
             "英国",
             "美剧",
             "英剧",
             "法国",
             "德国",
+            "意大利",
+            "西班牙",
+            "荷兰",
+            "比利时",
+            "奥地利",
+            "瑞士",
+            "丹麦",
+            "瑞典",
+            "挪威",
+            "芬兰",
+            "波兰",
             "加拿大",
             "澳大利亚",
         ],
-        &["欧美", "美国", "英国", "west", "usa", "uk"],
+        &["欧洲", "欧美", "west", "eu", "美国", "英国", "usa", "uk"],
     ),
     (&["印度"], &["印度", "ind"]),
     (&["俄国", "俄罗斯"], &["俄国", "俄罗斯", "rus"]),
@@ -1506,11 +1522,10 @@ pub(super) fn match_region_option(
             }
         }
         let syns = REGION_GROUPS[gi].1;
-        if let Some(hit) = options
-            .iter()
-            .find(|(_, l)| syns.iter().any(|s| label_relates(l, s)))
-        {
-            return Some(hit.clone());
+        for syn in syns {
+            if let Some(hit) = options.iter().find(|(_, l)| label_relates(l, syn)) {
+                return Some(hit.clone());
+            }
         }
     }
     options

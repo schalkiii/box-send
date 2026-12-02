@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 812 条；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 813 条；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -64,6 +64,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **杏坛封面已由程序自动转存**：正式提交前 `bsend::imagebed::rehost_xingtan_cover` 会取简介第一张图；不在 `img.xingtan.one` 就用 `cookies.json` 里的登录态打开上传页、带 CSRF 和策略 id 上传，再把简介及相关字段里的旧地址换掉。登录态失效会明确中止并提示重新登录，不会静默保留外链封面；审阅/dry-run 不触发外部上传。图床请求默认直连；本机直连被挡时可在 `xingtan` 的 `overrides.proxy` 配代理。图床自动化只解决封面，不等于杏坛影视发种；杏坛仍只支持书籍/PDF 等类目。
 - **杏坛 456304 的书籍标题和专业以管理员改动为准**：现标题是 `义务教育教科书：英语，八年级上册`，保留全角冒号、逗号；专业是“人文教育”（编辑页分类显示“教育学”、勾选 `tags[40]=12`）。2026-11-28 按同系列七年级教材选“高等教育”（`type=947`）已被管理员否定，不能再按年级类推。页面仍标 `未审` 就记 `published_awaiting_review`，不能写成审核通过；书籍/PDF 是手动发种，不走影视自动链路。
 - **北洋园分类字段按简介产地补齐**：剧集 `specificcat` 先认站点快捷标签（大陆/港台/美剧/日剧/韩剧/英剧/泰剧），再按简介里带“产地/国家/地区”字样的行取国家，最后才落“其他”；电影 `district` 只按简介产地行取，不用片名地名或剧集标签顶替。片名里的地名（如《美国往事》）不算产地。652794 源页写 `◎产　　地　德国`，旧逻辑发成 `[其他]`，管理员审核时改成 `[德国]`；2026-12-01 已修剧集并补电影 `401` 的 `district`，都有回归测试。`cname` 优先取 `【中文名/英文名/别名】` 里含汉字的那一段，没有汉字才取第一段；2026-12-03 又补了无括号副标题和 `◎译名/◎片名` 行的取法，绝不扫描简介里的 `[quote]` 或 `ARDTU工具自动发布` 广告行。
+- **hdfans 地区档只按 `◎产地` 行取，不扫 MPAA 分级**：整段简介里的 `III(香港)` 会把意大利片选成 HK/香港；先取 `region_from_metadata`，意大利等欧洲国家映射 `EU/欧洲`，产地行认不出才退回标题+全文。2026-12-03《最佳出价》预检现场。
 - **有自动审核的站按站规补结构字段**：LuckPT 标题/简介有中文字幕必须勾「中字」（LuckPT 表单值 6；23 是「原创」，不要混）；财神 MediaInfo 必须放独立栏、简介里不能带 MediaInfo、图片外不要包 `[url]`，至少 1 张海报 + 3 张有效截图；这三条已进门禁和 `required_gaps`，手动发、自动发都会硬拦。藏宝阁审核会在提交后再查一次图，发后自检会对新种页简介再探一次并警告。能确定判定的写进门禁，主观条件只记 `doc/SITES.md`，不硬编码成所有种子。
 - 第一次向 qB 里还没有该站种子的站点发种时，抄不到该站 passkey，必须在 `sourceSites[].overrides.announceURL` 填该站完整 tracker 地址；没填会直接中止，不会伪造无 passkey 的种子。
 - **判重以 info hash 和分片（pieces）为准；只有名称相同且总大小相等时才进人工核对，总大小不同就是不同内容。**
