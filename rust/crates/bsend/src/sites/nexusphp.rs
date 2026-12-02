@@ -132,6 +132,31 @@ pub fn sizes_close_with_slack(actual: i64, expected: i64, display_slack: Option<
     near(actual, binary_scaled) || near(actual, decimal_scaled)
 }
 
+/// 判重专用的严格大小比对：只接受站点显示精度内的差异。
+/// 站点显示 `41.46 GB` 时，`display_slack` 就是 0.01 GB 对应的字节数；
+/// 没有解析出显示精度时，按种子量级选 GB/MB/KB 再取 0.01。
+/// 这里不做 0.5% 或两种进制换算——那些只用于“找候选”，不能用来判重复。
+pub fn sizes_same_display(actual: i64, expected: i64, display_slack: Option<i64>) -> bool {
+    if actual <= 0 || expected <= 0 {
+        return false;
+    }
+    let tolerance = display_slack
+        .filter(|v| *v > 0)
+        .unwrap_or_else(|| {
+            // 没解析出站点显示精度时，按种子量级选一个显示单位，再取 0.01。
+            let unit = if expected >= 1 << 30 {
+                1 << 30
+            } else if expected >= 1 << 20 {
+                1 << 20
+            } else {
+                1 << 10
+            };
+            ((unit as f64) * 0.01).round() as i64
+        })
+        .max(1);
+    (actual - expected).abs() <= tolerance
+}
+
 /// 详情页解析结果：发布名 + 下载链接 + 发后定位核对字段（大小/上传者）。
 /// 核对字段解析不出时为 `None`：比对时该弱维度跳过，不算冲突，也不靠缺字段放行。
 #[derive(Debug, Clone)]
@@ -230,8 +255,8 @@ pub enum SearchOutcome {
 
 /// 「同片其他版本」核对结果。`checked=false` 表示没查完（预算/网络/限流），
 /// 调用方只能写“未核对”，不能当成“站内没有其他版本”。
-/// `same_size` 是按译名命中且大小接近的条目：很可能就是待发的同一条内容，
-/// 调用方要当判重命中处理，不能只当“另一个版本”。
+/// `same_size` 是按译名命中且大小在 0.01 个显示单位内的条目：
+/// 只是“大小相同”的候选，调用方还要比对制作组、视频、音频，不能直接判重复。
 #[derive(Debug, Clone, Default)]
 pub struct OtherVersions {
     pub checked: bool,
@@ -696,11 +721,10 @@ impl NexusPhp {
         Ok((status, body))
     }
 
-    /// 只查一次全名结果页，列出“同名但大小对不上”的其他版本。
     /// 按给定片名（第一个是发布名，其余是简介里的译名）各查一次结果页，
-    /// 列出“同名/同片但大小对不上”的其他版本，并把大小接近的条目单独放进
-    /// `same_size` 交给调用方按判重命中处理。最多查 3 个名字。
-    /// 仅用于发种前核对；任一查询失败只回 `checked=false`。
+    /// 列出“同名/同片但大小对不上”的其他版本，并把大小在 0.01 个显示单位内的
+    /// 条目单独放进 `same_size`，交给调用方再比对制作组/视频/音频。
+    /// 最多查 3 个名字；仅用于发种前核对，任一查询失败只回 `checked=false`。
     pub fn search_other_versions(
         &self,
         names: &[String],
@@ -800,13 +824,13 @@ impl NexusPhp {
                 if !seen_hits.insert(hit.detail_url.clone()) {
                     continue;
                 }
-                if sizes_close_with_slack(actual, expected, hit.size_slack_bytes) {
+                if sizes_same_display(actual, expected, hit.size_slack_bytes) {
                     same_size.push(hit);
                 } else {
                     versions.push(hit);
                 }
             }
-            if versions.len() >= 5 || !same_size.is_empty() {
+            if versions.len() >= 5 {
                 break;
             }
         }
@@ -1853,6 +1877,39 @@ mod tests {
             one_mib - 12_000,
             one_mib,
             Some(small.slack_bytes)
+        ));
+    }
+
+    #[test]
+    fn sizes_same_display_is_strict_zero_point_zero_one() {
+        let one_gib = 1024 * 1024 * 1024i64;
+        let display = parse_human_size_display("1.00 GB").expect("1.00 GB must parse");
+        assert!(sizes_same_display(
+            one_gib,
+            one_gib,
+            Some(display.slack_bytes)
+        ));
+        // 5 MiB 在 0.01 GiB 内，可以算同一大小
+        assert!(sizes_same_display(
+            one_gib - 5 * 1024 * 1024,
+            one_gib,
+            Some(display.slack_bytes)
+        ));
+        // 12 MiB 超过 0.01 GiB，不能再算同一大小
+        assert!(!sizes_same_display(
+            one_gib - 12 * 1024 * 1024,
+            one_gib,
+            Some(display.slack_bytes)
+        ));
+
+        // 真实回放：本地 44,422,779,838 字节（41.37 GiB）与站内 41.46 GB
+        // 差约 0.09 GiB，必须判为不同大小，不能凭大小当重复。
+        let local = 44_422_779_838i64;
+        let site = parse_human_size_display("41.46 GB").expect("41.46 GB must parse");
+        assert!(!sizes_same_display(
+            site.bytes,
+            local,
+            Some(site.slack_bytes)
         ));
     }
 

@@ -44,6 +44,7 @@ const POST_UPLOAD_PULL_ATTEMPTS: usize = 4;
 const POST_UPLOAD_PULL_INTERVAL_SEC: u64 = 15;
 
 mod audit;
+mod compare;
 mod form;
 mod post;
 mod title;
