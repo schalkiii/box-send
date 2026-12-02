@@ -1587,6 +1587,21 @@ fn http_200_unrecognized_response_is_unconfirmed_not_a_failure() {
 }
 
 #[test]
+fn hdfans_form_return_after_success_is_unconfirmed() {
+    // 红豆饭 2026-12-02 实测：上传成功后回包仍是带上传表单的页面，没有跳详情页。
+    // 站点实际已建种（288554），不能把这种 200 表单回包硬判成“必填字段缺失”。
+    let body = r#"<html><body>
+        <h2>发布种子</h2>
+        <form action="upload.php" method="post" enctype="multipart/form-data">
+            <input type="file" name="file" />
+        </form>
+    </body></html>"#;
+    let msg = extract_upload_error(body, 200);
+    assert_eq!(msg, "服务器未跳转到详情页（必填字段缺失或校验失败）");
+    assert!(is_unconfirmed_http_200(&msg), "{msg}");
+}
+
+#[test]
 fn error_extraction() {
     let body = r#"<div id="errorbox">请填写必填项目</div>"#;
     assert_eq!(extract_upload_error(body, 200), "请填写必填项目");
@@ -3028,6 +3043,25 @@ fn longpt_site_tags_add_high_frame_and_hdr() {
 }
 
 #[test]
+fn panda_diy_release_adds_diy_tag() {
+    // 熊猫站要求 DIY 发布勾「DIY」标签；标题/副标题明写 DIY 时补，
+    // 其他站不跟着变，普通发布也不补。
+    let info = ReleaseInfo {
+        name: "Murder.by.Death.1976.1080p.BluRay.AVC.DTS-HD.MA.2.0-DiY@HDHome".into(),
+        ..Default::default()
+    };
+    let tags = wanted_tags_for_site("panda", &info);
+    assert!(tags.contains(&"DIY"), "{tags:?}");
+    assert!(!wanted_tags_for_site("other", &info).contains(&"DIY"));
+
+    let plain = ReleaseInfo {
+        name: "Murder.by.Death.1976.1080p.BluRay.AVC.DTS-HD.MA.2.0-GRP".into(),
+        ..Default::default()
+    };
+    assert!(!wanted_tags_for_site("panda", &plain).contains(&"DIY"));
+}
+
+#[test]
 fn longpt_high_douban_score_adds_high_score_tag() {
     // LongPT 51416 的真实退审：豆瓣 8.5/10，未勾「高分」。
     let info = ReleaseInfo {
@@ -3119,6 +3153,42 @@ fn ddplus_maps_to_ddp_eac3() {
     };
     let (fs, _p, notes) = build_upload_fields(&info, form, &[]);
     assert_eq!(field_lookup(&fs, "audiocodec_sel"), Some("12"), "{notes:?}");
+}
+
+#[test]
+fn ddp_falls_back_to_other_when_site_has_no_eac3_option() {
+    // ptcafe/ptlgs 实测：音频下拉只有 AAC/AC3/Other，没有 DDP/E-AC-3。
+    // DDP 不能冒充 AC3，也不能留空卡住 G2；有 Other 就按 Other 提交。
+    let form = r#"<select name="audiocodec_sel[4]"><option value="0">请选择</option><option value="9">AAC</option><option value="7">AC3</option><option value="18">Other</option></select>"#;
+    let info = ReleaseInfo {
+        name: "Alice.in.Borderland.S01.2160p.NF.WEB-DL.DDP5.1.H.265".into(),
+        ..Default::default()
+    };
+    let (fs, _p, notes) = build_upload_fields(&info, form, &[]);
+    assert_eq!(field_lookup(&fs, "audiocodec_sel"), Some("18"), "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("Other") && n.contains("不冒充 AC3")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn ddp_without_other_option_stays_empty() {
+    let form = r#"<select name="audiocodec_sel[4]"><option value="0">请选择</option><option value="9">AAC</option><option value="7">AC3</option></select>"#;
+    let info = ReleaseInfo {
+        name: "Alice.in.Borderland.S01.2160p.NF.WEB-DL.DDP5.1.H.265".into(),
+        ..Default::default()
+    };
+    let (fs, _p, notes) = build_upload_fields(&info, form, &[]);
+    assert_eq!(field_lookup(&fs, "audiocodec_sel"), Some("0"), "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("audiocodec_sel") && n.contains("没配对")),
+        "{notes:?}"
+    );
 }
 
 #[test]
@@ -5247,6 +5317,17 @@ fn cross_site_boilerplate_is_stripped_but_target_site_quote_is_kept() {
     let (out, removed) = strip_cross_site_boilerplate(own, "https://1ptba.com/upload.php");
     assert_eq!(removed, 0);
     assert_eq!(out, own);
+}
+
+#[test]
+fn unmatched_quote_closer_is_removed_without_touching_balanced_quotes() {
+    let src = "[quote]来源说明[/quote]\n\n[/quote]\n\n正文\n\n[quote]字幕说明[/quote]";
+    let (out, removed) = drop_unmatched_quote_closers(src);
+    assert_eq!(removed, 1);
+    assert_eq!(
+        out,
+        "[quote]来源说明[/quote]\n\n正文\n\n[quote]字幕说明[/quote]"
+    );
 }
 
 #[test]

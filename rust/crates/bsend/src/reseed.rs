@@ -421,6 +421,14 @@ fn wanted_tags(info: &ReleaseInfo) -> Vec<&'static str> {
 /// 1080p HDR 不在通用 `HDR10` 分支里，所以只在这里补，避免影响其他站。
 fn wanted_tags_for_site(site_id: &str, info: &ReleaseInfo) -> Vec<&'static str> {
     let mut out = wanted_tags(info);
+    // 熊猫站要求 DIY 发布勾「DIY」标签；只在标题/副标题明写 DIY 时补，
+    // 避免所有种子都带，其他站不跟着变。
+    if site_id == "panda" {
+        let release_hay = format!("{} {}", info.name, info.subtitle).to_ascii_lowercase();
+        if release_hay.contains("diy") && !out.contains(&"DIY") {
+            out.push("DIY");
+        }
+    }
     if site_id != "longpt" {
         return out;
     }
