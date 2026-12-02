@@ -4905,6 +4905,39 @@ fn hdfans_fills_bd_diy_region_and_group() {
 }
 
 #[test]
+fn hdfans_region_uses_production_country_not_mpaa_line() {
+    let info = ReleaseInfo {
+        name: "The.Best.Offer.2013.1080p.NF.WEB-DL.x264.DDP.5.1-CMCTV".into(),
+        subtitle: "最佳出价".into(),
+        descr: "◎产　　地　意大利\n◎MPAA评级　R(美国) / T(Italy) / III(香港)".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file">
+<select name="processing_sel[4]"><option value="0">请选择一项</option><option value="1">CN/中国大陆</option><option value="4">HK/香港</option><option value="5">TW/台湾</option><option value="2">US/美国</option><option value="8">EU/欧洲</option><option value="9">Other/其他</option></select>
+</form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "hdfans");
+    assert_eq!(region_from_metadata(&info.descr), Some("意大利"));
+    assert_eq!(
+        match_region_option(
+            &[
+                ("2".to_string(), "US/美国".to_string()),
+                ("8".to_string(), "EU/欧洲".to_string()),
+            ],
+            "意大利"
+        )
+        .map(|(v, _)| v),
+        Some("8".to_string())
+    );
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "processing_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("8")
+    );
+}
+
+#[test]
 fn ptba_maps_diy_bluray_and_raw_processing() {
     let info = ReleaseInfo {
         name: "Suffragette.2015.1080p.Blu-ray.AVC.DTS-HD.MA.5.1-DIY@Audies".into(),

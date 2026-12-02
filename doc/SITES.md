@@ -708,7 +708,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | itzmx | [13159](https://pt.itzmx.com/details.php?id=13159)《坠入 The Fall》 | 已发布，tracker 未回包 | 标题同上，10 个字段、5 张图；分类电影、2160p；源种 15KB，低于站点 `266,240 bytes` 上限；目标 hash `6ed40fef…`，构造 `883f3f02…`；已加入 qB、校验 100%，做种待确认 |
 | hdfans | [288564](http://hdfans.org/details.php?id=288564)《暗花 The Longest Nite》 | 已发布，等审核 | 标题 `The Longest Nite 1998 720p DVDRip x264 DD 2.0 2Audios-CMCT`，1.61GB；1 张海报 + 3 张截图；分类电影、720P 压制、x264、DDP、HK、CMCT；标签国语/粤语/中字；上传回包“未跳转详情页”按名称+总大小找到 288564，目标 hash `b894e2e2…`，构造 `909cf226…`，pieces 和文件清单一致 |
 
-**hdfans 地区档的遗留**：预检《最佳出价 The Best Offer》时，`processing_sel` 被整段简介里的 `III(香港)` 抢先匹配成 `HK/香港`，源页实际写 `◎产　　地　意大利`；已人工拦下，没有提交。这次没有改地区映射，后续要么只按产地行取值并把意大利映射到 `EU/欧洲`，要么先选地区明确的片。hdfans 上传页在 2026-12-03 白天从 502 恢复，18 字段、10 下拉实测正常。
+**hdfans 地区档（2026-12-03 晚已修）**：预检《最佳出价 The Best Offer》时，`processing_sel` 被整段简介里的 `III(香港)` 抢先匹配成 `HK/香港`，源页实际写 `◎产　　地　意大利`；已人工拦下，没有提交。代码已改为只按产地/国家行取，意大利等欧洲国家映射到 `EU/欧洲`，产地行认不出才退回全文；新增 `hdfans_region_uses_production_country_not_mpaa_line`。hdfans 上传页在 2026-12-03 白天从 502 恢复，18 字段、10 下拉实测正常。
 
 ## 3. 全部站点（148 个）
 
