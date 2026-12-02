@@ -10,7 +10,7 @@
 
 | 事实面 | 状态 | 依据 |
 | --- | --- | --- |
-| 代码 | verified-current | HEAD 是 `801cc2c`，已推送；`cname`、回访总超时、hdfans 地区档、账号识别失败不降级都在提交里；814 条测试、格式检查、Clippy 全部通过 |
+| 代码 | verified-current | 代码提交 `801cc2c`，已推送；`cname`、回访总超时、hdfans 地区档、账号识别失败不降级都在提交里；814 条测试、格式检查、Clippy 全部通过 |
 | 运行态 | verified-current | 配置 148 个源站、46 个自动发种站；`bsend stats` 44 个站、202 条；`reseeded=176`、`published_awaiting_review=68`、`published_checking_seed=5`、`pending_offers=1`、`manual_check_pending=0`、`failed=6`、`gone_from_site=2` |
 | 文档 | 已同步，已提交 | `README.md`、`AGENTS.md`、`doc/README.md`、`ROADMAP.md`、`TESTING.md`、`SITES.md`、`ARCHITECTURE.md`、`CHANGELOG.md` 已同步 814 条、202 条、五条新发、`cname`、回访超时和 hdfans 地区档 |
 | 规则 | verified-current | `AGENTS.md` 已补后台回访总超时、北洋园 `cname` 取法、hdfans 只按产地行取地区、账号识别、同伴表纯文本、已确认做种不降级、HDR 否定词、原盘结构、`existed` 候选区等规则；与 `form.rs`、`tags.rs`、`nexusphp/detail.rs`、`review.rs`、`bsend-followup.ps1` 的实际行为一致 |
@@ -54,7 +54,7 @@
 
 ## 遗留
 
-- **提交状态**：本轮改动已提交并推送，HEAD `801cc2c`；`master...origin/master` 同步，无 `bsend-state.lock`。
+- **提交状态**：代码改动在 `801cc2c` 提交并推送，本报告随后单独提交；`master...origin/master` 同步，无 `bsend-state.lock`。
 - **`published_awaiting_review=68`**：等站点审核，不能用代码强制收口；本轮新增 muxuege、tey、tjupt、hdfans 四条，下一轮按站点回访。
 - **`published_checking_seed=5`**：
   - ptzone [198693](https://ptzone.xyz/details.php?id=198693)：tracker 直接回 `Banned Client`，qB 5.3.0 不在允许列表。
