@@ -155,6 +155,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 - `descrOrder`：简介必须按指定段落顺序。当前只有熊猫。
 - `requiredFields`：核心必填字段没有值就拦。当前是 hdvideo 的 `region_sel` / `style_sel`。
 - 必填标签门禁：站点配置可以声明上传必须勾选的标签（字段名 + 值 + 文案），构造完成后没勾上就在提交前拦下并说明缺哪个；代码层不预设任何站点“一律勾某标签”。AGSVPT 要在配置里声明 `tags[4][]` + `52`（方舟计划；13 是杜比，51 是合并，不要混用）。
+- **上传页标签必须有判据（2026-12-03）**：所有 `tags...` 复选框先由 `reseed/tags.rs` 逐个判定，不再只按一份“想勾列表”静默匹配。能从标题/副标题/简介/MediaInfo 推出来的内容标签自动勾（中字、国语、粤语、英语、中英双语、完结/连载、分集、Remux、DIY、原盘、UHD Blu-ray、WEB-DL、mUHD、3D、4K/1080p/8K、横竖屏、HDR10/HDR10+/杜比视界/HLG/菁彩 HDR/SDR、10bit、60fps/高帧、高码、高分、特效/特效字幕、Atmos/杜比、Hi-Res、多音轨、国英双语）；声明类、题材/分类、制作组/平台、站点运营类标签明确不勾，并在判定里写理由。页面出现没映射的标签文案时，`formcheck` 记 `tagUnknown`，真发把缺口写进 `required_gaps` 并硬拦，绝不静默留空。多标签组站点只按当前分类字段组勾（`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`），其余组不猜。2026-12-03 全量演练：46 个自动发种站中 43 个取到表单，39 个有标签复选框，共 730 个选项、去重 217 个文案（62 个有内容判据、155 个明确不自动勾），未知 0；cspt（无发布权限）、hdbao（HTTP 500）、gtk（隧道失败）未取到上传页，后续接入新标签时会被未知阻断拦住。
 - `selectPicks` / `multiPicks`：把有歧义的下拉或复选框定死。当前有 luckpt 的 BDRip、ptfans 的同名 Encode、hdvideo 的地区/剧情。
 - 日限额：默认 2 条；luckpt、sbpt 各 20 条。`posted` 和 `posted_verifying` 都算一次上传；重复/失败/待跟进不占额度。
 - `posterField` / `screenshotField`：上传页把海报、截图放在独立字段时，从简介图片里抽出来填进去；不靠简介图冒充独立字段。ptlgs 的 `cover` / `screenshots` 就是这种站。

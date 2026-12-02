@@ -522,9 +522,15 @@ fn luckpt_defaults_team_to_other_and_flags_missing_tags() {
         descr: "韩语，法语字幕".into(),
         ..Default::default()
     };
-    let (fields, picked, notes) = build_upload_fields_for_site(&info, form, &[], "luckpt");
+    let (fields, _, mut notes) = build_upload_fields_for_site(&info, form, &[], "luckpt");
     assert!(fields.contains(&("team_sel[4]".into(), "5".into())));
-    assert!(picked.is_empty(), "没有中文字幕不能自动勾中字：{picked:?}");
+    let plan = tags::plan_tags(form, "luckpt", &info);
+    assert!(
+        plan.picked.is_empty(),
+        "没有中文字幕不能自动勾中字：{:?}",
+        plan.picked
+    );
+    form::fill_luckpt_tag_note(form, &plan.picked, &mut notes);
     assert!(
         notes.iter().any(|n| n.contains("至少一个内容标签")),
         "{notes:?}"
@@ -3677,6 +3683,164 @@ fn checkbox_grid_does_not_bleed_into_neighbor() {
 }
 
 #[test]
+fn tag_checkbox_options_lists_only_tag_fields_with_labels() {
+    let page = r#"<form action="takeupload.php"><input type="checkbox" name="tags[4][]" value="4"> DIY
+<input type="checkbox" name="tags[4][]" value="6"> 中字
+<input type=checkbox name="tags[4][]" value="7"> HDR
+<input type="checkbox" name="style_sel[]" value="1"> 剧情</form>"#;
+    assert_eq!(
+        tag_checkbox_options(page),
+        vec![
+            ("tags[4][]".to_string(), "4".to_string(), "DIY".to_string()),
+            ("tags[4][]".to_string(), "6".to_string(), "中字".to_string()),
+            ("tags[4][]".to_string(), "7".to_string(), "HDR".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn tag_checkbox_options_reads_label_after_image_icon() {
+    // 麒麟式标签：控件后先是一张图片，再是文字；不能把半截 <img ... 当文案
+    let page = r#"<form action="takeupload.php"><label><input type="checkbox" name="tags[4][]" value="2" /><img src="https://img.example/a.png" style="height: 12px; width: auto;padding: 0 3px 0 1px;">首发</label></form>"#;
+    assert_eq!(
+        tag_checkbox_options(page),
+        vec![("tags[4][]".to_string(), "2".to_string(), "首发".to_string())]
+    );
+}
+
+#[test]
+fn tag_checkbox_options_reads_label_before_checkbox() {
+    let page = r#"<form action="takeupload.php"><label>中字 <input type="checkbox" name="tags[4][]" value="6" /></label></form>"#;
+    assert_eq!(
+        tag_checkbox_options(page),
+        vec![("tags[4][]".to_string(), "6".to_string(), "中字".to_string())]
+    );
+}
+
+#[test]
+fn tag_policy_panda_diy_is_checked_from_title() {
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="4" />DIY</label>
+<label><input type="checkbox" name="tags[4][]" value="6" />中字</label>
+<label><input type="checkbox" name="tags[4][]" value="10" />完结</label>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Murder.by.Death.1976.1080p.BluRay.AVC.DTS-HD.MA.2.0-DiY@HDHome".into(),
+        subtitle: "怪宴".into(),
+        ..Default::default()
+    };
+    let plan = tags::plan_tags(page, "panda", &info);
+    assert!(plan.unknown.is_empty(), "{:?}", plan.unknown);
+    assert!(plan.picked.iter().any(|p| p == "DIY"), "{:?}", plan.picked);
+}
+
+#[test]
+fn tag_policy_unknown_label_blocks() {
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="99" />没见过的标签</label>
+</form>"#;
+    let plan = tags::plan_tags(page, "panda", &ReleaseInfo::default());
+    assert_eq!(plan.unknown.len(), 1, "{:?}", plan.unknown);
+    assert!(plan.unknown[0].contains("没见过的标签"));
+}
+
+#[test]
+fn tag_policy_uses_only_current_category_group() {
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="6" />中字</label>
+<label><input type="checkbox" name="tags[6][]" value="6" />中字</label>
+</form>"#;
+    let info = ReleaseInfo {
+        subtitle: "中字".into(),
+        ..Default::default()
+    };
+    let plan = tags::plan_tags(page, "panda", &info);
+    let checks: Vec<&str> = plan
+        .decisions
+        .iter()
+        .filter(|d| d.check)
+        .map(|d| d.field.as_str())
+        .collect();
+    assert_eq!(checks, vec!["tags[4][]"]);
+}
+
+#[test]
+fn tag_policy_reads_landscape_from_mediainfo() {
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="2" />横屏HOR</label>
+<label><input type="checkbox" name="tags[4][]" value="23" />竖屏VER</label>
+</form>"#;
+    let info = ReleaseInfo {
+        mediainfo: "Width : 1 920 pixels\nHeight : 1 080 pixels".into(),
+        ..Default::default()
+    };
+    let plan = tags::plan_tags(page, "panda", &info);
+    assert!(
+        plan.picked.iter().any(|p| p == "横屏HOR"),
+        "{:?}",
+        plan.picked
+    );
+    assert!(
+        !plan.picked.iter().any(|p| p == "竖屏VER"),
+        "{:?}",
+        plan.picked
+    );
+}
+
+#[test]
+fn tag_policy_covers_remaining_site_labels() {
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="1" />CC</label>
+<label><input type="checkbox" name="tags[4][]" value="2" />CC收藏</label>
+<label><input type="checkbox" name="tags[4][]" value="3" />Hi-Res</label>
+<label><input type="checkbox" name="tags[4][]" value="4" />⛵方舟</label>
+<label><input type="checkbox" name="tags[4][]" value="5" />三级</label>
+<label><input type="checkbox" name="tags[4][]" value="6" />单集</label>
+<label><input type="checkbox" name="tags[4][]" value="7" />合并</label>
+<label><input type="checkbox" name="tags[4][]" value="8" />国英双语</label>
+<label><input type="checkbox" name="tags[4][]" value="9" />多音轨</label>
+<label><input type="checkbox" name="tags[4][]" value="10" />完结国漫</label>
+<label><input type="checkbox" name="tags[4][]" value="11" />完结日漫</label>
+<label><input type="checkbox" name="tags[4][]" value="12" />已刮削</label>
+<label><input type="checkbox" name="tags[4][]" value="13" />演唱会
+音乐标签</label>
+<label><input type="checkbox" name="tags[4][]" value="14" />濒危</label>
+<label><input type="checkbox" name="tags[4][]" value="15" />简英双语字幕</label>
+<label><input type="checkbox" name="tags[4][]" value="16" />臻彩MAX</label>
+<label><input type="checkbox" name="tags[4][]" value="17" />零魔</label>
+</form>"#;
+    let info = ReleaseInfo {
+        mediainfo: "Audio #1\nLanguage : Chinese\nBit depth : 24 bits\nSampling rate : 96.0 kHz\nAudio #2\nLanguage : English".into(),
+        ..Default::default()
+    };
+    let plan = tags::plan_tags(page, "panda", &info);
+    assert!(plan.unknown.is_empty(), "{:?}", plan.unknown);
+    for label in ["Hi-Res", "国英双语", "多音轨"] {
+        assert!(
+            plan.picked.iter().any(|p| p == label),
+            "{label} 没勾：{:?}",
+            plan.picked
+        );
+    }
+    for label in [
+        "CC",
+        "⛵方舟",
+        "三级",
+        "单集",
+        "合并",
+        "演唱会",
+        "濒危",
+        "简英双语字幕",
+    ] {
+        assert!(
+            !plan.picked.iter().any(|p| p == label),
+            "{label} 不应勾：{:?}",
+            plan.picked
+        );
+    }
+}
+
+#[test]
 fn type_syns_match_sequentially_not_pooled() {
     // hdfans 式双语选项：短词 TV 同时命中「TV Series/电视剧」与「TV Shows/综艺」，
     // 逐同义词唯一命中才能落到电视剧
@@ -4412,6 +4576,47 @@ fn prepare_upload_uses_final_redirected_upload_url_as_form_base() {
             "GET /upload.php".to_string(),
             "GET /pt/upload.php".to_string()
         ]
+    );
+}
+
+#[test]
+fn prepare_upload_applies_tag_policy_and_blocks_unknown_tag() {
+    // 真实上传路径必须用标签判据：DIY 按标题勾上，没见过的文案进必填缺口。
+    let page = r#"<html><body><form action="takeupload.php" method="post" enctype="multipart/form-data">
+<input type="hidden" name="passkey" value="secret">
+<input type="text" name="name"><input type="file" name="file"><textarea name="descr"></textarea>
+<label><input type="checkbox" name="tags[4][]" value="4">DIY</label>
+<label><input type="checkbox" name="tags[4][]" value="99">没见过的标签</label>
+</form></body></html>"#;
+    let server = MockServer::start(move |method, path| match (method, path) {
+        ("GET", "/upload.php") => raw_http_response(200, page.as_bytes()),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "panda",
+        "Panda",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let info = ReleaseInfo {
+        name: "Murder.by.Death.1976.1080p.BluRay.AVC.DTS-HD.MA.2.0-DiY@HDHome".into(),
+        ..Default::default()
+    };
+    let prep = prepare_upload(&target, &info).unwrap();
+
+    assert!(
+        prep.picked_tags.iter().any(|t| t == "DIY"),
+        "{:?}",
+        prep.picked_tags
+    );
+    assert!(
+        prep.required_gaps
+            .iter()
+            .any(|g| g.contains("没见过的标签")),
+        "{:?}",
+        prep.required_gaps
     );
 }
 

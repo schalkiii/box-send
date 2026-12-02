@@ -85,9 +85,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-02 当前基线**：`cargo test --workspace` 共 **789 条**全绿
-（核心库 673、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
-CLI 29、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
+**2026-12-03 当前基线**：`cargo test --workspace` 共 **799 条**全绿
+（核心库 682、`coverage_e2e` 58、`other_version` 2、`skip_keywords` 2、
+CLI 30、`cli_smoke` 3、GUI 22）；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。2026-12-02 新增 `preflight` 的 CLI 参数测试，
@@ -101,7 +101,7 @@ JSON 脱敏和判重命中阻断的断言。当天稍晚又加 5 条：结果页
 （不同制作组、不同声道、缺制作组分别判“不同版本/信息不足”，只有同组同编码才判
 同一版本）；1 条覆盖大小只接受 0.01 个显示单位（1.00 GB 的 10 MiB 内可过、12 MiB
 不过，41.37 GiB 与站内 41.46 GB 判不同）；1 条覆盖 LuckPT `team_sel` 回填
-「Other」且无中文字幕时不自动勾「中字」。此前 2026-12-01 给地区别名用例补了
+「Other」且无中文字幕时不自动勾「中字」。2026-12-03 新增 10 条标签判据测试：标签复选框只收 `tags` 字段、`input + <img>` 图片标签、文字在控件前的 `<label>中字 <input>`、无引号 `type=checkbox`、未知标签阻断、多标签组只勾当前组、MediaInfo 判横竖屏、熊猫 DIY 从标题补勾、剩余站点文案全部有判据的回归用例，以及 `formcheck` 每个判定只输出一次、未知标签显示为 `unknown` 的报表用例；另有 1 条直接走 `prepare_upload`，同时验证 DIY 会勾上、没见过的标签会进必填缺口并阻断提交。此前 2026-12-01 给地区别名用例补了
 `United Kingdom`、`United States`、`New Zealand`、`Mainland China`
 四个断言；新增的是断言，不新增测试函数。当天随后加了截图/豆影相关用例：
 `autoScreenshots` 配置、`--auto-images` 审阅开关、截图覆盖清单的
