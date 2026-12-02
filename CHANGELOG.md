@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Changed — 覆盖状态改名（2026-12-02）
+
+- **把“等审核”和“等做种确认”从名字上分开（2026-12-02）**：`pending_review` 改叫 `published_awaiting_review`，`verifying` 改叫 `published_checking_seed`；前者是站点还没放行，后者是本地还没确认做种，两者不是前后阶段，可以同时成立。`review_pending` 改叫 `manual_check_pending`（站内命中但清单/hash 对不上，要人核对），`review_rejected` 改叫 `published_review_rejected`。旧名全部保留反序列化别名，历史 `coverage.json` 不用手改也能读；新写入和 GUI 图例用新名字。CLI/GUI 文案同步为“做种待确认”“等站点审核”“待人工核对”“站点审核没过”。新增 `scripts/migrate-coverage-status-names.py`，默认演练、`--apply` 才备份并原子写回，和 bsend 共用写锁；`scripts/set-cell-status.py` 继续接受旧名并归一成新名。
+- **后台每 6 小时自动回访（2026-12-02）**：新增 `scripts/bsend-followup.ps1` 和 `.cmd`，Windows 计划任务 `BoxSend Followup` 每 6 小时跑一次，默认回访 80 条待审、核验 40 条做种，日志写 `%LOCALAPPDATA%\BoxSend\logs\followup-YYYYMMDD.log`，保留 30 天。qB 种子多时 tracker `status` 更新慢，回访没看到就留 `published_checking_seed` 等下一轮，不短时间反复强制 announce。全 workspace **783 条**测试、格式、Clippy、发布版 CLI 和 GUI 构建通过。
+
 ### Added — 发种前结构化预检（2026-12-02）
 
 - **新增 `bsend preflight` 只读检查（2026-12-02）**：真发前除了人工翻审阅字段，现在可以跑 `bsend preflight --draft N [--site <id>] [--only <文字>] [--auto-images] [--json]`。它复用现有审阅的源页解析、上传表单构造和 LuckAudit 官方预审，再补目标站判重（先按 IMDb 区，再按片名 + 大小检索）和 G1–G5 发布门禁；文本报告直接列出判重结果、逐条门禁、结论和五项人工核对，`--json` 输出同样内容给脚本/GUI，字段值按字段名脱敏。判重检索失败或预算用完会写 `checked=false` 和原因，不冒充“站内没有”。只读边界：不写覆盖记录、不上传、不自动挂回；`--auto-images` 仍按既有审阅截图流程写截图清单。真实 LuckPT 草稿回放：`About.Kim.Sohee` 判重没有命中，`ready=false` 只因官方预审“未选择任何标签”；字段、5 张图片和门禁输出正常。新增 1 条 CLI 参数测试；全 workspace **758 条**测试、格式、Clippy、发布版 CLI 构建通过。

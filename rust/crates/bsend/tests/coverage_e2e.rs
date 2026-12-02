@@ -3135,7 +3135,7 @@ fn e2e_unfinished_verification_is_posted_verifying() {
         .expect("应有本次动作日志");
     let v: serde_json::Value = serde_json::from_str(line).unwrap();
     assert_eq!(v["result"], "posted_verifying");
-    assert_eq!(v["cell_status"], "verifying");
+    assert_eq!(v["cell_status"], "published_checking_seed");
     assert_eq!(v["seeded"], false, "校验没完不算已做种");
 }
 

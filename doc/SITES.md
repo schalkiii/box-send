@@ -535,7 +535,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | 熊猫 panda | https://pandapt.net/details.php?id=142607 | 《怪宴 Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome》 | `type=401`、`source_sel=1`、`medium_sel=1`、`codec_sel=1`、`audiocodec_sel=3`、`standard_sel=1`、`team_sel=5 Other`、`tags=中字`、4 张图 | `4592b7d4b381f7ad1efedcec8847444ac2e0bcf7` | 页面审核状态未取到（抓取时连接被重置）；qB `stalledUP`、progress 1、tracker `status=1`；覆盖 `verifying` |
 | 红豆饭 hdfans | http://hdfans.org/details.php?id=288525 | 《女权之声 Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | `medium_sel=22 BD DIY`、`processing_sel=3 UK/英国`、`team_sel=29 Audies`、`codec_sel=1`、`audiocodec_sel=4`、`standard_sel=3`、`tags=中字` | `9981ec663de84f324a123a9eb5fc021d1a5416b6` | 上传回包没有跳详情页，按名称 + 总大小站内核对到 288525，随后 `bsend pull` 挂回；详情页 0 做种者 / 5 下载者，tracker `status=1`；覆盖 `verifying` |
 | 1PTBA ptba | https://1ptba.com/details.php?id=108586 | 同上 | `source_sel=19 Blu-ray/DIY`、`medium_sel=19 Blu-ray/DIY`、`processing_sel=1 Raw`、`team_sel=5 Other`、`tags=中字` | `d262be3a51b255e3e43bde0d8b3c31f54c820026` | 页面显示 `通过`；详情页 0 做种者 / 0 下载者，tracker `status=1`；覆盖 `verifying` |
-| 青蛙 qingwa | https://qingwapt.com/details.php?id=209538 | 《弥留之国的爱丽丝 Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | `type=402`、`source_sel=7 WEB-DL`、`codec_sel=6`、`audiocodec_sel=16`、`standard_sel=7`、`team_sel=5 Other`、`tags=中字/完结`、4 张图 | `65d0313e0b6d6724d1ba55d08c4a6000ada2aec7` | 页面 `title="未审"`；详情页 0 做种者 / 0 下载者，两条同站 tracker 都 `status=1`；覆盖 `verifying` |
+| 青蛙 qingwa | https://qingwapt.com/details.php?id=209538 | 《弥留之国的爱丽丝 Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | `type=402`、`source_sel=7 WEB-DL`、`codec_sel=6`、`audiocodec_sel=16`、`standard_sel=7`、`team_sel=5 Other`、`tags=中字/完结`、4 张图 | `65d0313e0b6d6724d1ba55d08c4a6000ada2aec7` | 2026-12-02 晚回访：审核结束，qB 校验 100%，站点同伴表 3 个做种者并看到当前账号；覆盖 `reseeded`，已确认 |
 
 **这轮补的站点字段映射**
 
@@ -578,8 +578,8 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 | 站点 | 详情页 | 内容 | 实际提交字段 | qB hash | 当前状态 |
 | --- | --- | --- | --- | --- | --- |
-| 城市 13 city13 | https://13city.org/details.php?id=88756 | 《广告狂人 S01-S07 Mad Men 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS》 | `type=402`、`medium_sel=7 Encode`、`codec_sel=2 HEVC`、`audiocodec_sel=12 DD/AC3`、`standard_sel=3 1080p`、`team_sel=6 FRDS`、`processing_sel=6 欧美`、标签「中字/完结」、13 张图 | `2f85d4afa40028240162ef58726f6d801e20a2c4` | 站点已收下，页面 `未审`；上传回包未识别，按名称+总大小站内核对到 88756；qB 校验 100%，但 tracker 直接回 `Banned Client`（13city 只允许 uTorrent / Deluge / Transmission 等，qB 5.3.0 不在列表），站点同伴表 0 做种者 / 2 下载者；覆盖 `pending_review` |
-| HDVideo hdvideo | https://hdvideo.top/details.php?id=79402 | 《伪装者 The Disguiser 1080p HDTV x264 AAC-JING》 | `type=402`、`medium_sel=16 UHDTV/HDTV`、`codec_sel=7 AVC/H.264`、`audiocodec_sel=21 AAC`、`standard_sel=8 1080p`、标签「完结/国语/中字」、3 张图 | `de3b5821e5d423f766cbc8700bf1c5fb1a643a92` | 发布成功；站点自带两条同站 announce，`hdvideo.top/announce.php` 直接回 `Banned Client`，已从该 qB 种子移除，保留可用的 `tracker.hdvideo.top`；qB 仍 `status=1`，站点同伴表 0 做种者 / 1 下载者，未确认做种；覆盖 `verifying` |
+| 城市 13 city13 | https://13city.org/details.php?id=88756 | 《广告狂人 S01-S07 Mad Men 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS》 | `type=402`、`medium_sel=7 Encode`、`codec_sel=2 HEVC`、`audiocodec_sel=12 DD/AC3`、`standard_sel=3 1080p`、`team_sel=6 FRDS`、`processing_sel=6 欧美`、标签「中字/完结」、13 张图 | `2f85d4afa40028240162ef58726f6d801e20a2c4` | 站点已收下，页面 `未审`；上传回包未识别，按名称+总大小站内核对到 88756；qB 校验 100%，但 tracker 直接回 `Banned Client`（13city 只允许 uTorrent / Deluge / Transmission 等，qB 5.3.0 不在列表），站点同伴表 0 做种者 / 2 下载者；覆盖 `published_awaiting_review` |
+| HDVideo hdvideo | https://hdvideo.top/details.php?id=79402 | 《伪装者 The Disguiser 1080p HDTV x264 AAC-JING》 | `type=402`、`medium_sel=16 UHDTV/HDTV`、`codec_sel=7 AVC/H.264`、`audiocodec_sel=21 AAC`、`standard_sel=8 1080p`、标签「完结/国语/中字」、3 张图 | `de3b5821e5d423f766cbc8700bf1c5fb1a643a92` | 发布成功；站点自带两条同站 announce，`hdvideo.top/announce.php` 直接回 `Banned Client`，已从该 qB 种子移除，保留可用的 `tracker.hdvideo.top`；qB 仍 `status=1`，站点同伴表 0 做种者 / 1 下载者，未确认做种；覆盖 `published_awaiting_review` |
 
 **Tey 没发成**：两条草稿《大侦探波洛 S01-S13》和《周星驰合集》都是 Blu-ray 编码，但 Tey 的 `medium_sel[4]` 只有 `WEB-DL / HDTV / DVDR / CD / Track`，没有 Blu-ray 或 Encode 档；预检 G2 直接阻断，不能为了过审硬选 WEB-DL，未上传、未挂回。
 
@@ -599,9 +599,9 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 | 站点 | 详情页 | 内容 | 实际提交字段 | qB hash | 当前状态 |
 | --- | --- | --- | --- | --- | --- |
-| Railgun railgun | https://bilibili.download/details.php?id=61140 | 《伪装者 The Disguiser 1080p HDTV x264 AAC-JING》 | `type=402`、`medium_sel=5 HDTV`、`codec_sel=1 AVC`、`audiocodec_sel=7 AAC`、`standard_sel=2 1080p`、标签「中字/国语」、3 张图 | `58eed7219cf8ed9b2f6994b5bdeb7cdfec86db82` | 发布成功；qB 校验 100%，tracker 仍 `status=1`（尚未联系），直接请求 tracker 可回包（`complete 0 / incomplete 0`，测试端口 6881 被站点列入黑名单）；站点同伴表 0 做种者 / 1 下载者，未确认做种；覆盖 `verifying` |
-| Lajidui lajidui | https://pt.lajidui.top/details.php?id=86573 | 《鬼妈妈 Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE》 | `type=405`、`medium_sel=1 Blu-ray`、`codec_sel=1 AVC`、`audiocodec_sel=9 DTS-HD MA`、`standard_sel=1 1080p`、`team_sel=5 Other`、`source_sel=1`、5 张图 | `ee98f73a750146b05b7a25554a4639b59add28dc` | 发布成功，站点页面标「未审」；qB 校验 100%，tracker 仍 `status=1`，直接请求 tracker 可回包（`complete 0 / incomplete 0`）；站点同伴表 0 做种者 / 2 下载者，未确认做种；覆盖 `pending_review` |
-| NovaHD novahd | https://pt.novahd.top/details.php?id=229162 | 《Alice in Borderland S01 2020 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | `type=402`、`medium_sel=11`、`codec_sel=6`、`audiocodec_sel=9`、`standard_sel=5`、标签「中字/完结」、4 张图 | `70ea9cb3b6cfcb8343ea779bd55dd94e1074573d` | 发布成功，站点无审核标记；标题按站内习惯改为 `S01 2020`；qB 校验 100%，tracker 仍 `status=1`，直接请求 tracker 可回包（`complete 0 / incomplete 0`）；站点同伴表 0 做种者 / 0 下载者，未确认做种；覆盖 `verifying` |
+| Railgun railgun | https://bilibili.download/details.php?id=61140 | 《伪装者 The Disguiser 1080p HDTV x264 AAC-JING》 | `type=402`、`medium_sel=5 HDTV`、`codec_sel=1 AVC`、`audiocodec_sel=7 AAC`、`standard_sel=2 1080p`、标签「中字/国语」、3 张图 | `58eed7219cf8ed9b2f6994b5bdeb7cdfec86db82` | 发布成功；qB 校验 100%，tracker 仍 `status=1`（尚未联系），直接请求 tracker 可回包（`complete 0 / incomplete 0`，测试端口 6881 被站点列入黑名单）；站点同伴表 0 做种者 / 1 下载者，未确认做种；覆盖 `published_checking_seed` |
+| Lajidui lajidui | https://pt.lajidui.top/details.php?id=86573 | 《鬼妈妈 Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE》 | `type=405`、`medium_sel=1 Blu-ray`、`codec_sel=1 AVC`、`audiocodec_sel=9 DTS-HD MA`、`standard_sel=1 1080p`、`team_sel=5 Other`、`source_sel=1`、5 张图 | `ee98f73a750146b05b7a25554a4639b59add28dc` | 发布成功，站点页面标「未审」；qB 校验 100%，tracker 仍 `status=1`，直接请求 tracker 可回包（`complete 0 / incomplete 0`）；站点同伴表 0 做种者 / 2 下载者，未确认做种；覆盖 `published_awaiting_review` |
+| NovaHD novahd | https://pt.novahd.top/details.php?id=229162 | 《Alice in Borderland S01 2020 2160p WEB-DL H.265 NF DDP5.1-NOGRP》 | `type=402`、`medium_sel=11`、`codec_sel=6`、`audiocodec_sel=9`、`standard_sel=5`、标签「中字/完结」、4 张图 | `70ea9cb3b6cfcb8343ea779bd55dd94e1074573d` | 发布成功，站点无审核标记；标题按站内习惯改为 `S01 2020`；qB 校验 100%，tracker 仍 `status=1`，直接请求 tracker 可回包（`complete 0 / incomplete 0`）；站点同伴表 0 做种者 / 0 下载者，未确认做种；覆盖 `published_checking_seed` |
 
 **没发成的两条**
 
@@ -615,6 +615,27 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 **qB 公告队列观察**
 
 - 本轮新加的 Railgun、Lajidui、NovaHD 三条在 qB 里都是 `progress=1`、`state=stalledUP`，tracker `status=1`（尚未联系），强制 reannounce、暂停再恢复、等 60 秒都没有变成 `status=2`；直接请求三个 tracker 都能正常回包。说明不是站点拒绝，更像 qB 在 4 万多条种子下的公告队列积压，后续 followup 继续复核，暂不把这三条记成 `seeded_confirmed`。
+
+### 2.22 2026-12-02 晚回访：24 条确认做种，状态名拆分
+
+16:56–17:06 跑了一轮 `bsend followup --json --limit 60 --seeding-limit 30`：审核回访检查 60 条，1 条审核结束（青蛙 209538），55 条仍在审，4 条仍不通过或异常；做种核验检查 30 条，确认 24 条，4 条详情页 HTTP 500，2 条待复核。确认的 24 条分布在小蚂蚁、LuckPT、青蛙、LongPT、家园等站，qB 校验 100%、目标 tracker 已回包、站点同伴表看到当前账号。
+
+| 站点 | 详情页 | 这轮结论 | 当前状态 |
+| --- | --- | --- | --- |
+| 青蛙 qingwa | https://qingwapt.com/details.php?id=209538 | 审核结束，qB 在校验做种，站点同伴表 3 个做种者并看到当前账号 | `reseeded`，已确认 |
+| Railgun railgun | https://bilibili.download/details.php?id=61140 | qB 校验 100%，tracker 仍 `status=1`；同伴表 0 做种者 / 1 下载者 | `published_checking_seed` |
+| Lajidui lajidui | https://pt.lajidui.top/details.php?id=86573 | 站点仍标「未审」；qB 校验 100%，tracker 仍 `status=1`；同伴表 0 做种者 / 2 下载者 | `published_awaiting_review` |
+| NovaHD novahd | https://pt.novahd.top/details.php?id=229162 | 站点无审核标记；qB 校验 100%，tracker 仍 `status=1`；同伴表 0 做种者 / 0 下载者 | `published_checking_seed` |
+| 城市 13 city13 | https://13city.org/details.php?id=88756 | 站点仍「未审」；tracker 直接回 `Banned Client`，qB 5.3.0 不在允许列表 | `published_awaiting_review` |
+| HDVideo hdvideo | https://hdvideo.top/details.php?id=79402 | 站点仍「未审」；只保留 `tracker.hdvideo.top`，qB 仍 `status=1`，同伴表 0 做种者 / 1 下载者 | `published_awaiting_review` |
+
+**待复核**
+
+- hdbao 详情页 HTTP 500 共 4 条：54402、54403、54656、54876；页面打不开不算结论，下一轮回访再看。
+- sbpt《从地球到月球》：详情页在，但站点同伴表还没看到当前账号，留 `published_checking_seed`，不硬写已做种。
+- ptlgs《Liar Game》：站点仍标「未审」，留 `published_awaiting_review`，等下一轮审核回访。
+
+这轮同时把覆盖状态名拆开：`pending_review` → `published_awaiting_review`（等站点审核），`verifying` → `published_checking_seed`（做种待确认），`review_pending` → `manual_check_pending`（待人工核对），`review_rejected` → `published_review_rejected`（站点审核没过）。旧名保留反序列化别名，历史账本已用 `scripts\migrate-coverage-status-names.py --apply` 迁移，备份在 `coverage.json.before-status-rename-20261202-171124`。
 
 ## 3. 全部站点（148 个）
 

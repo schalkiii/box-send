@@ -63,12 +63,13 @@ status / at / url / note / verifyHash
 - 想让某站某条内容重新处理：删掉该站那条记录即可。
 - 不要写 `status: "missing"`。表示“没有”的枚举值是 `miss`。
 - 状态值使用下划线写法：
-  `seeding / assisted / reseeded / verifying / review_pending / rejected / miss / wait_source / failed / reseed_draft / other_version / same_hash_skip / skipped / pending_offers / pending_review / review_rejected / gone_from_site`。
+  `seeding / assisted / reseeded / published_checking_seed / manual_check_pending / rejected / miss / wait_source / failed / reseed_draft / other_version / same_hash_skip / skipped / pending_offers / published_awaiting_review / published_review_rejected / gone_from_site`。
+  旧名 `verifying`、`review_pending`、`pending_review`、`review_rejected` 仍能读，但新写入一律用上面的名字。注意：`auto-audit.jsonl` 里的 `result` 词（如 `pending_review` / `review_rejected`）是发种结果标签，不是覆盖 `status`；覆盖状态只看上面的新名字。
 - `skipped` 是内容黑名单的终态，第二轮不会再排队；`note` 里会写命中了哪个关键词。站侧阻塞（账号无发布权限、要过 2FA、被人机验证拦截、上传界面是纯前端）也落 `skipped` 这个中性终态，`note` 写明"站侧阻塞"和对应分类；这类不是发错了，程序不自动重发，要人工处理后删掉该站记录才会重新排队。
 - `pending_offers`（待走候选入口）用在站点要求改走候选页（NexusPHP 的 `offers.php`）时，例如判定种子超过体积上限。这类不是“完事”，也不该当失败反复重试：记录留着给人跟进，`bsend status` 单列“待跟进”，下一轮不会自动重新排队。
-- 站点审核的三类：`pending_review`（等站点审核，站上已发布但站点还没放行、拿不到站点种子）、`review_rejected`（站点明写审核不通过，`note` 里是站点给的原因）、`gone_from_site`（回访时详情页说没有这条）。都不算失败、不重发、不进失败冷却；由回访收尾（见第 6 节的 `bsend followup`），`bsend status` 的“待跟进”里逐条点名。想人工了结其中一条：删掉该站那条记录即可。
-- 审核被拒的标记认两种写法：详情页标题旁标 `(禁止)` / `（禁止）`，或明写“审核不通过”，一律判审核被拒、落 `review_rejected`，不能再记成“已在做种”。例外是刚改完重交、格子里存了 `reviewFixedReason` 的：页面还挂着同一条旧退审文案时先留在 `pending_review`，等站点换新结论；详见 `ARCHITECTURE.md` 5.8 前的审核回访说明。
-- 覆盖记录里的 `url` 必须是目标站自己的详情页链接：写入前程序校验域名，把源站链接写进目标站格子会被拒绝写入并报“链接与站点不符”；草稿阶段存源种链接不受影响。2026-11-26 纠正一条留痕：内容键 `m:5826983b00126e58` 的 agsvpt 格子原来写成 `seeding` + `https://cyanbug.net/details.php?id=5586`（状态错、链接是源站），已改为目标站链接并补标签 52 和 4 张图；2026-11-29 页面已无禁止/审核标记、确认做种，覆盖 `reseeded`。同批内容键 `m:0996dd966965cbb1` 的 tjupt 格子保持 `pending_review`，`note` 改成“2026-11-26 已补海报+截图和 `[mediainfo]`、重新进待审、还差中文名拆分”。
+- 站点审核的三类：`published_awaiting_review`（等站点审核，站上已发布但站点还没放行、拿不到站点种子）、`published_review_rejected`（站点明写审核不通过，`note` 里是站点给的原因）、`gone_from_site`（回访时详情页说没有这条）。都不算失败、不重发、不进失败冷却；由回访收尾（见第 6 节的 `bsend followup`），`bsend status` 的“待跟进”里逐条点名。想人工了结其中一条：删掉该站那条记录即可。旧名 `pending_review / review_rejected` 仍能读。
+- 审核被拒的标记认两种写法：详情页标题旁标 `(禁止)` / `（禁止）`，或明写“审核不通过”，一律判审核被拒、落 `published_review_rejected`，不能再记成“已在做种”。例外是刚改完重交、格子里存了 `reviewFixedReason` 的：页面还挂着同一条旧退审文案时先留在 `published_awaiting_review`，等站点换新结论；详见 `ARCHITECTURE.md` 5.8 前的审核回访说明。
+- 覆盖记录里的 `url` 必须是目标站自己的详情页链接：写入前程序校验域名，把源站链接写进目标站格子会被拒绝写入并报“链接与站点不符”；草稿阶段存源种链接不受影响。2026-11-26 纠正一条留痕：内容键 `m:5826983b00126e58` 的 agsvpt 格子原来写成 `seeding` + `https://cyanbug.net/details.php?id=5586`（状态错、链接是源站），已改为目标站链接并补标签 52 和 4 张图；2026-11-29 页面已无禁止/审核标记、确认做种，覆盖 `reseeded`。同批内容键 `m:0996dd966965cbb1` 的 tjupt 格子保持 `published_awaiting_review`，`note` 改成“2026-11-26 已补海报+截图和 `[mediainfo]`、重新进待审、还差中文名拆分”。
 - `reseed_draft` 在新流程里只是临时的待发标记，不是永久待办。
 - 加白名单不会自动生成待发记录。新流程每轮从 qB 的实时缺口生成；`scan` 只刷新内容索引，不改站点处理记录。
 - 改完运行 `bsend status`，能正常解析再继续。
@@ -79,7 +80,8 @@ status / at / url / note / verifyHash
 | --- | --- |
 | `skipped_duplicate` | 目标站已经有同分片条目，不是站点拒绝上传 |
 | `same_hash_skip` | 目标种子和 qB 已有种子完全同 `info hash`，但不满足“只挂目标站 tracker、progress=1 且 tracker `status=2`”（没挂目标站、挂了别站、还没下完或 tracker 没回包）；不改原种子、不 add 第二条。满足条件时记 `seeding`，不记这个 |
-| `pending_review` | 站上已发布，但站点还没审完或还没放行下载；等回访，不算失败 |
+| `published_awaiting_review` | 站上已发布，但站点还没审完或还没放行下载；等回访，不算失败。旧名 `pending_review` |
+| `published_checking_seed` | 已挂回 qB，正在等校验完成、tracker 回包或同伴表看到自己；和站点审核无关。旧名 `verifying` |
 | `other_version` | 站上同内容但分片不同，不是“重复” |
 | `existed_pending` | 回包说重复，但回包里没有可核对的详情页/下载链接；回包 id 经常是错的。note 以 `existed_unresolved` 开头时，表示站上已有、下载/挂回 qB 失败 |
 | `posted_unresolved` | 本次新发后下载目标种、校验或挂回 qB 失败；待人工补挂，不记失败、不进失败冷却，但真实上传已发生，占发布额度。旧条目的 `existed_unresolved` 不占额度 |
@@ -87,10 +89,10 @@ status / at / url / note / verifyHash
 
 **发布成功不等于做种成功**：上传成功和审核通过都不等于站点已经看到你在做种。站点会按“候选 24 小时没做种”或“断种过久”自动删种；只有“只挂目标站 tracker + `progress=1` + tracker `status=2` + 站点同伴表能看到自己”才是 `seeded_confirmed`。熊猫 141276、麒麟 479362 都是现场。被断种删掉后不要盲目重发；qB 里的失效残留交给外部清理工具，不手工删。
 | `wait_source` | 没有任何可用成员种子，导不出源文件 |
-| `review_pending` | 站上命中了，但清单或 hash 对不上，等人核对 |
+| `manual_check_pending` | 站上命中了，但清单或 hash 对不上，等人核对。旧名 `review_pending` |
 | `pending_offers` | 站点要求改走候选入口（`offers.php`），程序不自动重试；等人工去候选页提交，`status` 里单列“待跟进” |
 
-`bsend status` 把“等站点侧动作”的记录单列成“待跟进（等站点侧动作，程序不自动重试）”，共五类：待走候选入口（`pending_offers`）、等站点审核（`pending_review`）、站点审核没过（`review_rejected`）、站上已找不到（`gone_from_site`）、站上已发但 qB 未挂回（note 以 `posted_unresolved` 或 `existed_unresolved` 开头）。等候选的条目会点名列出（最多 10 条，附站点当时给的原因），超过 10 条提示去 `bsend audit --days 1` 看明细。这几类都不能拿普通 `review_pending` 的处置方式去重发。
+`bsend status` 把“等站点侧动作”的记录单列成“待跟进（等站点侧动作，程序不自动重试）”，共五类：待走候选入口（`pending_offers`）、等站点审核（`published_awaiting_review`）、站点审核没过（`published_review_rejected`）、站上已找不到（`gone_from_site`）、站上已发但 qB 未挂回（note 以 `posted_unresolved` 或 `existed_unresolved` 开头）。等候选的条目会点名列出（最多 10 条，附站点当时给的原因），超过 10 条提示去 `bsend audit --days 1` 看明细。这几类都不能拿普通 `manual_check_pending` 的处置方式去重发。
 
 ## 3. 覆盖率怎么读
 
@@ -138,7 +140,7 @@ at / started_at / key / name / source_site / source_url
 target_site / result / url / note / cell_status / seeded
 ```
 
-`seeded=false` 表示当前不能算“已在做种”：可能是站上已发布、但本机没挂上种子；也可能是 `posted_verifying`，种子已经加入 qB，但校验还没跑完，或校验到 100% 而 tracker 还没回包。先看同一条记录的 `cell_status` 和 `result` 区分：`verifying` / `posted_verifying` 去下一轮复核，其他情况再查目标种下载和添加时的目录布局，不要先怀疑上传。日志写失败只会打印错误，不影响发种结论。**注意 `seeded=true` 只证明“已经挂回 qB”，不证明站点 tracker 已回包**：还要看覆盖格 note 里的 tracker 状态，或直接查 qB `torrents/trackers` 的 `status`。`status=2` 才是站点已看见，`status=1` 只是还没联系上，`status=4` 是 tracker 报错。qB tracker 的 message 里带 `Banned Client` / `Anti-Cheater` / “客户端被禁用/禁止”时，note 会直接写“tracker 拒绝当前客户端（原因），换站点允许的客户端后再试”，这不是网络抖动，也不能写成已做种。
+`seeded=false` 表示当前不能算“已在做种”：可能是站上已发布、但本机没挂上种子；也可能是 `posted_verifying`，种子已经加入 qB，但校验还没跑完，或校验到 100% 而 tracker 还没回包。先看同一条记录的 `cell_status` 和 `result` 区分：`published_checking_seed` / `posted_verifying` 去下一轮复核，其他情况再查目标种下载和添加时的目录布局，不要先怀疑上传。日志写失败只会打印错误，不影响发种结论。**注意 `seeded=true` 只证明“已经挂回 qB”，不证明站点 tracker 已回包**：还要看覆盖格 note 里的 tracker 状态，或直接查 qB `torrents/trackers` 的 `status`。`status=2` 才是站点已看见，`status=1` 只是还没联系上，`status=4` 是 tracker 报错。qB tracker 的 message 里带 `Banned Client` / `Anti-Cheater` / “客户端被禁用/禁止”时，note 会直接写“tracker 拒绝当前客户端（原因），换站点允许的客户端后再试”，这不是网络抖动，也不能写成已做种。
 
 当前口径：手动跑 `bsend reseed --yes` 成功后也会往 `auto-audit.jsonl` 追加一条 `manual=true` 的记录，并计入当天 `posted` 额度；重复、被拦、失败同样落审计，方便和自动队列按同一套日限额/失败冷却口径排查。`manual` 字段就是用来区分人工补发和自动发种的。
 
@@ -184,7 +186,7 @@ qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 �
 
 不改配置、不写覆盖记录、不发站点请求；读 `coverage.json`、`reseed-log.jsonl`，并向 qB 读一次种子列表。列三类问题：
 
-1. 卡住的处理记录：`failed / verifying / reseed_draft / review_pending / other_version / same_hash_skip / wait_source`；
+1. 卡住的处理记录：`failed / published_checking_seed / reseed_draft / manual_check_pending / other_version / same_hash_skip / wait_source`；
 2. 最近 N 天 `seeded=false` 的转种记录；
 3. qB 里带 `Boxsend` 标签、但进度不到 100% 的种子。
 
@@ -314,7 +316,7 @@ pwsh scripts/live-smoke.ps1 -SkipFollowup
 - 图片探测是否稳定：同一条审阅可能出现 7→6、7→3、甚至 0 张；0 张时门禁必须拦住（sbpt《Groundhog Day》2026-11-28 就是被 0 张图拦下），不能重试到“碰巧过”就发。
 - 站点改写标题或 hash 时，只认 pieces 指纹和文件清单；标题不完全一致、hash 不同都可以挂回，pieces 或文件清单对不上就拒绝。
 
-三层都过才加 `--yes` / 点“确认转种”。真发后记录详情页、站点 hash、构造 hash、qB 校验/tracker 状态；上传成功只算 `posted`，校验/tracker 没确认只能算 `posted_verifying`，要审的站落 `pending_review`，回包认不出且站内定位不到落 `posted_unresolved`。发现字段、图片、标题或挂回问题，先改代码或仓库脚本并补回归测试，再按 5.4 回放，不手点站点表单当常规修复。
+三层都过才加 `--yes` / 点“确认转种”。真发后记录详情页、站点 hash、构造 hash、qB 校验/tracker 状态；上传成功只算 `posted`，校验/tracker 没确认只能算 `posted_verifying`，要审的站落 `published_awaiting_review`，回包认不出且站内定位不到落 `posted_unresolved`。发现字段、图片、标题或挂回问题，先改代码或仓库脚本并补回归测试，再按 5.4 回放，不手点站点表单当常规修复。
 
 ## 6. 常用命令
 
@@ -396,7 +398,9 @@ python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?
 
 回访每条最多两次站点请求（详情页、站点种子），照该站的请求间隔排队，不上传、不发帖。页面打不开（登录失效、限流、网络故障）不算结论，格子不动。审核没过的要人去站上改简介或种子，程序不会重发，也不会替你给管理发站内信。`--limit` 分批时按 `lastReviewCheck` 轮转：结论没变（仍在审、打不开）和站点配置错误也会写这个时间，下一轮先看最久没回访的，不会反复只看队首同一批；`--dry-run` 不写。
 
-回访还会顺带做发布后做种核验：对“已转种 / 已辅种 / 校验中”的格子，先看 qB 里那条挂回种子的 progress 和状态（暂停、排队、重新校验都不算正在做种），再看目标站 tracker。只有“校验 100% + 正在做种 + 只挂目标站 tracker + 目标 tracker `status=2` + 站点同伴表看到当前账号”才算确认做种。tracker `status=1` 或 `4`、异站 tracker 回包、同伴表打不开、认不出当前账号或只看到别人，都留在“校验中”；已经确认过的“已转种 / 已辅种”不因这一次没刷新就降级。对账后只有 tracker host 的格子会保留 `verifyHash`，下一轮按名称+大小找回详情页再核验。`--seeding-limit` 控制这轮最多核几条（默认 20，`0` = 这轮不核），按 `lastSeedCheck` 最久没核过的顺序轮转；这个时间和审核回访的 `lastReviewCheck` 分开，自动发种每轮开头也会核 20 条。
+回访还会顺带做发布后做种核验：对“已转种 / 已辅种 / 做种待确认”的格子，先看 qB 里那条挂回种子的 progress 和状态（暂停、排队、重新校验都不算正在做种），再看目标站 tracker。只有“校验 100% + 正在做种 + 只挂目标站 tracker + 目标 tracker `status=2` + 站点同伴表看到当前账号”才算确认做种。tracker `status=1` 或 `4`、异站 tracker 回包、同伴表打不开、认不出当前账号或只看到别人，都留在 `published_checking_seed`；已经确认过的“已转种 / 已辅种”不因这一次没刷新就降级。对账后只有 tracker host 的格子会保留 `verifyHash`，下一轮按名称+大小找回详情页再核验。`--seeding-limit` 控制这轮最多核几条（默认 20，`0` = 这轮不核），按 `lastSeedCheck` 最久没核过的顺序轮转；这个时间和审核回访的 `lastReviewCheck` 分开，自动发种每轮开头也会核 20 条。
+
+**本机后台回访（2026-12-02 起）**：Windows 计划任务 `BoxSend Followup` 每 6 小时跑一次 `scripts\bsend-followup.ps1`，默认 `--limit 80 --seeding-limit 40`，日志写到 `%LOCALAPPDATA%\BoxSend\logs\followup-YYYYMMDD.log`，只留 30 天。qB 种子多时 tracker 的 `status` 更新会滞后，回访只按当时的 qB 状态和站点同伴表下结论，没看到就留 `published_checking_seed` 等下一轮，不在短时间里反复强制 announce。手工排查仍可随时跑上面的命令；计划任务和手工回访共用 `bsend-state.lock`，撞上只会有一个在跑。
 
 ```powershell
 # 只核熊猫站一条，先演练
