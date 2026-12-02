@@ -546,10 +546,11 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 - 青蛙 `team_sel` 没有默认值，源组不是 FROG/FROGE/FROGWeb 等驻站组时选 `Other=5`；新增 `fill_qingwa_quality_fields`。
 - 地区匹配补了“同组内先按简介实际国家精确配”：`欧美` 组里同时有美国/英国时，简介写“英国”不会再因为选项顺序先撞上 `US/美国`。
 
-**没发成的两条**
+**没发成的三条**
 
 - 慕雪阁 muxuege《迷失 S01-S06》128GB / 73 文件，预检通过，真实提交被站点 `Too many pieces` 拒绝；没有建种、没有挂回。需要更大 piece size 重建种子或换小体积内容，当前自动化没有重建设置。
 - 城市 cspt《弥留之国的爱丽丝》预检前抓上传页就返回“该账号在 cspt 无发布权限”，按权限问题中止，不是表单问题。
+- 星陨阁 xingyunge《弥留之国的爱丽丝》预检通过，`team_sel[4]` 已从默认 0 改为 `Other=5`；真实 POST `takeupload.php` 返回 HTTP 403，站内没有建种，按失败记录，不重投。403 与字段无关，后续只复测站点 WAF/频率限制。
 
 **门禁与代码**：新增 `panda_selects_other_team_instead_of_zero`、`hdfans_fills_bd_diy_region_and_group`、`ptba_maps_diy_bluray_and_raw_processing`、`qingwa_selects_other_team_instead_of_zero` 四条回归测试；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，总 **779 条**。
 
@@ -758,7 +759,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | vclib | VC-Lib | pt.vclib.online | NexusPHP | 是 | — | — | ok | type 未选 | ok | 2 |  |
 | xdy | 修道院 | xdypt.vip | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-25 核对知否 `8043`：站点种与 qB 原种同 `info hash`，qB progress=1、只挂 xdy tracker，按 `bsend pull` 复核记 `seeding` |
 | xingtan | 杏坛 | xingtan.one | NexusPHP | 是 | — | — | ok | source_sel[16] 未选 | 未测 | 5 | 2026-11-27 浏览器复核：学术特色站，站内列表前 30 条全是教材/专著/文档，无电影/剧集/纪录片；最接近的「戏剧影视」94/192 是教材方向，实点开只有类型和格式两个下拉，影视无处归档，已移出白名单。书籍/PDF 类目手动发成一条 456304（候选区待审核）。2026-12-01 管理员 alexk 把标题改成“义务教育教科书：英语，八年级上册”、专业改成“人文教育”（编辑页分类显示“教育学”、勾 `tags[40]=12`）；2026-11-28 按同系列七年级教材选的“高等教育”（`type=947`）是错的，不能再按年级类推。封面已转到官方图床 `https://img.xingtan.one/i/2026/11/28/6b0a2f2e597b3.png`（上传 id 91772，1080×1503）。页面仍 `title="未审"`，不是审核通过；ISBN 未在 PDF 内直接确认 |
-| xingyunge | 星陨阁 | pt.xingyungept.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 |  |
+| xingyunge | 星陨阁 | pt.xingyungept.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-12-02 已修 `team_sel[4]` 默认 0 → `Other=5`；真发《弥留之国的爱丽丝》POST `takeupload.php` 回 HTTP 403，站内未建种，按失败记录，不重投；403 与字段无关，后续只复测站点 WAF/频率限制 |
 | ziran | 自然 | naturept.top | NexusPHP | 是 | — | — | ok | type 未选 | ok | 2 |  |
 | aither | Aither | aither.cc | custom | — | — | — | 未测 |  | 未测 | 0 |  |
 | alpharatio | AlphaRatio | alpharatio.cc | Gazelle | — | — | — | 未测 |  | 未测 | 0 |  |
