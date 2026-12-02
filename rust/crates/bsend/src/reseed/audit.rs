@@ -26,6 +26,12 @@ pub struct FormDrill {
     pub link_fields: Vec<String>,
     pub picked_tags: Vec<String>,
     pub tag_warn: Option<String>,
+    /// 上传页全部标签复选框：(字段名, value, 页面文案)
+    pub tag_options: Vec<(String, String, String)>,
+    /// 每个标签的判定：勾/不勾/未知，以及理由
+    pub tag_decisions: Vec<TagDecision>,
+    /// 没配置判据的标签（非空即阻断发布）
+    pub tag_unknown: Vec<String>,
     /// 自动选档结果：(字段, 选项文案)
     pub select_picks: Vec<(String, String)>,
     /// 仍为 0/空的下拉（缺口与否由 core_select_gaps 归类）
@@ -61,6 +67,12 @@ impl FormDrill {
         }
         for s in &self.core_select_gaps {
             out.push(format!("{s} 未选"));
+        }
+        if !self.tag_unknown.is_empty() {
+            out.push(format!(
+                "标签未配置判据：{}（补 tags.rs 映射后才能发布）",
+                self.tag_unknown.join("、")
+            ));
         }
         out
     }
@@ -243,6 +255,10 @@ pub(super) fn analyze_form(
     }
     d.picked_tags = prep.picked_tags.clone();
     d.tag_warn = prep.tag_warn.clone();
+    d.tag_options = form::tag_checkbox_options(&prep.form_html);
+    let tag_plan = tags::plan_tags(&prep.form_html, site_id, info);
+    d.tag_decisions = tag_plan.decisions;
+    d.tag_unknown = tag_plan.unknown;
     d.notes = prep.select_notes.clone();
     // JS 驱动的自定义上传界面（hdcity 实测）：简介/MediaInfo 静态填不进
     let form = upload_form_block(&prep.form_html).unwrap_or(&prep.form_html);

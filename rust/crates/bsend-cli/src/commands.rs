@@ -1014,6 +1014,26 @@ pub(super) fn formcheck_fact(
             (name.clone(), serde_json::Value::Array(pairs))
         })
         .collect();
+    let tag_options: Vec<serde_json::Value> = d
+        .tag_decisions
+        .iter()
+        .map(|x| {
+            serde_json::json!({
+                "field": x.field,
+                "value": x.value,
+                "label": x.label,
+                "check": x.check,
+                "decision": if x.check {
+                    "check"
+                } else if x.reason.starts_with("未配置判据") {
+                    "unknown"
+                } else {
+                    "skip"
+                },
+                "reason": x.reason,
+            })
+        })
+        .collect();
     serde_json::json!({
         "site": d.site_id,
         "verdict": if d.error.is_some() { "fail" } else if core.is_empty() { "ok" } else { "gap" },
@@ -1025,6 +1045,8 @@ pub(super) fn formcheck_fact(
         "errorKind": d.error_kind,
         "action": d.action,
         "selectOptions": serde_json::Value::Object(select_options),
+        "tagOptions": tag_options,
+        "tagUnknown": d.tag_unknown,
         "at": bsend::coverage::now_unix(),
     })
 }
@@ -2365,6 +2387,40 @@ mod tests {
         assert_eq!(
             fact["selectOptions"]["type"][0],
             serde_json::json!(["404", "剧集"])
+        );
+    }
+
+    #[test]
+    fn formcheck_fact_reports_every_tag_decision_once() {
+        let d = bsend::reseed::FormDrill {
+            site_id: "pthome".into(),
+            tag_decisions: vec![
+                bsend::reseed::TagDecision {
+                    field: "tags[1][]".into(),
+                    value: "18".into(),
+                    label: "演唱会".into(),
+                    check: false,
+                    reason: "题材/分类标签，自动发种不靠标题猜，默认不勾".into(),
+                },
+                bsend::reseed::TagDecision {
+                    field: "tags[1][]".into(),
+                    value: "99".into(),
+                    label: "未知标签".into(),
+                    check: false,
+                    reason: "未配置判据：补 tags.rs 映射后才能发布".into(),
+                },
+            ],
+            tag_unknown: vec!["tags[1][]=99「未知标签」".into()],
+            ..Default::default()
+        };
+        let fact = formcheck_fact(&d, &[], &[]);
+        let tags = fact["tagOptions"].as_array().unwrap();
+        assert_eq!(tags.len(), 2);
+        assert_eq!(tags[0]["decision"], "skip");
+        assert_eq!(tags[1]["decision"], "unknown");
+        assert_eq!(
+            fact["tagUnknown"],
+            serde_json::json!(["tags[1][]=99「未知标签」"])
         );
     }
 

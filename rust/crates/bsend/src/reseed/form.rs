@@ -339,20 +339,13 @@ pub fn build_upload_fields_for_site(
         fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
     }
     if site_id == "luckpt" {
-        fill_luckpt_quality_fields(&mut fields, page, &mut notes, &picked);
+        fill_luckpt_quality_fields(&mut fields, page, &mut notes);
     }
     (fields, picked, notes)
 }
 
 /// LuckPT 的 `team_sel[4]` 留 0（请选择）不符合站规；源组不是驻站组时选 Other。
-/// 另外 LuckPT 影视要求至少一个内容标签，源内容没有可匹配标签时明确提示，
-/// 不能为了过审去勾「中字/原创/DIY」。
-fn fill_luckpt_quality_fields(
-    fields: &mut Vec<Field>,
-    page: &str,
-    notes: &mut Vec<String>,
-    picked: &[String],
-) {
+fn fill_luckpt_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
     if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
         if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
             && fill_select_by_label(fields, page, "team_sel", "Other")
@@ -360,6 +353,11 @@ fn fill_luckpt_quality_fields(
             notes.push(format!("{name}：按 LuckPT 规则选「Other」（源组不在站内）"));
         }
     }
+}
+
+/// LuckPT 影视要求至少一个内容标签；标签判定完成后才能知道有没有命中，
+/// 不能为了过审去勾「中字/原创/DIY」凑数。
+pub(super) fn fill_luckpt_tag_note(page: &str, picked: &[String], notes: &mut Vec<String>) {
     if picked.is_empty() && page.contains("name=\"tags[4][]\"") {
         notes.push(
             "LuckPT 要求至少一个内容标签，但源内容没有可匹配的标签；不要勾「中字/原创/DIY」凑数，需人工决定是否走复核"
@@ -2791,7 +2789,50 @@ pub(super) fn floor_char_boundary(s: &str, i: usize) -> usize {
     i
 }
 
-/// checkbox 文案匹配：`<input type=checkbox …>` 后面 60 个字符里含关键词就算选中
+/// 复选框文案：优先取同一个 `<label>...</label>` 里的内容；没有 label 时取到
+/// 下一个 `<input>` 之前。label 内的文字可能在控件前，也可能在控件后；窗口
+/// 截断在未闭合标签中间时丢掉半截标签，避免把 `<img src="...` 当成文案。
+fn checkbox_label(page: &str, end: usize) -> String {
+    let before = page[..end].to_ascii_lowercase();
+    if let Some(open) = before.rfind("<label") {
+        if let Some(gt) = page[open..].find('>') {
+            let body_start = open + gt + 1;
+            // 当前控件必须在这个 label 内：label 起点和控件之间不能再出现闭合标签。
+            if !page[body_start..end]
+                .to_ascii_lowercase()
+                .contains("</label>")
+            {
+                let after = page[end..].to_ascii_lowercase();
+                if let Some(close) = after.find("</label>") {
+                    return strip_tags(&page[body_start..end + close])
+                        .trim()
+                        .to_string();
+                }
+            }
+        }
+    }
+    let rest = &page[end..];
+    let lower = rest.to_ascii_lowercase();
+    let close = lower.find("</label>");
+    let next_input = lower.find("<input");
+    let (cut, closed) = match (close, next_input) {
+        (Some(c), Some(n)) if c < n => (c, true),
+        (_, Some(n)) => (n, false),
+        (Some(c), None) => (c, true),
+        (None, None) => (floor_char_boundary(page, end + 80) - end, false),
+    };
+    let mut raw = &rest[..cut];
+    if !closed {
+        if let Some(i) = raw.rfind('<') {
+            if !raw[i..].contains('>') {
+                raw = &raw[..i];
+            }
+        }
+    }
+    strip_tags(raw).trim().to_string()
+}
+
+/// checkbox 文案匹配：`<input type=checkbox …>` 后面同一 label 里含关键词就算选中
 pub(super) fn match_checkboxes(page: &str, keyword: &str) -> Vec<Field> {
     let mut out = Vec::new();
     let mut exact: Vec<Field> = Vec::new();
@@ -2806,15 +2847,11 @@ pub(super) fn match_checkboxes(page: &str, keyword: &str) -> Vec<Field> {
             .unwrap_or(page.len());
         let tag = &page[start..end];
         let tl = tag.to_ascii_lowercase();
-        if tl.contains("type=\"checkbox\"") || tl.contains("type='checkbox'") {
-            // 文案 = 标签后到下一个 < 之前；窗口遇到下一个 <input 立即截断，
-            // 否则密集标签网格里会把邻格文案误配给本格（实机出过 200 连勾）
-            let after = &page[end..floor_char_boundary(page, end + 80)];
-            let next = after
-                .to_ascii_lowercase()
-                .find("<input")
-                .unwrap_or(after.len());
-            let label = strip_tags(&after[..next]).to_lowercase();
+        if tl.contains("type=\"checkbox\"")
+            || tl.contains("type='checkbox'")
+            || tl.contains("type=checkbox")
+        {
+            let label = checkbox_label(page, end).to_lowercase();
             if label.trim() == kw {
                 if let Some(name) = attr(tag, "name") {
                     let value = attr(tag, "value").unwrap_or_else(|| "yes".into());
@@ -2835,6 +2872,42 @@ pub(super) fn match_checkboxes(page: &str, keyword: &str) -> Vec<Field> {
     } else {
         out
     }
+}
+
+/// 上传表单里的标签复选框：字段名第一段是 `tags`（`tags[]`、`tags[4][]` 都算）。
+/// 返回 `(字段名, value, 页面文案)`；文案取控件后到下一个 `<input>` 之间的可见文字。
+pub(super) fn tag_checkbox_options(page: &str) -> Vec<(String, String, String)> {
+    let page = upload_form_block(page).unwrap_or(page);
+    let lower = page.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(p) = lower[i..].find("<input") {
+        let start = i + p;
+        let end = lower[start..]
+            .find('>')
+            .map(|j| start + j + 1)
+            .unwrap_or(page.len());
+        let tag = &page[start..end];
+        let tl = tag.to_ascii_lowercase();
+        if tl.contains("type=\"checkbox\"")
+            || tl.contains("type='checkbox'")
+            || tl.contains("type=checkbox")
+        {
+            if let Some(name) = attr(tag, "name") {
+                let is_tag = name
+                    .split('[')
+                    .next()
+                    .is_some_and(|head| head.eq_ignore_ascii_case("tags"));
+                if is_tag {
+                    let label = checkbox_label(page, end);
+                    let value = attr(tag, "value").unwrap_or_else(|| "on".into());
+                    out.push((name, value, label));
+                }
+            }
+        }
+        i = end;
+    }
+    out
 }
 
 // ---------------- 上传提交 ----------------

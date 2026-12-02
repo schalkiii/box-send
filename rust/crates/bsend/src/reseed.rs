@@ -47,6 +47,7 @@ mod audit;
 mod compare;
 mod form;
 mod post;
+mod tags;
 mod title;
 mod upload;
 
@@ -70,6 +71,7 @@ pub use post::{
     verify_posted, PostedLinks, PreflightReport, ReviewReport, TargetDuplicateHit,
     TargetDuplicateScan, MANUAL_PREFLIGHT_CHECKS,
 };
+pub use tags::TagDecision;
 use title::{norm_post_title, strip_site_title_badges};
 use upload::*;
 pub use upload::{prepare_upload, submit_upload, upload_release};

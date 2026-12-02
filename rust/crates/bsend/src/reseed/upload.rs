@@ -16,17 +16,21 @@ pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedU
         bail!("目标站限流（{notice}）：{form_url}");
     }
 
-    let tags_wanted = wanted_tags_for_site(&target.site_id, info);
-    let (mut fields, picked_tags, select_notes) =
-        build_upload_fields_for_site(info, &form_html, &tags_wanted, &target.site_id);
+    let (mut fields, _, mut select_notes) =
+        build_upload_fields_for_site(info, &form_html, &[], &target.site_id);
+    let tag_plan = tags::apply_tag_plan(&mut fields, &form_html, &target.site_id, info);
+    let picked_tags = tag_plan.picked.clone();
+    if target.site_id == "luckpt" {
+        form::fill_luckpt_tag_note(&form_html, &picked_tags, &mut select_notes);
+    }
     if std::env::var("BSEND_DEBUG_TAGS").is_ok() {
         eprintln!(
-            "[tags] chinese_subs={} completed={} english_audio={} wanted={:?} picked={:?}",
+            "[tags] chinese_subs={} completed={} english_audio={} picked={:?} unknown={:?}",
             info.has_chinese_subs(),
             info.is_completed_series(),
             info.has_english_audio(),
-            tags_wanted,
-            picked_tags
+            picked_tags,
+            tag_plan.unknown
         );
     }
     fill_image_fields(
@@ -36,16 +40,18 @@ pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedU
         target.poster_field.as_deref(),
         target.screenshot_field.as_deref(),
     );
-    // 想勾的标签一个都没匹配上才警告（复选框 value 多是数字编码，
-    // 拿 value 里含不含关键词来判会把勾上了的误报成漏勾）
-    let tag_warn = if !tags_wanted.is_empty() && picked_tags.is_empty() {
-        Some(format!(
-            "[{}] 表单里没找到「{}」类标签复选框，请发布后手动补",
-            target.site_id,
-            tags_wanted.join("/")
-        ))
-    } else {
+    // 页面上的每个标签都必须有判据；出现没见过的文案就阻断，不再静默留空。
+    let mut required_gaps = Vec::new();
+    let tag_warn = if tag_plan.unknown.is_empty() {
         None
+    } else {
+        let msg = format!(
+            "[{}] 上传页有未配置判据的标签：{}；已中止发布，补 tags.rs 映射后重试",
+            target.site_id,
+            tag_plan.unknown.join("、")
+        );
+        required_gaps.push(format!("必填缺失：{msg}"));
+        Some(msg)
     };
 
     let form_base = Url::parse(&form_url).context("上传页 URL 不合法")?;
@@ -60,7 +66,7 @@ pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedU
         picked_tags,
         tag_warn,
         select_notes,
-        required_gaps: vec![],
+        required_gaps,
         form_html,
         poster_field: target.poster_field.clone(),
         screenshot_field: target.screenshot_field.clone(),

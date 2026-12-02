@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added — 上传页标签判据（2026-12-03）
+
+- **每个标签都要有结论，未知标签硬拦（2026-12-03）**：新增 `reseed/tags.rs`，把上传页 `tags...` 复选框逐项映射成“按内容判据自动勾”或“明确不自动勾 + 理由”；页面出现没映射的标签时，`formcheck` 输出 `tagUnknown`，真发把缺口写进 `required_gaps` 并在 POST 前拦下，不再像旧逻辑那样匹配不到就静默留空。判据覆盖中字/国语/粤语/英语/中英双语、完结/连载/分集、Remux/DIY/原盘/UHD Blu-ray/WEB-DL/mUHD/3D、4K/1080p/8K、横竖屏、HDR10/HDR10+/杜比视界/HLG/菁彩 HDR/SDR、10bit、60fps/高帧、高码、高分、特效/特效字幕、Atmos/杜比、Hi-Res、多音轨、国英双语；声明类、题材/分类、制作组/平台、站点运营类明确不勾。多标签组只勾当前分类字段组（`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`）。
+- **全量盘点结果**：2026-12-03 对 46 个自动发种站跑只读 `formcheck`，43 个取到上传页，39 个有标签复选框，共 730 个选项、去重 217 个文案（62 个有内容判据，155 个明确不自动勾），`tagUnknown` 为 0；cspt（无发布权限）、hdbao（HTTP 500）、gtk（隧道失败）当次没取到上传页。标签文案解析同时修了 `input + <img>`（麒麟）和文字在控件前（`<label>中字 <input>`）两种结构，避免把半截 HTML 或空文案当成标签。`formcheck` 的标签结果改为直接来自逐项判定，pthome 那种一格塞两行（`演唱会` + `音乐标签`）的文案不会再因为显示文本和判定文本不一致被误报 `unknown`；新增 10 条标签测试，其中 1 条直接走 `prepare_upload` 验证 DIY 会勾上、没见过的标签会进必填缺口。
+
 ### Changed — 覆盖状态改名（2026-12-02）
 
 - **把“等审核”和“等做种确认”从名字上分开（2026-12-02）**：`pending_review` 改叫 `published_awaiting_review`，`verifying` 改叫 `published_checking_seed`；前者是站点还没放行，后者是本地还没确认做种，两者不是前后阶段，可以同时成立。`review_pending` 改叫 `manual_check_pending`（站内命中但清单/hash 对不上，要人核对），`review_rejected` 改叫 `published_review_rejected`。旧名全部保留反序列化别名，历史 `coverage.json` 不用手改也能读；新写入和 GUI 图例用新名字。CLI/GUI 文案同步为“做种待确认”“等站点审核”“待人工核对”“站点审核没过”。新增 `scripts/migrate-coverage-status-names.py`，默认演练、`--apply` 才备份并原子写回，和 bsend 共用写锁；`scripts/set-cell-status.py` 继续接受旧名并归一成新名。
