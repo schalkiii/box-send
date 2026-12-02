@@ -81,13 +81,15 @@ $reseedLogPath = Join-Path $dataDir 'reseed-log.jsonl'
 
 # 状态 → 人话；只收「需要人看一眼」的状态，seeding/assisted/reseeded/miss 不算问题
 $statusLabels = [ordered]@{
-    'failed'         = '推送/上传失败'
-    'verifying'      = '推送后未出校验结果'
-    'reseed_draft'   = '转种草稿待发'
-    'review_pending' = 'A/B/C 级命中待人工'
-    'other_version'  = '同片异版本，无法跨种'
-    'same_hash_skip' = '同 info hash，按策略跳过'
-    'wait_source'    = '缺源，待找源'
+    'failed'                    = '推送/上传失败'
+    'published_checking_seed'   = '推送后未出校验结果'
+    'verifying'                 = '推送后未出校验结果（旧名）'
+    'reseed_draft'              = '转种草稿待发'
+    'manual_check_pending'      = 'A/B/C 级命中待人工'
+    'review_pending'            = 'A/B/C 级命中待人工（旧名）'
+    'other_version'             = '同片异版本，无法跨种'
+    'same_hash_skip'            = '同 info hash，按策略跳过'
+    'wait_source'               = '缺源，待找源'
 }
 
 $coverageIssues = [System.Collections.Generic.List[object]]::new()

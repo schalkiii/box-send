@@ -25,9 +25,13 @@ pub enum CoverageStatus {
     Assisted,
     /// 已转种成功
     Reseeded,
-    /// 上一轮推送还没确认做种：校验未完成，或校验到 100% 但目标 tracker 还没回包
+    /// 上一轮推送还没确认做种：校验未完成，或校验到 100% 但目标 tracker 还没回包。
+    /// 这是“发布后的做种确认”，不是站点审核。
+    #[serde(rename = "published_checking_seed", alias = "verifying")]
     Verifying,
-    /// 站内检索命中但清单对不上（C 级），待人工确认
+    /// 站内检索命中但清单对不上（C 级），待人工核对。
+    /// 这是“本地证据不够、要人看”，不是“站点还在审核”。
+    #[serde(rename = "manual_check_pending", alias = "review_pending")]
     ReviewPending,
     /// 目标站已有同片其他版本（pieces 不一致），程序化判定，不再人工确认
     OtherVersion,
@@ -51,12 +55,16 @@ pub enum CoverageStatus {
     /// 但程序不自动重试（重试只会再被同一规则挡住）。
     PendingOffers,
     /// 站上已经发布，但站点还没放行：详情页标着未审，或下载种子时回“尚未通过审核，请稍后再试”。
-    /// 种子在站上，只是拿不到、挂不了 qB。不算失败（不进失败冷却）、不重发（重发只会得到重复种）；
-    /// 也不做站内检索兜底（只会命中同名旧种）。等回访（`bsend followup` / 自动发种每轮开头）
-    /// 看到审核标记消失，再把站点种子下回来挂进 qB。
+    /// 种子在站上，只是拿不到、挂不了 qB。关注点是站点审核，不是本地做种；
+    /// 如果种子已经挂回 qB，做种确认由 `Verifying` 那条线另行核验。
+    /// 不算失败（不进失败冷却）、不重发（重发只会得到重复种）；也不做站内检索兜底
+    /// （只会命中同名旧种）。等回访（`bsend followup` / 自动发种每轮开头）看到审核标记消失，
+    /// 再把站点种子下回来挂进 qB。
+    #[serde(rename = "published_awaiting_review", alias = "pending_review")]
     PendingReview,
     /// 站点明写审核不通过（附原因）。种子可能仍在 qB 做种；要人改简介/种子后在站上处理，
     /// 程序不重发、不自动重试。
+    #[serde(rename = "published_review_rejected", alias = "review_rejected")]
     ReviewRejected,
     /// 回访时详情页报“没有该ID的种子”（或 HTTP 404）：站上已经没有这条。
     /// qB 里那条种子可能还挂着该站 tracker，但站上没有对应种子了；由人决定删不删、要不要重发。
@@ -70,8 +78,8 @@ impl CoverageStatus {
             CoverageStatus::Seeding => "已在做种",
             CoverageStatus::Assisted => "已辅种",
             CoverageStatus::Reseeded => "已转种",
-            CoverageStatus::Verifying => "校验中",
-            CoverageStatus::ReviewPending => "待人工确认",
+            CoverageStatus::Verifying => "做种待确认",
+            CoverageStatus::ReviewPending => "待人工核对",
             CoverageStatus::OtherVersion => "其他版本",
             CoverageStatus::SameHashSkip => "同 hash 跳过",
             CoverageStatus::Rejected => "人工否决",
@@ -711,6 +719,36 @@ mod tests {
         files: Vec<(String, i64)>,
     ) -> impl FnMut(&LocalTorrent) -> Option<Vec<(String, i64)>> {
         move |_| Some(files.clone())
+    }
+
+    #[test]
+    fn coverage_status_json_names_keep_review_and_seed_check_apart() {
+        // 站点审核和本地做种确认是两条线，落盘名必须一眼能分开。
+        assert_eq!(
+            serde_json::to_string(&CoverageStatus::PendingReview).unwrap(),
+            "\"published_awaiting_review\""
+        );
+        assert_eq!(
+            serde_json::to_string(&CoverageStatus::Verifying).unwrap(),
+            "\"published_checking_seed\""
+        );
+        assert_eq!(
+            serde_json::to_string(&CoverageStatus::ReviewPending).unwrap(),
+            "\"manual_check_pending\""
+        );
+        assert_eq!(
+            serde_json::to_string(&CoverageStatus::ReviewRejected).unwrap(),
+            "\"published_review_rejected\""
+        );
+        // 旧 coverage.json 里的名字继续能读，升级不用改历史账本。
+        for (old, want) in [
+            ("\"pending_review\"", CoverageStatus::PendingReview),
+            ("\"verifying\"", CoverageStatus::Verifying),
+            ("\"review_pending\"", CoverageStatus::ReviewPending),
+            ("\"review_rejected\"", CoverageStatus::ReviewRejected),
+        ] {
+            assert_eq!(serde_json::from_str::<CoverageStatus>(old).unwrap(), want);
+        }
     }
 
     #[test]

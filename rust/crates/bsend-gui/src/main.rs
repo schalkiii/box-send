@@ -735,8 +735,8 @@ fn status_chip(status: CoverageStatus, count: usize) -> StatusChip {
         CoverageStatus::Seeding => ("已在做种", 0x3fb950),
         CoverageStatus::Assisted => ("已辅种", 0x58a6ff),
         CoverageStatus::Reseeded => ("已转种", 0xbc8cff),
-        CoverageStatus::Verifying => ("校验中", 0xd29922),
-        CoverageStatus::ReviewPending => ("待人工确认", 0xf0883e),
+        CoverageStatus::Verifying => ("做种待确认", 0xd29922),
+        CoverageStatus::ReviewPending => ("待人工核对", 0xf0883e),
         CoverageStatus::OtherVersion => ("其他版本", 0xd29922),
         CoverageStatus::SameHashSkip => ("同 hash 跳过", 0x8b949e),
         CoverageStatus::Rejected => ("人工否决", 0x8b949e),
@@ -745,7 +745,7 @@ fn status_chip(status: CoverageStatus, count: usize) -> StatusChip {
         CoverageStatus::Failed => ("失败", 0xf85149),
         CoverageStatus::ReseedDraft => ("转种草稿", 0xdb61a2),
         // 等站点侧动作的几类：都是“已发布或站上有动作、等人或等回访”，不是已跳过。
-        // 图例按名字汇总、按颜色认，所以每类各给一种颜色，不跟“失败 / 校验中 / 已跳过”撞色
+        // 图例按名字汇总、按颜色认，所以每类各给一种颜色，不跟“失败 / 做种待确认 / 已跳过”撞色
         CoverageStatus::PendingOffers => ("等走候选", 0xffa657),
         CoverageStatus::PendingReview => ("等站点审核", 0xe3b341),
         CoverageStatus::ReviewRejected => ("审核没过", 0xda3633),
@@ -879,6 +879,8 @@ mod tests {
         let chip = status_chip(CoverageStatus::PendingReview, 7);
         assert_eq!(chip.label, "等站点审核");
         assert_eq!(chip.count, 7);
+        let chip = status_chip(CoverageStatus::ReviewPending, 4);
+        assert_eq!(chip.label, "待人工核对");
         let chip = status_chip(CoverageStatus::ReviewRejected, 3);
         assert_eq!(chip.label, "审核没过");
         let chip = status_chip(CoverageStatus::GoneFromSite, 2);
@@ -900,7 +902,10 @@ mod tests {
 
     #[test]
     fn status_chip_labels_in_progress_and_other_version() {
-        assert_eq!(status_chip(CoverageStatus::Verifying, 0).label, "校验中");
+        assert_eq!(
+            status_chip(CoverageStatus::Verifying, 0).label,
+            "做种待确认"
+        );
         assert_eq!(
             status_chip(CoverageStatus::OtherVersion, 0).label,
             "其他版本"

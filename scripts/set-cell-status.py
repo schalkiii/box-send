@@ -5,7 +5,8 @@ r"""改覆盖记录里某一格的状态、URL 和说明（先备份，失败不
   py -3 scripts\set-cell-status.py <内容键> <站点> <状态> "<说明>" ["<详情页 URL>"] ["<目标种 hash>"] [--review-reason "<旧退审文案第一句>"]
 
 状态必须是 index.rs 里的值，例如 other_version / assisted / skipped /
-review_pending / pending_review。只动指定站点格，不改其他内容。
+manual_check_pending / published_awaiting_review。旧名 review_pending / pending_review
+仍可用，脚本会归一成新名字再写。只动指定站点格，不改其他内容。
 """
 
 from __future__ import annotations
@@ -25,8 +26,8 @@ VALID = {
     "seeding",
     "assisted",
     "reseeded",
-    "verifying",
-    "review_pending",
+    "published_checking_seed",
+    "manual_check_pending",
     "other_version",
     "same_hash_skip",
     "rejected",
@@ -36,9 +37,15 @@ VALID = {
     "reseed_draft",
     "skipped",
     "pending_offers",
-    "pending_review",
-    "review_rejected",
+    "published_awaiting_review",
+    "published_review_rejected",
     "gone_from_site",
+}
+ALIASES = {
+    "verifying": "published_checking_seed",
+    "review_pending": "manual_check_pending",
+    "pending_review": "published_awaiting_review",
+    "review_rejected": "published_review_rejected",
 }
 
 
@@ -57,6 +64,7 @@ def main() -> int:
     )
     args = ap.parse_args()
     key, site, status, note = args.key, args.site, args.status, args.note
+    status = ALIASES.get(status, status)
     url, verify_hash = args.url, args.verify_hash
     if status not in VALID:
         print(f"未知状态 {status}")
@@ -81,7 +89,7 @@ def main() -> int:
     # 人工把退审种子改完重交、记成等审核时，留一个时间戳：
     # 青蛙这类站的历史退审横幅不会立刻消失，回访在宽限期内不要把它打回“审核没过”。
     # 同时记下旧文案第一句：之后看到同一句只当旧横幅，换了新原因才打回。
-    if status == "pending_review":
+    if status == "published_awaiting_review":
         cell["reviewFixedAt"] = int(time.time())
         if args.review_reason:
             cell["reviewFixedReason"] = args.review_reason
