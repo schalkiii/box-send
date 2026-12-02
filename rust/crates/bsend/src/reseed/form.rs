@@ -314,6 +314,18 @@ pub fn build_upload_fields_for_site(
     if site_id == "qilin" {
         fill_qilin_quality_fields(&mut fields, &site_info, page, &mut notes);
     }
+    if site_id == "panda" {
+        fill_panda_quality_fields(&mut fields, page, &mut notes);
+    }
+    if site_id == "hdfans" {
+        fill_hdfans_quality_fields(&mut fields, &site_info, page, &mut notes);
+    }
+    if site_id == "ptba" {
+        fill_ptba_quality_fields(&mut fields, &site_info, page, &mut notes);
+    }
+    if site_id == "qingwa" {
+        fill_qingwa_quality_fields(&mut fields, page, &mut notes);
+    }
     if site_id == "ptlgs" {
         fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
     }
@@ -469,6 +481,18 @@ fn fill_qilin_quality_fields(
     }
 }
 
+/// 熊猫的 `team_sel[4]` 默认是「请选择一项」；源组不是熊猫自家组时选 Other，
+/// 不能留空。2026-12-02 预检《怪宴》时发现 `team_sel=0`，站点有 Other=5。
+fn fill_panda_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按熊猫规则选「Other」（源组不在站内）"));
+        }
+    }
+}
+
 /// ptzone 的 `team_sel` 只有少数驻站组；源组不在列表里时不能留“请选择一项”，
 /// 按站内选项选 Other，避免冒充驻站组。
 pub(super) fn fill_ptzone_quality_fields(fields: &mut Vec<Field>, page: &str) {
@@ -509,6 +533,142 @@ pub(super) fn fill_lajidui_quality_fields(fields: &mut Vec<Field>, info: &Releas
     if !matched {
         // 站点没有这个组时不能冒充驻站组；有 Other 就选 Other。
         fill_select_by_label(fields, page, "team_sel", "Other");
+    }
+}
+
+/// 红豆饭的质量档用的是「BD原盘 / BD DIY / BD Remux / 1080P/i压制」这套，
+/// 通用按 Blu-ray 词元配不上，会留成「请选择」。2026-12-02 预检《女权之声》
+/// 时 medium/processing/team 全是 0；这里按标题和简介补齐，仍只填 0/空。
+fn fill_hdfans_quality_fields(
+    fields: &mut Vec<Field>,
+    info: &ReleaseInfo,
+    page: &str,
+    notes: &mut Vec<String>,
+) {
+    let hay = format!("{} {}", info.name, info.subtitle);
+    let lower = hay.to_ascii_lowercase();
+    let uhd = ["2160", "4k", "uhd"].iter().any(|t| lower.contains(t));
+    let remux = lower.contains("remux");
+    let diy = lower.contains("diy");
+    let medium = if uhd {
+        if remux {
+            Some("UHD Remux")
+        } else if diy {
+            Some("UHD DIY")
+        } else {
+            Some("UHD原盘")
+        }
+    } else if remux {
+        Some("BD Remux")
+    } else if diy {
+        Some("BD DIY")
+    } else if lower.contains("blu") || lower.contains("bdrip") {
+        Some("BD原盘")
+    } else if lower.contains("web") {
+        Some("WEB-DL")
+    } else if lower.contains("hdtv") {
+        Some("HDTV")
+    } else {
+        None
+    };
+    if let Some(medium) = medium {
+        if let Some(name) = select_field_names(fields, "medium_sel").into_iter().next() {
+            if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+                && fill_select_by_label(fields, page, "medium_sel", medium)
+            {
+                notes.push(format!("{name}：按红豆饭质量档选「{medium}」"));
+            }
+        }
+    }
+
+    // 红豆饭的 processing_sel 是地区（CN/HK/US/UK…），不是处理方式。
+    if let Some(name) = select_field_names(fields, "processing_sel")
+        .into_iter()
+        .next()
+    {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
+            let options = select_options(page, &name);
+            let region_hay = format!("{} {}", hay, info.descr);
+            if let Some((value, label)) = match_region_option(&options, &region_hay) {
+                set_field(fields, &name, value);
+                notes.push(format!("{name}：按红豆饭地区档选「{label}」"));
+            }
+        }
+    }
+
+    // `-DIY@Audies` 这类组名在 @ 后面，通用 release_group 只认最后一个连字符。
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
+            if let Some(group) = release_group(&info.name) {
+                let options = select_options(page, &name);
+                if let Some(value) = match_option(&options, &group) {
+                    set_field(fields, &name, value);
+                    notes.push(format!("{name}：按源组选「{group}」"));
+                }
+            }
+        }
+    }
+}
+
+/// 1PTBA 的 `source_sel` / `medium_sel` 是「Blu-ray/DIY」这类复合档，
+/// `processing_sel` 是 Raw/Encode。2026-12-02 预检《女权之声》时通用匹配
+/// 只填到 Blu-ray 原盘、processing/team 留 0；DIY 标题要落到 DIY 档。
+fn fill_ptba_quality_fields(
+    fields: &mut Vec<Field>,
+    info: &ReleaseInfo,
+    page: &str,
+    notes: &mut Vec<String>,
+) {
+    let hay = format!("{} {}", info.name, info.subtitle).to_ascii_lowercase();
+    let diy = hay.contains("diy");
+    let remux = hay.contains("remux");
+    if diy {
+        let want = if hay.contains("uhd") || hay.contains("2160") || hay.contains("4k") {
+            "UHD Blu-ray/DIY"
+        } else {
+            "Blu-ray/DIY"
+        };
+        for prefix in ["source_sel", "medium_sel"] {
+            if let Some((field, label)) = force_select_label(fields, page, prefix, &[want]) {
+                notes.push(format!("{field}：按 1PTBA 规则选「{label}」"));
+            }
+        }
+    } else if remux {
+        if let Some((field, label)) = force_select_label(fields, page, "source_sel", &["REMUX"]) {
+            notes.push(format!("{field}：按 1PTBA 规则选「{label}」"));
+        }
+    }
+
+    if let Some(name) = select_field_names(fields, "processing_sel")
+        .into_iter()
+        .next()
+    {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0") {
+            let label = if diy || remux { "Raw" } else { "Encode" };
+            if fill_select_by_label(fields, page, "processing_sel", label) {
+                notes.push(format!("{name}：按 1PTBA 规则选「{label}」"));
+            }
+        }
+    }
+
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按 1PTBA 规则选「Other」（源组不在站内）"));
+        }
+    }
+}
+
+/// 青蛙的制作组下拉没有默认值；源组不是 FROG/FROGE/FROGWeb 等驻站组时选 Other。
+/// 2026-12-02 预检《弥留之国的爱丽丝》时 `team_sel=0`，站点有 Other=5。
+fn fill_qingwa_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按青蛙规则选「Other」（源组不在站内）"));
+        }
     }
 }
 
@@ -1178,6 +1338,17 @@ pub(super) fn match_region_option(
     hay: &str,
 ) -> Option<(String, String)> {
     if let Some(gi) = detect_region_group(hay) {
+        // 同一组里可能合并了多个国家（欧美 = 美国/英国…）。站点把国家和
+        // 「欧美」分成不同选项时，先按简介里实际出现的国家词精确配，
+        // 不能因为选项顺序先撞上「US/美国」。
+        let h = hay.to_ascii_lowercase();
+        for clue in REGION_GROUPS[gi].0 {
+            if h.contains(&clue.to_ascii_lowercase()) {
+                if let Some(hit) = options.iter().find(|(_, l)| label_relates(l, clue)) {
+                    return Some(hit.clone());
+                }
+            }
+        }
         let syns = REGION_GROUPS[gi].1;
         if let Some(hit) = options
             .iter()
@@ -1705,7 +1876,9 @@ pub(super) fn release_group(name: &str) -> Option<String> {
         "uncut", "restored", "subs", "multi", "dual",
     ];
     let p = name.rfind('-')?;
-    let g = &name[p + 1..];
+    let tail = &name[p + 1..];
+    // `-DIY@Audies` 的组名在 @ 后面；只取 @ 后的最后一段。
+    let g = tail.rsplit('@').next().unwrap_or(tail);
     if !(2..=20).contains(&g.len()) || !g.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;
     }
