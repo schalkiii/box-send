@@ -109,5 +109,17 @@ class ScreenshotInspectTests(unittest.TestCase):
         self.assertTrue(any("格式不支持" in item for item in warnings))
 
 
+class TextFieldTests(unittest.TestCase):
+    def test_empty_value_warns(self):
+        self.assertTrue(MODULE.check_text_field("subtitle", "  ", 4 * 1024 * 1024))
+
+    def test_too_large_warns(self):
+        warnings = MODULE.check_text_field("description", "x" * (4 * 1024 * 1024 + 1), 4 * 1024 * 1024)
+        self.assertTrue(any("超过肉丝上限" in item for item in warnings))
+
+    def test_normal_value_passes(self):
+        self.assertEqual(MODULE.check_text_field("title", "演示", 4 * 1024 * 1024), [])
+
+
 if __name__ == "__main__":
     unittest.main()

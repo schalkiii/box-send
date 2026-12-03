@@ -141,6 +141,15 @@ def inspect_torrent(path: Path) -> dict[str, Any]:
     }
 
 
+def check_text_field(name: str, value: str, limit: int) -> list[str]:
+    if not value.strip():
+        return [f"{name} 为空"]
+    size = len(value.encode("utf-8"))
+    if size > limit:
+        return [f"{name} 有 {size:,} 字节，超过肉丝上限 {limit:,} 字节"]
+    return []
+
+
 def inspect_screenshots(paths: list[Path]) -> tuple[list[dict[str, Any]], list[str]]:
     warnings: list[str] = []
     if not paths:
@@ -240,11 +249,17 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     if args.torrent:
         torrent_info = inspect_torrent(Path(args.torrent))
         warnings.extend(f"种子：{item}" for item in torrent_info["warnings"])
+    else:
+        warnings.append("还没有选择 .torrent；肉丝的 torrent_file 必填")
     screenshots, shot_warnings = inspect_screenshots([Path(p) for p in args.screenshot])
     warnings.extend(shot_warnings)
 
     description = Path(args.description_file).read_text(encoding="utf-8") if args.description_file else "探针，不提交"
     media_info = Path(args.media_info_file).read_text(encoding="utf-8") if args.media_info_file else "探针，不提交"
+    warnings.extend(check_text_field("title", args.title, 4 * 1024 * 1024))
+    warnings.extend(check_text_field("subtitle", args.subtitle, 4 * 1024 * 1024))
+    warnings.extend(check_text_field("description", description, 4 * 1024 * 1024))
+    warnings.extend(check_text_field("media_info", media_info, 16 * 1024 * 1024))
     fields = {
         "category_id": args.category,
         "title": args.title,
@@ -284,7 +299,7 @@ def main() -> int:
     parser.add_argument("--torrent", default="", help="本地 .torrent，检查 private/纯 v1/大小")
     parser.add_argument("--screenshot", action="append", default=[], help="本地截图，可重复")
     parser.add_argument("--title", default="只读检查", help="预览用标题")
-    parser.add_argument("--subtitle", default="", help="预览用副标题")
+    parser.add_argument("--subtitle", default="只读检查副标题", help="预览用副标题")
     parser.add_argument("--description-file", default="", help="预览用简介文件")
     parser.add_argument("--media-info-file", default="", help="预览用 MediaInfo 文件")
     parser.add_argument("--facet", action="append", default=[], help="分类字段 key=value，可重复")
