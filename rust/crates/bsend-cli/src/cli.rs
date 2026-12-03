@@ -192,6 +192,43 @@ pub(crate) enum Cmd {
         file: Option<std::path::PathBuf>,
     },
 
+    /// 走站点 JSON 接口提交一个种子（目前支持肉丝 PeerGo）；默认只检查，加 --apply 才真发
+    UploadApi {
+        /// 目标站 id（当前只支持 apiKeyStyle=peergo 的站，如 rousi）
+        #[arg(long)]
+        site: String,
+        /// 要上传的本地 .torrent（必须是私有纯 v1，≤16 MiB）
+        #[arg(long)]
+        torrent: PathBuf,
+        /// 发布标题（title）
+        #[arg(long)]
+        title: String,
+        /// 副标题（subtitle）
+        #[arg(long)]
+        subtitle: String,
+        /// 简介正文文件（description）
+        #[arg(long)]
+        description_file: PathBuf,
+        /// MediaInfo/BDInfo 原文文件（media_info）
+        #[arg(long)]
+        media_info_file: PathBuf,
+        /// 本地截图，可重复；肉丝要 1–6 张
+        #[arg(long = "screenshot")]
+        screenshots: Vec<PathBuf>,
+        /// 分类 id（默认 movies；先用只读检查确认分类）
+        #[arg(long, default_value = "movies")]
+        category: String,
+        /// 分类字段 key=value，可重复；如 genre=科幻、region=usa、resolution=1080p
+        #[arg(long = "facet")]
+        facets: Vec<String>,
+        /// 匿名发布
+        #[arg(long)]
+        anonymous: bool,
+        /// 真提交；不带只做接口检查和本地校验
+        #[arg(long)]
+        apply: bool,
+    },
+
     /// 只读巡检各站收件箱：列最近消息的标题、发件人、时间、已读/未读和粗分类；不点消息、不回信
     Inbox {
         /// 只扫这些站（逗号分隔的站点 id）；省略则扫发种统计里有记录的站

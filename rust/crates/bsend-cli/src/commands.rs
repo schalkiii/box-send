@@ -2,6 +2,8 @@
 
 use super::*;
 
+use bsend::sites::peergo::{PeergoClient, SubmitInput};
+
 pub(super) fn cmd_scan(cfg: &Config) -> Result<()> {
     // 扫描会整份重写 coverage.json；和自动发种、回访共用同一把跨进程锁。
     let _coverage_lock = bsend::lock::coverage_lock(cfg)?;
@@ -2216,6 +2218,95 @@ pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: b
         rows.iter().filter(|r| r.verdict == "block").count(),
         rows.iter().filter(|r| r.verdict == "error").count()
     );
+    Ok(())
+}
+
+/// 走 PeerGo JSON 接口发一个种子。默认只检查；`--apply` 才真提交。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn cmd_upload_api(
+    cfg: &Config,
+    site: &str,
+    torrent: &std::path::Path,
+    title: &str,
+    subtitle: &str,
+    description_file: &std::path::Path,
+    media_info_file: &std::path::Path,
+    screenshots: &[PathBuf],
+    category: &str,
+    facets: &[String],
+    anonymous: bool,
+    apply: bool,
+) -> Result<()> {
+    let description = std::fs::read_to_string(description_file)
+        .with_context(|| format!("读取简介失败：{}", description_file.display()))?;
+    let media_info = std::fs::read_to_string(media_info_file)
+        .with_context(|| format!("读取 MediaInfo 失败：{}", media_info_file.display()))?;
+    let mut selected: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for raw in facets {
+        let Some((key, value)) = raw.split_once('=') else {
+            anyhow::bail!("--facet 要用 key=value：{raw}");
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if key.is_empty() || value.is_empty() {
+            anyhow::bail!("--facet 的 key 和 value 都不能为空：{raw}");
+        }
+        selected
+            .entry(key.to_string())
+            .or_default()
+            .push(value.to_string());
+    }
+
+    let client = PeergoClient::from_config(cfg, site)?;
+    let input = SubmitInput {
+        category_id: category.to_string(),
+        title: title.to_string(),
+        subtitle: subtitle.to_string(),
+        description,
+        media_info,
+        anonymous,
+        imdb_id: None,
+        tmdb_id: None,
+        douban_id: None,
+        facets: selected,
+        screenshots: screenshots.to_vec(),
+        torrent: torrent.to_path_buf(),
+    };
+    let plan = client.plan(input)?;
+
+    println!(
+        "{} 接口检查：{}（邮箱已验证={}）",
+        site,
+        client.session().username,
+        client.session().email_verified
+    );
+    println!("发种权限 torrent.submit=true");
+    println!("分类：{}={}", plan.category.id, plan.category.name);
+    println!(
+        "种子：{}；{} 字节；{} 片；private={}；纯 v1={}；info_hash={}",
+        plan.torrent.name,
+        plan.torrent.bytes,
+        plan.torrent.num_pieces,
+        plan.torrent.private,
+        plan.torrent.pure_v1,
+        plan.torrent.info_hash_v1
+    );
+    println!("截图：{} 张", plan.screenshots.len());
+    for warning in &plan.warnings {
+        println!("提示：{warning}");
+    }
+    if !apply {
+        println!("未提交（默认只检查）；确认无误后加 --apply 才真发。");
+        return Ok(());
+    }
+    let receipt = client.submit(&plan)?;
+    println!("提交回包 HTTP {}：{}", receipt.status, receipt.message);
+    if let Some(id) = receipt.id {
+        println!("种子 id：{id}");
+    }
+    if let Some(url) = receipt.detail_url {
+        println!("详情页：{url}");
+    }
     Ok(())
 }
 

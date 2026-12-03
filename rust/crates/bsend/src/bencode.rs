@@ -158,7 +158,7 @@ pub fn info_hash_v1(data: &[u8]) -> Option<String> {
 /// v1 种子算出来的 sha256 没有比对意义。
 pub fn info_hash_v2(data: &[u8]) -> Option<String> {
     let (s, e) = info_range(data)?;
-    if !info_has_key(data, s, e, "file tree") {
+    if !info_has_key_in_range(data, s, e, "file tree") {
         return None;
     }
     let mut h = Sha256::new();
@@ -167,7 +167,7 @@ pub fn info_hash_v2(data: &[u8]) -> Option<String> {
 }
 
 /// info 字典一层键扫描（在 [start,end) 区间内）
-fn info_has_key(data: &[u8], start: usize, end: usize, want: &str) -> bool {
+fn info_has_key_in_range(data: &[u8], start: usize, end: usize, want: &str) -> bool {
     let mut i = start + 1; // 跳过 'd'
     while i < end && i < data.len() {
         if data[i] == b'e' {
@@ -187,6 +187,32 @@ fn info_has_key(data: &[u8], start: usize, end: usize, want: &str) -> bool {
         }
     }
     false
+}
+
+/// info 字典里是否有某个键（只扫一层，不解析嵌套值）。
+pub fn info_has_key(data: &[u8], want: &str) -> bool {
+    let Some((start, end)) = info_range(data) else {
+        return false;
+    };
+    info_has_key_in_range(data, start, end, want)
+}
+
+/// info 字典里某个整数键的值；键不存在或值不是整数返回 None。
+pub fn info_int(data: &[u8], want: &str) -> Option<i64> {
+    let (start, end) = info_range(data)?;
+    let mut i = start + 1;
+    while i < end && i < data.len() {
+        if data[i] == b'e' {
+            break;
+        }
+        let (key, next) = read_string(data, i)?;
+        i = next;
+        if key == want {
+            return read_int(data, i).map(|(value, _)| value);
+        }
+        i = skip_value(data, i)?;
+    }
+    None
 }
 
 /// info.name（发布名的权威来源）

@@ -426,9 +426,7 @@ fn test_config(qb_port: u16, pter_port: u16, hdsky_port: u16, dir: &std::path::P
                 )),
                 poster_field: None,
                 screenshot_field: None,
-                proxy: None,
-                user_agent: None,
-                use_curl: false,
+                ..Default::default()
             },
             SiteConf {
                 id: "hdsky".into(),
@@ -443,9 +441,7 @@ fn test_config(qb_port: u16, pter_port: u16, hdsky_port: u16, dir: &std::path::P
                 )),
                 poster_field: None,
                 screenshot_field: None,
-                proxy: None,
-                user_agent: None,
-                use_curl: false,
+                ..Default::default()
             },
         ],
         coverage: CoverageSettings {
