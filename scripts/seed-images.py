@@ -29,7 +29,8 @@ r"""给“源站简介没有图”的种子补图：本机视频抽帧（可选�
   - 默认上传 pixhost.to（UBITS 明确接受；tey 也可用）。imgbox 作为可选备选；
     gifyu 作为超过 10MB 的 4K 大图备用，直连被挡时用 --proxy。
   - 截图默认最大宽度 3840，4K 片源保留 4K，1080p 不放大；--max-width 0 保留原分辨率。
-  - 上传前会按图床单图上限检查字节数，超限直接报错，不会进入重试。
+  - 上传前会按图床单图上限检查字节数，超限直接报错，不会进入重试；
+    手工运行加 `--shrink-oversize` 才会转 JPG/逐级降宽。
   - 豆影默认走免 Key 网页接口；配了 BOX_SEND_DOUBANINFO_KEY 才走带 Key 的 JSON 接口。
     豆影取不到海报时再退回豆瓣。
   - `--replace --keep-poster` 只换截图段，保留简介第一张图（通常是海报）。
@@ -325,7 +326,12 @@ def fit_upload_size(
     if path.stat().st_size <= limit:
         return path
     if not allow_shrink:
-        ensure_upload_size(path.stat().st_size, uploader, path.name)
+        try:
+            ensure_upload_size(path.stat().st_size, uploader, path.name)
+        except ValueError as exc:
+            raise ValueError(
+                f"{exc}；手工运行可加 --shrink-oversize 自动转 JPG/逐级降宽"
+            ) from exc
         return path
     print(
         f"  {path.name} 为 {path.stat().st_size:,} 字节，超过 {uploader} 上限 "
@@ -679,6 +685,11 @@ def main() -> int:
         help="标记为自动截图清单；发种流程发现图片仍不足时会重抽覆盖。手工清单不要加",
     )
     ap.add_argument(
+        "--shrink-oversize",
+        action="store_true",
+        help="手工运行时也允许把超过图床上限的图转 JPG/逐级降宽；默认直接报错，避免悄悄改图",
+    )
+    ap.add_argument(
         "--upload-cache",
         default="",
         help="上传结果缓存路径；默认放在截图清单同目录的 screenshot-uploads.json",
@@ -868,7 +879,12 @@ def main() -> int:
     for p in shots:
         try:
             fitted.append(
-                fit_upload_size(ffmpeg, p, args.uploader, allow_shrink=args.auto)
+                fit_upload_size(
+                    ffmpeg,
+                    p,
+                    args.uploader,
+                    allow_shrink=args.auto or args.shrink_oversize,
+                )
             )
         except (ValueError, RuntimeError) as exc:
             oversize.append(str(exc))
