@@ -462,7 +462,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 **审核结束的三条**：city13 [88464](https://13city.org/details.php?id=88464)（波洛合集）和 [88256](https://13city.org/details.php?id=88256)（知否）页面已无审核标记，qB 分别只挂 city13 tracker、progress=1，已上传 5.6GB / 1.4GB；hdvideo [79086](https://hdvideo.top/details.php?id=79086)（侠女）页面也无审核标记，qB 已上传 227MB。三条都改 `reseeded`。
 
-**8 条 `verifying` 的真正原因**：逐条拿 announce URL 直接请求，hdvideo、ptzone、sbpt 回 `Banned Client, Please goto ... acceptable clients`，pthome 回 `Anti-Cheater`。当前 qBittorrent 5.3.0 被这些站禁用，qB 顶层 tracker 因此一直 `status=1`；种子已挂回、本地校验 100%，但站点没有接受这次 announce。换站点允许的客户端之前，不能写成“已做种”。这不是漏挂，也不是站点没这条种子。
+**8 条 `verifying` 的直接原因（按种子记录）**：逐条拿当时的 announce URL 直接请求，hdvideo、ptzone、sbpt 的特定种子/入口回 `Banned Client, Please goto ... acceptable clients`，pthome 回 `Anti-Cheater`。这只说明那一次、那个种子/入口被拒，不等于站点整体封了 qBittorrent 5.3.0。2026-12-03 用同一批种子做 5.3.0 / 4.6.7 控制对比时，只有 star-space 的 4 条明确是“5.3.0 被拒、4.6.7 可用”；hdvideo、ptzone、sbpt、凤凰没有复现成版本差异，pthome 对两个客户端都回 `Anti-Cheater`。之后不要再按站点整体迁移客户端，只按具体种子和 tracker 入口记录 `published_checking_seed`。
 
 **旧草稿清理**：22 条 note 命中“旧草稿 / 批量测试清理”的 `failed` 改成 `skipped`，`failed` 从 47 降到 23。`skipped` 只表示这轮不自动发，不是站点拒绝；要发仍要重新生成草稿。
 
