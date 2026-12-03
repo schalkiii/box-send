@@ -27,9 +27,37 @@ pub const SCREENSHOT_LIMIT: usize = 6;
 pub const TEXT_LIMIT: usize = 4 * 1024 * 1024;
 /// MediaInfo 上限（前端按 16 MiB 拦）。
 pub const MEDIA_INFO_LIMIT: usize = 16 * 1024 * 1024;
+/// 外部图床单张图片上限（肉丝前端不单独拦，这里防误抓整页 HTML/超大文件）。
+pub const IMAGE_LIMIT: usize = 10 * 1024 * 1024;
+
+/// 肉丝必填 facet 的 id（只读接口实探；不是配置文件里的字段名）。
+pub const FACET_GENRE: &str = "genre";
+pub const FACET_REGION: &str = "region";
+pub const FACET_RESOLUTION: &str = "resolution";
 
 const ACCEPT_VALUE: &str = "application/json, application/problem+json";
 const IMAGE_SUFFIXES: [&str; 5] = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
+
+/// 只看文件头，不信任图床的 Content-Type：有的图床把 404 页面当 200 返回。
+fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    None
+}
+
+fn looks_like_image(bytes: &[u8]) -> bool {
+    image_mime(bytes).is_some()
+}
 /// 会话信息。CSRF 不公开，避免被顺手打印进日志。
 pub struct PeergoSession {
     csrf_token: String,
@@ -133,6 +161,16 @@ pub struct SubmitReceipt {
     pub body: String,
 }
 
+/// 站内检索命中的一条种子。只保留判重和发后定位要用的字段。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchItem {
+    pub id: String,
+    pub name: String,
+    pub subtitle: String,
+    pub size_bytes: Option<i64>,
+    pub category_id: Option<String>,
+}
+
 /// 肉丝接口客户端。
 pub struct PeergoClient {
     base: String,
@@ -185,6 +223,10 @@ impl PeergoClient {
         &self.session
     }
 
+    pub fn base_url(&self) -> &str {
+        &self.base
+    }
+
     /// 当前账号是否有 `torrent.submit` 权限。
     pub fn can_submit(&self) -> Result<bool> {
         let value = self.get_json("/api/v1/me/capabilities")?;
@@ -203,6 +245,85 @@ impl PeergoClient {
     pub fn facets(&self, category_id: &str) -> Result<Vec<Facet>> {
         let value = self.get_json(&format!("/api/v1/categories/{category_id}/facets"))?;
         Ok(items(&value).iter().filter_map(facet_from).collect())
+    }
+
+    /// 站内检索。肉丝搜索页也是 SPA，普通 HTML 检索抓不到结果，判重和发后定位
+    /// 都必须走这个 JSON 接口。`query` 为空时按接口默认列表返回。
+    pub fn search(&self, keyword: &str, limit: usize) -> Result<Vec<SearchItem>> {
+        let limit = limit.clamp(1, 100).to_string();
+        // 前端实际用 `query`；`keyword` 会被忽略，返回默认列表（实测 9329 条全量）。
+        let value = self.get_json_with_query(
+            "/api/v1/torrents",
+            &[("query", keyword), ("limit", limit.as_str())],
+        )?;
+        Ok(items(&value).iter().filter_map(search_item_from).collect())
+    }
+
+    /// 详情页规范地址。肉丝前端路由是 `/torrents/{id}`（只读验证过 200）。
+    pub fn detail_url_for(&self, id: &str) -> String {
+        format!("{}/torrents/{id}", self.base)
+    }
+
+    /// 按详情页地址下载站点生成的种子。只认 `/torrents/{id}` 和 `?id=...`，
+    /// 不从页面 HTML 猜下载链接（详情页本身是 SPA 外壳）。
+    pub fn download_by_detail(&self, detail_url: &str) -> Result<Vec<u8>> {
+        let id = detail_id(detail_url).with_context(|| {
+            format!("详情页地址里没有种子 id，不能走肉丝下载接口：{detail_url}")
+        })?;
+        self.get_bytes(&format!("/api/v1/torrents/{id}/download"))
+    }
+
+    /// 读取接口里的种子状态；发后核对用，不下载文件。
+    pub fn torrent_state(&self, id: &str) -> Result<Option<String>> {
+        let value = self.get_json(&format!("/api/v1/torrents/{id}"))?;
+        Ok(value
+            .get("state")
+            .and_then(Value::as_str)
+            .map(str::to_string))
+    }
+
+    /// 抓外部图床图片。故意不带本站 Cookie：截图可能放在任意图床，
+    /// 不能把肉丝登录态发给第三方。
+    pub fn fetch_external_image(&self, url: &str) -> Result<(Vec<u8>, String)> {
+        let response = self
+            .client
+            .get(url)
+            .header(reqwest::header::USER_AGENT, &self.user_agent)
+            .send()
+            .with_context(|| format!("截图下载没通：{url}"))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            bail!("截图下载失败（HTTP {status}）：{url}");
+        }
+        let mime = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let bytes = response
+            .bytes()
+            .with_context(|| format!("截图内容读取失败：{url}"))?
+            .to_vec();
+        if bytes.is_empty() {
+            bail!("截图是空文件：{url}");
+        }
+        if bytes.len() > IMAGE_LIMIT {
+            bail!(
+                "截图超过 {} MiB，先压缩再发：{url}",
+                IMAGE_LIMIT / 1024 / 1024
+            );
+        }
+        if !looks_like_image(&bytes) {
+            bail!("截图内容不是 JPEG/PNG/WebP/GIF（可能被图床换成网页）：{url}");
+        }
+        // 以文件头为准，避免图床把 JPEG 标成 PNG 或统一返回 octet-stream。
+        let mime = image_mime(&bytes).map(str::to_string).unwrap_or(mime);
+        Ok((bytes, mime))
     }
 
     /// 校验一个待提交内容，拉分类/facet 并核对必填项；不 POST。
@@ -282,6 +403,11 @@ impl PeergoClient {
         }
         let torrent = fs::read(&plan.input.torrent)
             .with_context(|| format!("读取种子失败：{}", plan.input.torrent.display()))?;
+        // 独立 `upload-api --apply` 和转种流水线共用这里：肉丝会把外层
+        // comment / created by / creation date 当非法内容回 HTTP 400，
+        // 发包前统一只保留 announce + info；info 字节不动，hash 不变。
+        let torrent = crate::torrent_rewrite::keep_only_announce_and_info(&torrent)
+            .context("清理肉丝上传种子的外站顶层字段失败")?;
         let part = Part::bytes(torrent)
             .file_name(
                 plan.input
@@ -327,7 +453,10 @@ impl PeergoClient {
                 .as_ref()
                 .map(api_error_message)
                 .unwrap_or_else(|| truncate(&body, 300));
-            bail!("接口拒绝（HTTP {status}）：{detail}");
+            bail!(
+                "接口拒绝（HTTP {status}）：{detail}；原始回包：{}",
+                truncate(&body, 1200)
+            );
         }
         let id = value.as_ref().and_then(response_id);
         let detail_url = value
@@ -348,10 +477,62 @@ impl PeergoClient {
     }
 
     fn get_json(&self, path: &str) -> Result<Value> {
+        self.get_json_with_query(path, &[])
+    }
+
+    fn get_json_with_query(&self, path: &str, query: &[(&str, &str)]) -> Result<Value> {
+        let body = self.get_text(path, query)?;
+        serde_json::from_str(&body).with_context(|| format!("接口返回不是 JSON：{path}"))
+    }
+
+    fn get_bytes(&self, path: &str) -> Result<Vec<u8>> {
         let url = format!("{}{}", self.base, path);
         let mut request = self
             .client
             .get(&url)
+            .header(reqwest::header::ACCEPT, ACCEPT_VALUE)
+            .header(reqwest::header::USER_AGENT, &self.user_agent);
+        if let Some(cookie) = &self.cookie {
+            request = request.header(reqwest::header::COOKIE, cookie);
+        }
+        let response = request
+            .send()
+            .with_context(|| format!("接口请求没通：{path}"))?;
+        let status = response.status().as_u16();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let data = response
+            .bytes()
+            .with_context(|| format!("接口回包读取失败：{path}"))?
+            .to_vec();
+        if !(200..300).contains(&status) {
+            let detail = serde_json::from_slice::<Value>(&data)
+                .ok()
+                .as_ref()
+                .map(api_error_message)
+                .unwrap_or_else(|| truncate(&String::from_utf8_lossy(&data), 200));
+            bail!("接口请求失败（HTTP {status}）：{path}：{detail}");
+        }
+        if content_type
+            .split(';')
+            .next()
+            .is_some_and(|kind| kind.trim() == "text/html")
+        {
+            bail!("接口返回 HTML 而不是种子文件（登录态可能失效）：{path}");
+        }
+        Ok(data)
+    }
+
+    fn get_text(&self, path: &str, query: &[(&str, &str)]) -> Result<String> {
+        let url = format!("{}{}", self.base, path);
+        let mut request = self
+            .client
+            .get(&url)
+            .query(query)
             .header(reqwest::header::ACCEPT, ACCEPT_VALUE)
             .header(reqwest::header::USER_AGENT, &self.user_agent);
         if let Some(cookie) = &self.cookie {
@@ -372,7 +553,7 @@ impl PeergoClient {
                 .unwrap_or_else(|| truncate(&body, 200));
             bail!("接口请求失败（HTTP {status}）：{path}：{detail}");
         }
-        serde_json::from_str(&body).with_context(|| format!("接口返回不是 JSON：{path}"))
+        Ok(body)
     }
 }
 
@@ -452,6 +633,44 @@ fn category_from(value: &Value) -> Option<Category> {
         id: value_id(value)?,
         name: value_name(value).unwrap_or_else(|| value_id(value).unwrap_or_default()),
     })
+}
+
+fn search_item_from(value: &Value) -> Option<SearchItem> {
+    Some(SearchItem {
+        id: value_id(value)?,
+        name: value
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        subtitle: value
+            .get("subtitle")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        size_bytes: value.get("size_bytes").and_then(Value::as_i64),
+        category_id: value
+            .get("category")
+            .and_then(|category| category.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// 从详情页地址拿种子 id。只认已只读验证过的两种形状：
+/// `/torrents/{id}` 和任何带 `id=` 查询参数的详情地址。
+pub fn detail_id(detail_url: &str) -> Option<String> {
+    let parsed = url::Url::parse(detail_url).ok()?;
+    if let Some(rest) = parsed.path().strip_prefix("/torrents/") {
+        let id = rest.split('/').next().unwrap_or("");
+        if !id.is_empty() && id.chars().all(|ch| ch.is_ascii_digit()) {
+            return Some(id.to_string());
+        }
+    }
+    parsed
+        .query_pairs()
+        .find(|(key, value)| key == "id" && !value.is_empty())
+        .map(|(_, value)| value.into_owned())
 }
 
 fn facet_from(value: &Value) -> Option<Facet> {
@@ -823,6 +1042,15 @@ mod tests {
             screenshots,
             torrent,
         }
+    }
+
+    #[test]
+    fn image_sniff_rejects_html_and_accepts_common_formats() {
+        assert!(looks_like_image(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(looks_like_image(b"\x89PNG\r\n\x1a\nrest"));
+        assert!(looks_like_image(b"GIF89a-rest"));
+        assert!(looks_like_image(b"RIFF1234WEBP"));
+        assert!(!looks_like_image(b"<!DOCTYPE html><html>blocked</html>"));
     }
 
     #[test]

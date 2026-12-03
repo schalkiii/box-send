@@ -2985,6 +2985,8 @@ pub(super) fn tag_checkbox_options(page: &str) -> Vec<(String, String, String)> 
 #[derive(Debug)]
 pub struct UploadResult {
     pub detail_url: Option<String>,
+    /// SPA 接口直接给出的种子下载地址（普通站为空，仍从详情页解析）
+    pub download_url: Option<String>,
     pub message: String,
     /// 站点回「种子已存在」：视为已覆盖，不算本次转种
     pub duplicate: bool,
@@ -3018,6 +3020,8 @@ pub struct PreparedUpload {
     pub poster_field: Option<String>,
     /// 上传页独立截图字段名（配置 `screenshotField`）
     pub screenshot_field: Option<String>,
+    /// SPA 接口站的提交计划；普通表单站为 None
+    pub spa: Option<super::spa::SpaUpload>,
 }
 
 /// 取最终要提交的简介（`apply_site_rules` 可能已剪死图/转 BBCode）。

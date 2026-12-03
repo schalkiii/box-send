@@ -10,9 +10,10 @@
 ### Added — 肉丝 SPA 上传接口客户端与 CLI（2026-12-03）
 
 - **肉丝接口从“只读检查”推进到 Rust 客户端**：新增 `sites/peergo.rs`，只接受 `apiKeyStyle=peergo`，会拉 `GET /api/v1/session` 取 CSRF、查 `GET /api/v1/me/capabilities` 的 `torrent.submit`、拉分类和 facet，并在本地核对私有纯 v1、≤16 MiB、截图 1–6 张、文本上限。multipart 字段按前端真实写法发：`facet_selections` 是重复分片，每片 `{"facet_id":"genre","option_keys":["科幻"]}`；请求头带 `X-CSRF-Token` 和 `Idempotency-Key`。
-- **新增 `bsend upload-api`**：默认只检查，`--apply` 才 POST；`--facet key=value` 可重复，`--screenshot` 可重复。用 `lajidui-86634.torrent`、临时 1×1 PNG 和 `genre=科幻` / `region=usa` / `resolution=1080p` 对真实肉丝做过只读演练，会话、权限、分类、facet 和本地种子检查通过；**没有发真实 POST，也没有发布肉丝种子**。
-- **还没接转种流水线**：`reseed`/`autopost` 遇到 `SpaApi` 仍落 `[spa_api]` 站侧阻塞。下一步是从 `ReleaseInfo` 推断分类/facet、把简介里的截图 URL 落成本地文件，再把 `UploadPlan` 接进发布流程。
-- **测试基线**：Rust 全 workspace **835 条**（核心库 715），Python 80 条；格式和 Clippy 通过。
+- **新增 `bsend upload-api`**：默认只检查，`--apply` 才 POST；`--facet key=value` 可重复，`--screenshot` 可重复。用 `lajidui-86634.torrent`、临时 1×1 PNG 和 `genre=科幻` / `region=usa` / `resolution=1080p` 对真实肉丝做过只读演练，会话、权限、分类、facet 和本地种子检查通过。独立入口没有执行 `--apply`；真实 POST 走的是转种流水线。
+- **已接进转种流水线**：`reseed`/`preflight` 遇到 `apiKeyStyle=peergo` 的站不再落 `[spa_api]`，而是走 `reseed/spa.rs` 的准备/提交流程。准备阶段会按标题/简介推断分类（电影/电视剧/纪录片/综艺）、必填 facet（类型/地区/分辨率），把最终简介里的图片按“第一张封面、其余截图”落成本地文件；提交阶段写临时 `.torrent`、下载截图、跑本地硬校验，再 POST，并在发后按接口 id 定位详情和下载站点种。`preflight` 已用真实肉丝草稿（Poirot）只读跑通：分类=电视剧、类型=剧情/悬疑/犯罪、地区=英国、分辨率=1080p，给出 8 个接口字段。
+- **真实 POST 的 400 已修，当前停在 409 重复**：肉丝会把源种顶层的 `comment`、`created by`、`creation date` 当非法内容，返回 HTTP 400 `invalid_torrent_submission`；提交前只保留 `announce` + `info`，info hash 不变，接口校验通过。随后返回 HTTP 409 `torrent_already_exists`（“相同 swarm 或相同原始对象已经提交”）。按标题 `Poirot` / `大侦探波洛` / `Agatha Christies Poirot` 公开搜索均 0 条，`FRDS` 981 条按 294,270,271,759 字节过滤也没有命中，当前账号提交记录为空，tracker 也回 `torrent not registered`；怀疑站内有未公开/待审的同内容对象，尚未创建种子。正式配置里 rousi 仍暂停、不是目标站。
+- **测试基线**：Rust 全 workspace **847 条**（核心库 727），Python 80 条；格式和 Clippy 通过。
 
 ### Fixed — 熊猫 142727 复审通过并挂回（2026-12-03）
 

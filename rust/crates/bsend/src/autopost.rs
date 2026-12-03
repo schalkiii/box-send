@@ -1870,6 +1870,8 @@ mod tests {
                 form_html: "<html><body><form></form></body></html>".into(),
                 poster_field: None,
                 screenshot_field: None,
+
+                spa: None,
             },
             info,
             preflight: Default::default(),
