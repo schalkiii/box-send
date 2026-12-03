@@ -998,6 +998,7 @@ fn mock_prepared_upload(base: &str) -> PreparedUpload {
         form_html: String::new(),
         poster_field: None,
         screenshot_field: None,
+        spa: None,
     }
 }
 
@@ -1331,6 +1332,8 @@ fn upload_network_error_is_uncertain_and_posted_only_once() {
         form_html: String::new(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     let up = submit_upload(&target, &prep, b"d4:infod4:name1:xee", "x.torrent", None).unwrap();
     assert!(up.uncertain, "网络中断必须交回未确认");
@@ -1942,6 +1945,8 @@ fn bbcode_rule_rewrites_descr_field() {
         form_html: String::new(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     let rules = crate::gates::SiteRules {
         descr_format: Some("bbcode".into()),
@@ -1976,7 +1981,9 @@ fn explicit_type_pick_overrides_ambiguous_anime_category() {
             form_html: r#"<form action="takeupload.php"><select name="type"><option value="411">动漫/CG杂图/动漫杂志</option><option value="405">动画 (Animation)</option></select></form>"#.into(),
             poster_field: None,
             screenshot_field: None,
-        };
+
+            spa: None,
+            };
     let mut rules = crate::gates::SiteRules::default();
     rules.select_picks.insert("type".into(), "405".into());
     apply_site_rules_tail(&mut prep, &rules);
@@ -1997,7 +2004,9 @@ fn explicit_type_pick_does_not_turn_movie_into_anime() {
             form_html: r#"<form action="takeupload.php"><select name="type"><option value="401">电影 (Movie)</option><option value="405">动画 (Animation)</option></select></form>"#.into(),
             poster_field: None,
             screenshot_field: None,
-        };
+
+            spa: None,
+            };
     let mut rules = crate::gates::SiteRules::default();
     rules.select_picks.insert("type".into(), "405".into());
     rules.allowed_types = vec!["动画".into()];
@@ -2033,6 +2042,8 @@ fn default_rules_convert_html_descr_to_bbcode() {
         form_html: String::new(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     apply_site_rules_tail(&mut prep, &crate::gates::SiteRules::default());
     let d = field_lookup(&prep.fields, "descr").unwrap_or("");
@@ -2055,6 +2066,8 @@ fn html_rule_keeps_descr_html() {
         form_html: String::new(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     let rules = crate::gates::SiteRules {
         descr_format: Some("html".into()),
@@ -2118,6 +2131,8 @@ fn review_render_lists_fields() {
             form_html: String::new(),
             poster_field: None,
             screenshot_field: None,
+
+            spa: None,
         },
         audit: Some(AuditVerdict {
             passed: false,
@@ -4243,7 +4258,9 @@ fn analyze_form_reports_core_and_soft_gaps() {
                 .into(),
             poster_field: None,
             screenshot_field: None,
-        };
+
+            spa: None,
+            };
     let info = ReleaseInfo {
         name: "T".into(),
         subtitle: "s".into(),
@@ -4421,7 +4438,9 @@ fn off_domain_selects_not_core_gaps() {
                 .into(),
             poster_field: None,
             screenshot_field: None,
-        };
+
+            spa: None,
+            };
     let info = ReleaseInfo {
         name: "T".into(),
         ..Default::default()
@@ -4453,6 +4472,8 @@ fn vertical_site_type_is_soft_not_core() {
         form_html: form.into(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     let d = analyze_form("ht", "海棠", &prep, &drill_release());
     assert!(
@@ -4533,6 +4554,8 @@ fn missing_title_field_is_note_not_gap() {
         form_html: form.into(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     let d = analyze_form("tjupt", "北洋", &prep, &drill_release());
     assert!(d.title_auto);
@@ -4595,6 +4618,8 @@ fn review_render_masks_secret_field_values() {
         form_html: String::new(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     let rep = ReviewReport {
         info: ReleaseInfo::default(),
@@ -4674,6 +4699,8 @@ fn preflight_lists_same_name_other_versions_without_blocking() {
                 form_html: String::new(),
                 poster_field: None,
                 screenshot_field: None,
+
+                spa: None,
             },
             audit: None,
             audit_note: None,
@@ -4948,6 +4975,7 @@ fn prep_from_form(form: &str) -> PreparedUpload {
         form_html: form.into(),
         poster_field: None,
         screenshot_field: None,
+        spa: None,
     }
 }
 
@@ -5393,6 +5421,8 @@ fn image_split_counts_poster_first_rest_screenshots() {
         form_html: "<html><body><form></form></body></html>".into(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     assert_eq!(image_split_counts(&prep), (1, 2));
 
@@ -5414,6 +5444,8 @@ fn image_split_counts_poster_first_rest_screenshots() {
         form_html: "<html><body><form></form></body></html>".into(),
         poster_field: Some("cover".into()),
         screenshot_field: Some("screenshots".into()),
+
+        spa: None,
     };
     assert_eq!(image_split_counts(&prep2), (1, 2));
 }
@@ -5471,7 +5503,9 @@ fn all_images_pruned_sets_required_gap() {
             form_html: "<html><body><form></form></body></html>".into(),
             poster_field: None,
             screenshot_field: None,
-        };
+
+            spa: None,
+            };
     apply_site_rules(&mut prep, &crate::gates::SiteRules::default(), None);
     assert_eq!(
         prep.required_gaps,
@@ -5557,6 +5591,7 @@ fn prep_with_descr(descr: &str, media: Option<&str>) -> PreparedUpload {
         form_html: "<form></form>".into(),
         poster_field: None,
         screenshot_field: None,
+        spa: None,
     }
 }
 
@@ -7067,6 +7102,8 @@ fn hidden_mode_rows_are_not_counted_as_gaps() {
         form_html: form.into(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
     let d = analyze_form("xingtan", "星潭", &prep, &drill_release());
     assert!(

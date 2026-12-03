@@ -47,6 +47,7 @@ mod audit;
 mod compare;
 mod form;
 mod post;
+mod spa;
 mod tags;
 mod title;
 mod upload;
@@ -3567,30 +3568,49 @@ fn run_reseed_inner(
     // ---- 2.5 目标站判重：站点按 IMDb/片名判重，命中可能是「同片不同版本」。
     // qB 没有该站 tracker 并不一定是辅种漏了：文件清单不同（1080p vs 2160p）时
     // 辅种臂会正确拒绝跨种。这里不上传，落 ReviewPending 交人工确认。
-    let imdb_for_search = rel.info.imdb.as_deref();
-    let dup = match target_has_imdb(&rel.tgt, imdb_for_search, &rel.info.name, log) {
-        Ok(Some(hit)) => Some(hit),
-        Ok(None) => match rel.tgt.search_sized(
-            &rel.info.name,
-            &rel.info.subtitle,
-            false,
-            imdb_for_search.unwrap_or(""),
-            rel.page.size_bytes,
-            &mut || throttle.acquire(&rel.tgt.site_id, BudgetKind::Search),
-        ) {
-            Ok(crate::sites::nexusphp::SearchOutcome::Hit(hit)) => {
-                Some((hit.detail_url, hit.title))
-            }
-            Ok(crate::sites::nexusphp::SearchOutcome::Miss) => None,
-            Ok(crate::sites::nexusphp::SearchOutcome::BudgetExhausted) => {
-                bail!("目标站判重预算耗尽，拒绝在未确认重复情况的上传");
-            }
+    let spa_target = spa::is_peergo_site(cfg, &req.target_site);
+    // SPA 站的搜索页没有静态结果，IMDb 判重也抓不到；统一走接口检索。
+    let imdb_for_search = if spa_target {
+        None
+    } else {
+        rel.info.imdb.as_deref()
+    };
+    let dup = if spa_target {
+        // 接口检索同样消耗目标站请求预算，和普通站判重保持同一口径。
+        if !throttle.acquire(&rel.tgt.site_id, BudgetKind::Search) {
+            bail!("目标站判重预算耗尽，拒绝在未确认重复情况的上传");
+        }
+        match spa::find_duplicate(cfg, &rel.tgt, &rel.info, rel.page.size_bytes, log) {
+            Ok(hit) => hit,
             Err(e) => {
-                bail!("目标站判重检索失败（{e:#}），拒绝在未确认重复情况的上传");
+                bail!("肉丝接口判重检索失败（{e:#}），拒绝在未确认重复情况的上传");
             }
-        },
-        Err(e) => {
-            bail!("目标站 IMDb 判重失败（{e:#}），拒绝在未确认重复情况的上传");
+        }
+    } else {
+        match target_has_imdb(&rel.tgt, imdb_for_search, &rel.info.name, log) {
+            Ok(Some(hit)) => Some(hit),
+            Ok(None) => match rel.tgt.search_sized(
+                &rel.info.name,
+                &rel.info.subtitle,
+                false,
+                imdb_for_search.unwrap_or(""),
+                rel.page.size_bytes,
+                &mut || throttle.acquire(&rel.tgt.site_id, BudgetKind::Search),
+            ) {
+                Ok(crate::sites::nexusphp::SearchOutcome::Hit(hit)) => {
+                    Some((hit.detail_url, hit.title))
+                }
+                Ok(crate::sites::nexusphp::SearchOutcome::Miss) => None,
+                Ok(crate::sites::nexusphp::SearchOutcome::BudgetExhausted) => {
+                    bail!("目标站判重预算耗尽，拒绝在未确认重复情况的上传");
+                }
+                Err(e) => {
+                    bail!("目标站判重检索失败（{e:#}），拒绝在未确认重复情况的上传");
+                }
+            },
+            Err(e) => {
+                bail!("目标站 IMDb 判重失败（{e:#}），拒绝在未确认重复情况的上传");
+            }
         }
     };
     if let Some((detail_url, title)) = dup {
@@ -3603,8 +3623,12 @@ fn run_reseed_inner(
             bail!("目标站判重复核预算用完，拒绝在未确认重复情况的上传");
         }
         let verdict: Result<DupCheck> = (|| {
-            let page = rel.tgt.fetch_torrent_page(&detail_url)?;
-            let data = rel.tgt.download_torrent(&page, &detail_url)?;
+            let data = if spa_target {
+                spa::download_for_detail(cfg, &rel.tgt.site_id, &detail_url)?
+            } else {
+                let page = rel.tgt.fetch_torrent_page(&detail_url)?;
+                rel.tgt.download_torrent(&page, &detail_url)?
+            };
             let entry = index
                 .contents
                 .get(&req.content_key)
@@ -3745,7 +3769,7 @@ fn run_reseed_inner(
         }
         None => {
             let rules = cfg.coverage.rules_for(&req.target_site);
-            let mut prep = prepare_upload(&tgt, &info)?;
+            let mut prep = prepare_upload_with_config(cfg, &tgt, &info)?;
             prepare_category_fields(&tgt, &mut prep, &info, &rules);
             let ctx = DescrOrderCtx {
                 source_label: req.source_site.clone(),
@@ -3906,7 +3930,8 @@ fn run_reseed_inner(
     if !throttle.acquire(&tgt.site_id, BudgetKind::Upload) {
         bail!("上传预算用完（assist.roundBudget / uploadBudget），拒绝继续上传");
     }
-    let up = match submit_upload(
+    let up = match submit_upload_with_config(
+        cfg,
         &tgt,
         &prep,
         &rewritten.data,
@@ -3950,7 +3975,21 @@ fn run_reseed_inner(
     // 否则站点上有发布记录、qB 里却没有目标站 tracker（跨站辅种缺这一步）。
     if up.duplicate {
         let hint = up.detail_url.unwrap_or_default();
-        let Some(detail_url) = locate_existing_target(&tgt, &info, &hint, log) else {
+        let located = if spa_target {
+            let hint_ok =
+                !hint.is_empty() && spa::download_for_detail(cfg, &tgt.site_id, &hint).is_ok();
+            if hint_ok {
+                Some(hint.clone())
+            } else {
+                spa::find_duplicate(cfg, &tgt, &info, Some(entry.total_size), log)
+                    .ok()
+                    .flatten()
+                    .map(|(detail, _)| detail)
+            }
+        } else {
+            locate_existing_target(&tgt, &info, &hint, log)
+        };
+        let Some(detail_url) = located else {
             // 回包 id 只当线索，不当结论：实测 6/6 新种的 details id 都是错的，
             // 这里又定位不到可核对条目，就不能把 hint 写成「站点详情页」，
             // 否则覆盖表会凭空多出一条「站点已有」的假记录。
@@ -3986,8 +4025,12 @@ fn run_reseed_inner(
             bail!("上传回包 existed，但判重复核预算用完，拒绝继续");
         }
         let verdict: Result<DupCheck> = (|| {
-            let page = tgt.fetch_torrent_page(&detail_url)?;
-            let data = tgt.download_torrent(&page, &detail_url)?;
+            let data = if spa_target {
+                spa::download_for_detail(cfg, &tgt.site_id, &detail_url)?
+            } else {
+                let page = tgt.fetch_torrent_page(&detail_url)?;
+                tgt.download_torrent(&page, &detail_url)?
+            };
             let entry = index
                 .contents
                 .get(&req.content_key)
@@ -4106,7 +4149,7 @@ fn run_reseed_inner(
         .clone()
         .filter(|u| !u.is_empty())
         .or_else(|| links.detail.clone());
-    let mut download_url = links.download.clone();
+    let mut download_url = links.download.clone().or_else(|| up.download_url.clone());
     let mut tdata: Option<Vec<u8>> = None;
     // 站点页面上明写的审核结论（未审 / 审核不通过）。回包本身就是新种详情页时先看回包；
     // 之后真抓到的新种页（取下载链接、发后自检）以它为准。
@@ -4122,17 +4165,24 @@ fn run_reseed_inner(
     // 回包只给详情页时，从详情页拿站点的 download.php；不要自己拼目标站种子。
     if download_url.is_none() {
         if let Some(detail) = detail_url.as_deref() {
-            match tgt.fetch_torrent_page_marked(detail) {
-                Ok((p, mark)) => {
-                    page_seen = true;
-                    page_mark = mark.or(page_mark);
-                    if !p.download_url.is_empty() {
-                        download_url = Some(p.download_url);
-                    } else {
-                        log(&format!("回包详情页没有下载链接：{detail}"));
-                    }
+            if spa_target {
+                match spa::download_url_for_detail(cfg, &tgt.site_id, detail) {
+                    Ok(url) => download_url = Some(url),
+                    Err(e) => log(&format!("肉丝详情页没有可下载的种子 id（{e:#}）：{detail}")),
                 }
-                Err(e) => log(&format!("回包详情页打不开（{e:#}）：{detail}")),
+            } else {
+                match tgt.fetch_torrent_page_marked(detail) {
+                    Ok((p, mark)) => {
+                        page_seen = true;
+                        page_mark = mark.or(page_mark);
+                        if !p.download_url.is_empty() {
+                            download_url = Some(p.download_url);
+                        } else {
+                            log(&format!("回包详情页没有下载链接：{detail}"));
+                        }
+                    }
+                    Err(e) => log(&format!("回包详情页打不开（{e:#}）：{detail}")),
+                }
             }
         }
     }
@@ -4181,18 +4231,27 @@ fn run_reseed_inner(
         // 只接受站点详情页标题和大小都对上的候选，再下载站点种；绝不拿本地构造种顶替。
         if tdata.is_none() {
             let mut held: Option<(String, ReviewMark, String)> = None;
-            if let Some((found_detail, found_data)) = locate_posted_by_search(
-                &tgt,
-                &info,
-                Some(entry.total_size),
-                cfg.coverage.relaxed_retry_search,
-                throttle,
-                log,
-                &mut held,
-            ) {
+            let located = if spa_target {
+                spa::locate_posted(cfg, &tgt, &info, Some(entry.total_size), log)
+            } else {
+                locate_posted_by_search(
+                    &tgt,
+                    &info,
+                    Some(entry.total_size),
+                    cfg.coverage.relaxed_retry_search,
+                    throttle,
+                    log,
+                    &mut held,
+                )
+            };
+            if let Some((found_detail, found_data)) = located {
                 // 搜索已经核对并下载了新种：详情、下载地址和审核页状态都必须一起切到新 id，
                 // 不能留着旧回包的 download.php，否则后面推导详情页时会把新种覆盖回旧种。
-                download_url = download_from_detail(&found_detail);
+                download_url = if spa_target {
+                    spa::download_url_for_detail(cfg, &tgt.site_id, &found_detail).ok()
+                } else {
+                    download_from_detail(&found_detail)
+                };
                 detail_url = Some(found_detail);
                 page_seen = false;
                 page_mark = None;
@@ -4220,15 +4279,22 @@ fn run_reseed_inner(
         thread::sleep(Duration::from_secs(POST_UPLOAD_PULL_INTERVAL_SEC));
         // 重抓详情页：刷新下载链接，也顺带看审核标记是否更新
         if let Some(detail) = detail_url.as_deref() {
-            match tgt.fetch_torrent_page_marked(detail) {
-                Ok((p, mark)) => {
-                    page_seen = true;
-                    page_mark = mark.or(page_mark);
-                    if !p.download_url.is_empty() {
-                        download_url = Some(p.download_url);
-                    }
+            if spa_target {
+                match spa::download_url_for_detail(cfg, &tgt.site_id, detail) {
+                    Ok(url) => download_url = Some(url),
+                    Err(e) => log(&format!("重试·肉丝详情页没有种子 id（{e:#}）：{detail}")),
                 }
-                Err(e) => log(&format!("重试·详情页打不开（{e:#}）：{detail}")),
+            } else {
+                match tgt.fetch_torrent_page_marked(detail) {
+                    Ok((p, mark)) => {
+                        page_seen = true;
+                        page_mark = mark.or(page_mark);
+                        if !p.download_url.is_empty() {
+                            download_url = Some(p.download_url);
+                        }
+                    }
+                    Err(e) => log(&format!("重试·详情页打不开（{e:#}）：{detail}")),
+                }
             }
         }
     }
@@ -4269,7 +4335,13 @@ fn run_reseed_inner(
     // 同一次请求顺带看页面上明写的审核结论（未审 / 审核不通过）。
     // 跳过自检时，只有这一轮还没看过新种详情页才为看审核标记单独抓一次。
     if let Some(d) = &detail_url {
-        if !cfg.coverage.skip_post_check || (!page_seen && page_mark.is_none()) {
+        if spa_target {
+            if !cfg.coverage.skip_post_check {
+                if let Some(line) = spa::verify_posted_state(cfg, &tgt.site_id, d) {
+                    log(&format!("发后自检·{line}"));
+                }
+            }
+        } else if !cfg.coverage.skip_post_check || (!page_seen && page_mark.is_none()) {
             let (warns, mark) = verify_posted(&tgt, d, &info);
             if !cfg.coverage.skip_post_check {
                 for w in warns {

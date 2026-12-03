@@ -39,6 +39,9 @@ pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
 pub fn source_tag_for_site(site_id: &str) -> String {
     match site_id {
         "lajidui" => "[pt.lajidui.top] lajidui".to_string(),
+        // 肉丝站内大种的 info.source 是 ROUSI，这里保持大写以对齐站内习惯；
+        // 但实测大小写不是 HTTP 400 的原因，400 来自外层 comment / created by / creation date。
+        "rousi" => "ROUSI".to_string(),
         _ => site_id.to_string(),
     }
 }
@@ -170,6 +173,28 @@ fn rewrite_info(
         write_str_entry(&mut out, "source", source_tag.as_bytes());
     }
     out.push(b'e');
+    Ok(out)
+}
+
+/// 只保留 `announce` 和 `info`，丢掉 `comment`、`created by`、`creation date`
+/// 等外层字段。肉丝接口会把外站 `comment` 当非法内容拒绝（HTTP 400
+/// `invalid_torrent_submission`）；`info` 原字节不动，所以 info hash 不变。
+pub fn keep_only_announce_and_info(src: &[u8]) -> Result<Vec<u8>> {
+    let (info_s, info_e) = bencode::info_range(src).context("源种缺 info 字典")?;
+    let entries = scan_dict(src, 0, src.len())?;
+    let mut out = Vec::with_capacity(src.len());
+    out.push(b'd');
+    if let Some(announce) = value_bytes(src, &entries, "announce") {
+        out.extend_from_slice(b"8:announce");
+        out.extend_from_slice(announce);
+    }
+    out.extend_from_slice(b"4:info");
+    out.extend_from_slice(&src[info_s..info_e]);
+    out.push(b'e');
+    anyhow::ensure!(
+        bencode::info_hash_v1(&out) == bencode::info_hash_v1(src),
+        "清理外层字段后 info hash 变了"
+    );
     Ok(out)
 }
 
@@ -479,11 +504,12 @@ fn scan_dict_safe(data: &[u8]) -> Vec<String> {
             break;
         };
         i = next;
-        let Some(len) = bencode::skip_value(data, i) else {
+        let Some(next) = bencode::skip_value(data, i) else {
             break;
         };
         keys.push(key);
-        i += len;
+        // `skip_value` 返回绝对结束下标，不是长度
+        i = next;
     }
     keys
 }
@@ -593,8 +619,30 @@ mod tests {
         assert_eq!(piece_limit_for_site("lajidui"), Some(24_576));
         assert_eq!(piece_limit_for_site("qilin"), None);
         assert_eq!(source_tag_for_site("lajidui"), "[pt.lajidui.top] lajidui");
+        assert_eq!(source_tag_for_site("rousi"), "ROUSI");
         assert_eq!(source_tag_for_site("qilin"), "qilin");
         assert_eq!(v1_piece_count(&source_torrent()), Some(1));
+    }
+
+    #[test]
+    fn keep_only_announce_and_info_drops_foreign_fields() {
+        let src = source_torrent();
+        let pos = src.windows(6).position(|w| w == b"4:info").unwrap();
+        let mut dirty = src[..pos].to_vec();
+        t_str(&mut dirty, "comment");
+        t_str(&mut dirty, "https://longpt.org/details.php?id=1");
+        t_str(&mut dirty, "created by");
+        t_str(&mut dirty, "qBittorrent");
+        dirty.extend_from_slice(&src[pos..]);
+
+        let clean = keep_only_announce_and_info(&dirty).unwrap();
+        assert_eq!(bencode::info_hash_v1(&clean), bencode::info_hash_v1(&dirty));
+        assert_eq!(bencode::info_hash_v1(&clean), bencode::info_hash_v1(&src));
+        assert_eq!(
+            scan_dict_safe(&clean),
+            vec!["announce".to_string(), "info".to_string()]
+        );
+        assert!(!clean.windows(7).any(|w| w == b"comment"));
     }
 
     #[test]

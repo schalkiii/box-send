@@ -35,6 +35,8 @@ fn main() -> Result<()> {
         form_html: String::new(),
         poster_field: None,
         screenshot_field: None,
+
+        spa: None,
     };
 
     let result = rehost_xingtan_cover(&cfg, "xingtan", &mut prep, &mut |line| {

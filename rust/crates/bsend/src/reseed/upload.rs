@@ -3,12 +3,37 @@
 use super::*;
 
 pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedUpload> {
+    prepare_upload_inner(None, target, info)
+}
+
+/// 带配置的上传准备。SPA 站需要配置里的接口地址/Cookie 拉分类和 facet；
+/// 没有配置时仍走原来的表单页路径（只读演练/审计用）。
+pub fn prepare_upload_with_config(
+    cfg: &Config,
+    target: &NexusPhp,
+    info: &ReleaseInfo,
+) -> Result<PreparedUpload> {
+    prepare_upload_inner(Some(cfg), target, info)
+}
+
+fn prepare_upload_inner(
+    cfg: Option<&Config>,
+    target: &NexusPhp,
+    info: &ReleaseInfo,
+) -> Result<PreparedUpload> {
     let form_url = resolve_url("upload.php", &target.base);
     let (form_html, final_form_url) = target
         .fetch_html_with_url(&form_url, target.base.as_str())
         .context("抓目标站上传表单失败")?;
     let form_url = final_form_url.to_string();
     let kind = classify_upload_page(&form_html);
+    if kind == UploadPageKind::SpaApi {
+        if let Some(cfg) = cfg {
+            if spa::is_peergo_site(cfg, &target.site_id) {
+                return spa::prepare_spa_upload(cfg, target, info);
+            }
+        }
+    }
     if let Some(msg) = gate_error_message(kind, &target.site_id, &form_url, &form_html) {
         bail!("{msg}");
     }
@@ -70,6 +95,7 @@ pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedU
         form_html,
         poster_field: target.poster_field.clone(),
         screenshot_field: target.screenshot_field.clone(),
+        spa: None,
     })
 }
 
@@ -217,6 +243,34 @@ pub fn submit_upload(
     filename: &str,
     dump_dir: Option<&Path>,
 ) -> Result<UploadResult> {
+    if prep.spa.is_some() {
+        bail!("SPA 站点提交必须带配置，走 submit_upload_with_config");
+    }
+    submit_form_upload(target, prep, torrent_data, filename, dump_dir)
+}
+
+/// 带配置提交：SPA 站走接口，普通站仍走表单。
+pub fn submit_upload_with_config(
+    cfg: &Config,
+    target: &NexusPhp,
+    prep: &PreparedUpload,
+    torrent_data: &[u8],
+    filename: &str,
+    dump_dir: Option<&Path>,
+) -> Result<UploadResult> {
+    if let Some(spa) = prep.spa.as_ref() {
+        return spa::submit_spa_upload(cfg, target, prep, spa, torrent_data, filename, dump_dir);
+    }
+    submit_form_upload(target, prep, torrent_data, filename, dump_dir)
+}
+
+fn submit_form_upload(
+    target: &NexusPhp,
+    prep: &PreparedUpload,
+    torrent_data: &[u8],
+    filename: &str,
+    dump_dir: Option<&Path>,
+) -> Result<UploadResult> {
     if let Some(limit) = known_torrent_limit(&target.site_id) {
         if torrent_data.len() > limit {
             bail!(
@@ -249,6 +303,7 @@ pub fn submit_upload(
             // 找不到才落 posted_unresolved 待人工，绝不靠重投去猜。
             return Ok(UploadResult {
                 detail_url: None,
+                download_url: None,
                 message: format!(
                     "提交上传或读取回包时连接中断（{error:#}）；不重投，先按名称+总大小站内核对是否已被站点收下"
                 ),
@@ -281,6 +336,7 @@ pub fn submit_upload(
         let dup_url = sole_detail_url(&body, &final_url, &prep.action);
         return Ok(UploadResult {
             detail_url: dup_url,
+            download_url: None,
             message: format!(
                 "站点提示种子已存在（证据：{marker}；视为已覆盖，不算本次转种）{note_suffix}"
             ),
@@ -294,6 +350,7 @@ pub fn submit_upload(
     if let Some(u) = redirect_detail_url(&final_url, &prep.action) {
         return Ok(UploadResult {
             detail_url: Some(u),
+            download_url: None,
             message: format!("发布成功（跳转详情页）{note_suffix}"),
             duplicate: false,
             uncertain: false,
@@ -308,6 +365,7 @@ pub fn submit_upload(
     if let Some(u) = body_detail_success_url(&body, &final_url, &prep.action) {
         return Ok(UploadResult {
             detail_url: Some(u),
+            download_url: None,
             message: format!("发布成功（回包正文详情链接）{note_suffix}"),
             duplicate: false,
             uncertain: false,
@@ -323,6 +381,7 @@ pub fn submit_upload(
     if is_unconfirmed_http_200(&last_err) {
         return Ok(UploadResult {
             detail_url: None,
+            download_url: None,
             message: format!("上传回包未识别（{last_err}）；未确认发布，继续按名称+总大小站内核对"),
             duplicate: false,
             uncertain: true,
