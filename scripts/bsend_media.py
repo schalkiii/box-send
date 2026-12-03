@@ -15,6 +15,7 @@ import os
 import re
 import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -112,26 +113,197 @@ def upload_cache_key(uploader: str, digest: str) -> str:
     return f"{uploader}:{digest}"
 
 
-def load_upload_cache(path: Path) -> dict[str, str]:
-    """读上传缓存；文件不存在返回空，损坏时抛 ValueError/TypeError 由调用方决定怎么处理。"""
+UPLOAD_CACHE_VERSION = 2
+UPLOAD_CACHE_TTL_DAYS = 30
+
+
+@dataclass(frozen=True)
+class UploadCacheEntry:
+    """一条上传结果；带时间是为了让缓存能按天清理，不会无限长。"""
+
+    url: str
+    uploaded_at: float
+
+
+def _cache_entry_age_ok(entry: UploadCacheEntry, cutoff: float) -> bool:
+    return entry.uploaded_at >= cutoff
+
+
+def _parse_upload_cache(
+    data: object, now: float, legacy_at: float
+) -> dict[str, UploadCacheEntry]:
+    if not isinstance(data, dict):
+        raise TypeError("上传缓存顶层不是对象")
+    cleaned: dict[str, UploadCacheEntry] = {}
+    versioned = data.get("version") == UPLOAD_CACHE_VERSION
+    raw_entries = data.get("entries") if versioned else data
+    if not isinstance(raw_entries, dict):
+        return {}
+    for key, value in raw_entries.items():
+        if not isinstance(key, str):
+            continue
+        if versioned:
+            if not isinstance(value, dict):
+                continue
+            url = value.get("url")
+            uploaded_at = value.get("uploaded_at")
+            if not isinstance(url, str) or not url.startswith("http"):
+                continue
+            if (
+                not isinstance(uploaded_at, (int, float))
+                or isinstance(uploaded_at, bool)
+                or uploaded_at <= 0
+            ):
+                uploaded_at = now
+        else:
+            # 旧格式是 key -> URL，没有每张图的时间；用缓存文件的修改时间近似，
+            # 这样长期没动的旧缓存会过期，不会每次读都按“现在”续命。
+            url = value
+            uploaded_at = legacy_at
+            if not isinstance(url, str) or not url.startswith("http"):
+                continue
+        cleaned[key] = UploadCacheEntry(url, float(uploaded_at))
+    return cleaned
+
+
+def load_upload_cache_entries(
+    path: Path, *, now: float | None = None
+) -> dict[str, UploadCacheEntry]:
+    """读上传缓存；兼容旧版纯 URL 映射，损坏时抛 ValueError/TypeError。"""
     if not path.exists():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"上传缓存不是合法 JSON：{exc}") from exc
-    if not isinstance(data, dict):
-        raise TypeError("上传缓存顶层不是对象")
-    cleaned: dict[str, str] = {}
-    for key, value in data.items():
-        if isinstance(key, str) and isinstance(value, str) and value.startswith("http"):
-            cleaned[key] = value
-    return cleaned
+    current = time.time() if now is None else now
+    try:
+        legacy_at = path.stat().st_mtime
+    except OSError:
+        legacy_at = current
+    return _parse_upload_cache(data, current, legacy_at)
 
 
-def save_upload_cache(path: Path, cache: dict[str, str]) -> None:
+def load_upload_cache(path: Path) -> dict[str, str]:
+    """返回 key -> URL 的只读视图，保留给旧调用方和测试。"""
+    return {
+        key: entry.url
+        for key, entry in load_upload_cache_entries(path).items()
+    }
+
+
+def save_upload_cache(
+    path: Path,
+    cache: dict[str, str] | dict[str, UploadCacheEntry],
+    *,
+    now: float | None = None,
+) -> None:
     """原子写上传缓存；每传完一张就落盘，失败重跑时不会重复上传前面的图。"""
-    write_json_atomic(path, cache)
+    current = time.time() if now is None else now
+    entries: dict[str, dict[str, object]] = {}
+    for key, value in cache.items():
+        if isinstance(value, UploadCacheEntry):
+            entry = value
+        else:
+            entry = UploadCacheEntry(value, current)
+        entries[key] = {
+            "url": entry.url,
+            "uploaded_at": round(entry.uploaded_at, 3),
+        }
+    write_json_atomic(
+        path,
+        {"version": UPLOAD_CACHE_VERSION, "entries": entries},
+    )
+
+
+def prune_upload_cache(
+    cache: dict[str, UploadCacheEntry],
+    max_age_days: int,
+    *,
+    now: float | None = None,
+) -> tuple[dict[str, UploadCacheEntry], int]:
+    """按上传时间清理过期项；max_age_days <= 0 表示不按时间清理。"""
+    if max_age_days <= 0:
+        return cache, 0
+    cutoff = (time.time() if now is None else now) - max_age_days * 86400
+    kept = {
+        key: entry
+        for key, entry in cache.items()
+        if _cache_entry_age_ok(entry, cutoff)
+    }
+    return kept, len(cache) - len(kept)
+
+
+@contextmanager
+def upload_cache_lock(
+    path: Path,
+    *,
+    wait_secs: float = 900.0,
+    stale_secs: float = 3600.0,
+):
+    """串行化“查缓存 → 上传 → 写缓存”，避免另一个进程在同一窗口重复上传。
+
+    上传期间可能联网几十秒到几分钟，所以等待上限放宽到 15 分钟；锁文件超过
+    1 小时没更新才当崩溃残留接管。进程崩溃在上传成功和写缓存之间时仍可能留下
+    一张图床孤儿图，这是外部图床没有事务接口的硬边界，不能假装完全消除。
+    """
+    lock_path = path.with_name(f"{path.name}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    token_value = f"{os.getpid()}-{time.time_ns()}"
+    token = f"pid={os.getpid()}\ntoken={token_value}\n"
+    expected = f"token={token_value}"
+    deadline = time.time() + wait_secs
+    while True:
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                written = os.write(fd, token.encode("ascii"))
+                if written != len(token):
+                    raise OSError("上传缓存锁 token 写入不完整")
+            except BaseException:
+                lock_path.unlink(missing_ok=True)
+                raise
+            finally:
+                os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+            except FileNotFoundError:
+                continue
+            if age > stale_secs:
+                stale = lock_path.with_name(
+                    f"{lock_path.name}.stale-{os.getpid()}-{time.time_ns()}"
+                )
+                try:
+                    os.replace(lock_path, stale)
+                except FileNotFoundError:
+                    continue
+                except OSError as exc:
+                    if time.time() >= deadline:
+                        raise TimeoutError(
+                            f"上传缓存锁清不掉：{lock_path}；{exc}"
+                        ) from exc
+                    time.sleep(0.2)
+                    continue
+                else:
+                    stale.unlink(missing_ok=True)
+                continue
+            if time.time() >= deadline:
+                raise TimeoutError(
+                    f"上传缓存锁被占用超过 {wait_secs:.0f} 秒：{lock_path}；"
+                    "确认没有另一个 seed-images 进程后再重试"
+                )
+            time.sleep(0.2)
+    try:
+        yield
+    finally:
+        try:
+            content = lock_path.read_text(encoding="ascii")
+        except FileNotFoundError:
+            content = ""
+        if any(line.strip() == expected for line in content.splitlines()):
+            lock_path.unlink(missing_ok=True)
 
 
 def frame_scale_filter(max_width: int = DEFAULT_FRAME_MAX_WIDTH) -> str:

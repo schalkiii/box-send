@@ -51,12 +51,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import requests
 from bsend_media import (
     DEFAULT_FRAME_MAX_WIDTH,
+    UPLOAD_CACHE_TTL_DAYS,
     FrameCandidate,
+    UploadCacheEntry,
     candidate_fractions,
     choose_chinese_subtitle,
     detect_image_type,
@@ -67,8 +70,9 @@ from bsend_media import (
     frame_stats,
     is_hdr_stream,
     is_video_file_name,
-    load_upload_cache,
+    load_upload_cache_entries,
     pick_spread_candidates,
+    prune_upload_cache,
     render_sheet,
     request_with_retry,
     save_upload_cache,
@@ -76,6 +80,7 @@ from bsend_media import (
     select_main_videos,
     subtitle_filter,
     upload_cache_key,
+    upload_cache_lock,
     upload_gifyu_file,
     upload_limit,
     upload_pixhost_file,
@@ -679,6 +684,12 @@ def main() -> int:
         help="上传结果缓存路径；默认放在截图清单同目录的 screenshot-uploads.json",
     )
     ap.add_argument(
+        "--upload-cache-days",
+        type=int,
+        default=UPLOAD_CACHE_TTL_DAYS,
+        help=f"上传缓存保留天数；默认 {UPLOAD_CACHE_TTL_DAYS} 天，0 表示不按时间清理",
+    )
+    ap.add_argument(
         "--refresh-uploads",
         action="store_true",
         help="忽略上传缓存，重新上传全部图片",
@@ -689,6 +700,8 @@ def main() -> int:
     args = ap.parse_args()
     if args.keep_poster and not args.replace:
         raise SystemExit("--keep-poster 要和 --replace 一起用")
+    if args.upload_cache_days < 0:
+        raise SystemExit("--upload-cache-days 不能是负数")
 
     content = args.content or (resolve_content_key(args.find_url) if args.find_url else "")
     if not content:
@@ -905,7 +918,7 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     cache_path = Path(args.upload_cache) if args.upload_cache else out.parent / "screenshot-uploads.json"
     try:
-        cache = load_upload_cache(cache_path)
+        load_upload_cache_entries(cache_path)
     except (ValueError, TypeError) as exc:
         backup = cache_path.with_name(cache_path.name + ".corrupt")
         try:
@@ -917,7 +930,6 @@ def main() -> int:
             + (f"（旧文件备份到 {backup}）" if backup else ""),
             file=sys.stderr,
         )
-        cache = {}
 
     urls: list[str] = []
     reused = 0
@@ -927,28 +939,50 @@ def main() -> int:
         if args.fallback_uploader and args.fallback_uploader != args.uploader:
             keys.append(upload_cache_key(args.fallback_uploader, digest))
         cached = ""
-        if not args.refresh_uploads:
-            for key in keys:
-                cached = cache.get(key, "")
-                if cached:
-                    break
+        uploaded = ""
+        # 锁要包住“查缓存 → 上传 → 写缓存”：两个进程同时看到未命中时，
+        # 后拿到锁的会先看到前一个刚写的直链，不再重复上传同一张图。
+        with upload_cache_lock(cache_path):
+            try:
+                cache = load_upload_cache_entries(cache_path)
+            except (ValueError, TypeError) as exc:
+                raise SystemExit(f"上传缓存读不了，拒绝覆盖：{exc}") from exc
+            cache, removed = prune_upload_cache(cache, args.upload_cache_days)
+            if removed:
+                try:
+                    save_upload_cache(cache_path, cache)
+                except OSError as exc:
+                    print(
+                        f"警告：过期上传缓存清不掉（{exc}）；本次仍继续上传",
+                        file=sys.stderr,
+                    )
+            if not args.refresh_uploads:
+                for key in keys:
+                    entry = cache.get(key)
+                    if entry:
+                        cached = entry.url
+                        break
+            if cached:
+                print(f"沿用已上传：{p.name} -> {cached}", file=sys.stderr)
+            else:
+                uploaded, used = upload_with_fallback(
+                    p, args.uploader, args.proxy, args.fallback_uploader
+                )
+                cache[upload_cache_key(used, digest)] = UploadCacheEntry(
+                    uploaded, time.time()
+                )
+                try:
+                    save_upload_cache(cache_path, cache)
+                except OSError as exc:
+                    print(
+                        f"警告：上传缓存写不进去（{exc}）；这张图已上传，但下次可能重复上传",
+                        file=sys.stderr,
+                    )
         if cached:
-            print(f"沿用已上传：{p.name} -> {cached}", file=sys.stderr)
             urls.append(cached)
             reused += 1
             continue
-        uploaded, used = upload_with_fallback(
-            p, args.uploader, args.proxy, args.fallback_uploader
-        )
         urls.append(uploaded)
-        cache[upload_cache_key(used, digest)] = uploaded
-        try:
-            save_upload_cache(cache_path, cache)
-        except OSError as exc:
-            print(
-                f"警告：上传缓存写不进去（{exc}）；这张图已上传，但下次可能重复上传",
-                file=sys.stderr,
-            )
     print("上传结果：", file=sys.stderr)
     for p, u in zip(shots, urls):
         print(f"  {p.name} -> {u}", file=sys.stderr)
