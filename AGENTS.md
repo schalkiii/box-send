@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 818 条；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 819 条；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -91,7 +91,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **后台回访必须有总超时**：`scripts/bsend-followup.ps1` 默认 `TimeoutMinutes=45`，超时会杀掉 bsend 并记 exit=124；不要改成 0 或无限等待。凌晨那张 2026-12-03 的计划任务就是没有总超时，卡在一个网络请求上 16 小时并占着运行锁。
 - **熊猫发种暂停已撤销（2026-11-27）**：`panda` 已从 `assist.reseedPausedSites` 移出并留在 `autoReseedSites`；141840 已真发并挂回 qB 校验 100%、等审核。历史 141276 是候选种子 24 小时没做种被系统删的，旧账残留 `3f8ed774…` 挂失效 tracker，由外部清理工具处理，不手删、不列本项目人工待办；重发仍必须先“上传→立刻挂回 qB 做种”。
 - **熊猫 DIY 发布必须勾 DIY 标签（2026-12-02）**：标题或副标题明写 `DIY` 时，`tags.rs` 会对熊猫当前标签组补 `tags[4][]=4`；142607《怪宴》因漏勾被 NoCaps 退审，补勾后拒绝标记消失，标签变为 `DIY` + `中字`。其他站不跟着变，普通发布也不补。
-- **上传页标签必须逐个有判据（2026-12-03）**：所有 `tags...` 复选框由 `reseed/tags.rs` 判定，能从标题/副标题/简介/MediaInfo 推的内容标签自动勾，声明/题材/制作组/站点运营类明确不勾并写理由；页面出现没映射的标签文案时，`formcheck` 记 `tagUnknown`，真发写进 `required_gaps` 并硬拦，不能静默留空。多标签组站点只按当前分类字段组勾（`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`），其余组不猜。2026-12-03 全量演练 46 个自动发种站中 43 个取到表单、39 个有标签、730 个选项、去重 217 个文案（62 个内容判据、155 个明确不勾），未知 0；cspt/hdbao/gtk 当次没取到上传页。
+- **上传页标签必须逐个有判据（2026-12-03）**：所有 `tags...` 复选框由 `reseed/tags.rs` 判定，能从标题/副标题/简介/MediaInfo 推的内容标签自动勾，声明/题材/制作组/站点运营类明确不勾并写理由；页面出现没映射的标签文案时，`formcheck` 记 `tagUnknown`，真发写进 `required_gaps` 并硬拦，不能静默留空。多标签组站点只按当前分类字段组勾（`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`），其余组不猜。**熊猫的横竖屏标签是例外：只有标题/副标题明写“横屏/横版”或“竖屏/竖版”才勾，普通 16:9 影片即使 MediaInfo 是横版也不勾「横屏HOR」**；其他站仍按 MediaInfo 宽高判断。2026-12-03 全量演练 46 个自动发种站中 43 个取到表单、39 个有标签、730 个选项、去重 217 个文案（62 个内容判据、155 个明确不勾），未知 0；cspt/hdbao/gtk 当次没取到上传页。
 - **HDR 要先看否定声明，原盘要认结构标记（2026-12-03）**：MediaInfo 的 x265 `Encoding settings` 会出现 `no-hdr`、`no-hdr-opt`、`no-hdr10`、`no-dhdr10`，这些是“没有 HDR”，不能因为字符串里有 `hdr` 就勾「HDR 真彩」。原盘只认 `BD25/BD50/BD66/BD100/BDMV/ISO/原盘` 或 MediaInfo 的 BDMV/Blu-ray Video，`Bluray x265` 是重编码，不能勾「原盘」。Poirot 1080p Blu-ray x265 是现场。
 - **当前账号识别不能只认“欢迎回来”（2026-12-03）**：NexusPHP 页眉可能把账号放在 `<span id="userlink">` 或点赞区 `<span id="curuser">`，没有欢迎语；`page_current_user` 要认这两个容器。同伴表里“自己”可能没有主页链接，只剩第一列纯文本显示名；`parse_peerlist` 要按当前展示名精确匹配。南洋、麒麟、UBits 是现场。
 - **`existed` 可能是候选区条目，不是已发布种子（2026-12-03）**：pthome 285413 的“该种子已存在”实际是 `offers.php` 候选，不是正式种子；遇到 `existed` 先查 `offers.php?search=` 和 `details.php?id=`，候选也要下载目标种、核对 pieces 后挂回 qB，不能停在 `manual_check_pending`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。

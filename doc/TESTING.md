@@ -85,10 +85,10 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-03 当前基线**：`cargo test --workspace` 共 **818 条**全绿
-（核心库 698、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**2026-12-03 当前基线**：`cargo test --workspace` 共 **819 条**全绿
+（核心库 699、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 30、`cli_smoke` 5、GUI 22）；`cargo fmt --all -- --check` 和
-`cargo clippy --workspace --all-targets -- -D warnings` 都通过。2026-12-03 晚又补 2 条北洋园 `cname` 回归、1 条 hdfans 地区档回归、1 条账号识别失败保留已确认做种的回归，核心库从 691 到 694，`coverage_e2e` 从 58 到 59，全量 814。随后为 8 MiB 重建补 3 条：lajidui 的 24,576 片上限和完整来源标记、跨文件边界的 pieces 哈希、重建后文件清单不变且只替换 `piece length`/pieces，核心库到 697、全量 817。再为 AVIF/HEIC 首图宽高补 1 条 ISO BMFF `ispe` 测试，核心库到 698、全量 818。GUI 的
+`cargo clippy --workspace --all-targets -- -D warnings` 都通过。2026-12-03 晚又补 2 条北洋园 `cname` 回归、1 条 hdfans 地区档回归、1 条账号识别失败保留已确认做种的回归，核心库从 691 到 694，`coverage_e2e` 从 58 到 59，全量 814。随后为 8 MiB 重建补 3 条：lajidui 的 24,576 片上限和完整来源标记、跨文件边界的 pieces 哈希、重建后文件清单不变且只替换 `piece length`/pieces，核心库到 697、全量 817。再为 AVIF/HEIC 首图宽高补 1 条 ISO BMFF `ispe` 测试，核心库到 698、全量 818。最后把熊猫横屏用例改成“没有标题明写横竖屏就不勾”，另加 1 条“其他站仍按 MediaInfo 勾横屏”的回归，核心库到 699、全量 819。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。2026-12-02 新增 `preflight` 的 CLI 参数测试，
 覆盖 `--draft`、`--site` 和 `--json` 的组合；同一条审阅渲染测试还补了
@@ -101,7 +101,7 @@ JSON 脱敏和判重命中阻断的断言。当天稍晚又加 5 条：结果页
 （不同制作组、不同声道、缺制作组分别判“不同版本/信息不足”，只有同组同编码才判
 同一版本）；1 条覆盖大小只接受 0.01 个显示单位（1.00 GB 的 10 MiB 内可过、12 MiB
 不过，41.37 GiB 与站内 41.46 GB 判不同）；1 条覆盖 LuckPT `team_sel` 回填
-「Other」且无中文字幕时不自动勾「中字」。2026-12-03 新增 10 条标签判据测试：标签复选框只收 `tags` 字段、`input + <img>` 图片标签、文字在控件前的 `<label>中字 <input>`、无引号 `type=checkbox`、未知标签阻断、多标签组只勾当前组、MediaInfo 判横竖屏、熊猫 DIY 从标题补勾、剩余站点文案全部有判据的回归用例，以及 `formcheck` 每个判定只输出一次、未知标签显示为 `unknown` 的报表用例；另有 1 条直接走 `prepare_upload`，同时验证 DIY 会勾上、没见过的标签会进必填缺口并阻断提交。2026-12-03 当天又补了 4 条：x265 的 `no-hdr`/`no-dhdr10` 不能判成 HDR、`Bluray x265` 不能判成原盘；NexusPHP 的 `#userlink`/`#curuser` 能认出当前账号；同伴表里当前账号只有纯文本、没有主页链接时仍能匹配。另有 2 条 CLI 冒烟覆盖 `stats` / `preflight` 缺配置退出，1 条 Kimi 后台标签页提示，1 条做种回访保护：同伴表某一轮没看到自己时，已确认的 `reseeded` / `assisted` 不能被打回“做种待确认”。此前 2026-12-01 给地区别名用例补了
+「Other」且无中文字幕时不自动勾「中字」。2026-12-03 新增 10 条标签判据测试：标签复选框只收 `tags` 字段、`input + <img>` 图片标签、文字在控件前的 `<label>中字 <input>`、无引号 `type=checkbox`、未知标签阻断、多标签组只勾当前组、MediaInfo 判横竖屏（熊猫没有标题明写时不勾、其他站仍按 MediaInfo 勾）、熊猫 DIY 从标题补勾、剩余站点文案全部有判据的回归用例，以及 `formcheck` 每个判定只输出一次、未知标签显示为 `unknown` 的报表用例；另有 1 条直接走 `prepare_upload`，同时验证 DIY 会勾上、没见过的标签会进必填缺口并阻断提交。2026-12-03 当天又补了 4 条：x265 的 `no-hdr`/`no-dhdr10` 不能判成 HDR、`Bluray x265` 不能判成原盘；NexusPHP 的 `#userlink`/`#curuser` 能认出当前账号；同伴表里当前账号只有纯文本、没有主页链接时仍能匹配。另有 2 条 CLI 冒烟覆盖 `stats` / `preflight` 缺配置退出，1 条 Kimi 后台标签页提示，1 条做种回访保护：同伴表某一轮没看到自己时，已确认的 `reseeded` / `assisted` 不能被打回“做种待确认”。此前 2026-12-01 给地区别名用例补了
 `United Kingdom`、`United States`、`New Zealand`、`Mainland China`
 四个断言；新增的是断言，不新增测试函数。当天随后加了截图/豆影相关用例：
 `autoScreenshots` 配置、`--auto-images` 审阅开关、截图覆盖清单的
