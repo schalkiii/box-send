@@ -64,7 +64,7 @@
 
 ### 2.6 2026-12-01 审计与代码质量收口
 
-- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站去重后 202 条、全 workspace 814 条测试；`README.md`、`AGENTS.md`、本文件已同步。
+- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站去重后 202 条、全 workspace 817 条测试；`README.md`、`AGENTS.md`、本文件已同步。
 - E6 已复核关闭：`.markdownlint.json`、`.markdownlintignore` 和 CI 的 `markdown` job 都已落地；E7、E8、G5 仍按 11-30 报告的 pending 处理，不重复登记。
 - 代码质量：`index.rs` 去掉刚赋值后的 `unwrap`，`report.rs` 把跨段 `expect` 改成显式跳过，`form.rs` 把 `SpecificCat` / `District` 的兜底抽成 `region_or_default`；`region_from_metadata` 补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 的回归用例。行为不变，737 条测试、fmt、Clippy 均通过。
 - P3 清场已完成（2026-12-01）：`artifacts/` 按用户明确确认整目录删除，删除前 692 个文件、90.28 MB；当前 `artifacts/` 不存在，忽略目录只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/`。三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支此前已经不存在。
@@ -484,7 +484,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 `itzmx` 的《大侦探波洛合集》294GB / 155 文件，qB 16MB 分片导出的 `.torrent` 是 371,586 bytes，超过站点 266,240 bytes 上限；8MB/4MB/2MB 分片只会更大。要压进上限约需 32MB 分片并重新读取、哈希 294GB 文件。`torrent_rewrite.rs` 现在已支持“目标站片数超限时按 8 MiB 重建”（lajidui 实测），但 itzmx 卡的是 `.torrent` 文件字节上限，重分片不会解决，仍记 `skipped`，不自动重发，后续选种先看 `.torrent` 大小、优先换小种。`hdfans` 的 Ghajini 已修好中文压制档，重试后实际新发 `288180`；同时确认此前 `288175` 也是新发，不是补挂。`iloli` 仍受二次元浓度门槛限制；`fenghuang`、`muxuege`、`qilin`、`tjupt` 本轮没有新的成功发种。
 
-2026-11-28 晚回访又收口三条：city13 [88464](https://13city.org/details.php?id=88464)、[88256](https://13city.org/details.php?id=88256) 和 hdvideo [79086](https://hdvideo.top/details.php?id=79086) 页面已无审核标记，qB 分别上传 5.6GB / 1.4GB / 227MB，已改 `reseeded`。剩下 8 条 `verifying` 不是漏挂：直接请求 announce 分别回 `Banned Client`（hdvideo、ptzone、sbpt）和 `Anti-Cheater`（pthome），当前 qBittorrent 5.3.0 被站点禁用；换允许的客户端前不能写成已做种。cspt 259870 审核结束，qingwa 208692 / 208575 已按站规改完并记 `pending_review`，`review_rejected` 清零。
+2026-11-28 晚回访又收口三条：city13 [88464](https://13city.org/details.php?id=88464)、[88256](https://13city.org/details.php?id=88256) 和 hdvideo [79086](https://hdvideo.top/details.php?id=79086) 页面已无审核标记，qB 分别上传 5.6GB / 1.4GB / 227MB，已改 `reseeded`。剩下 8 条 `verifying`（现名 `published_checking_seed`）不是漏挂：直接请求 announce 时，特定种子/入口回 `Banned Client`（hdvideo、ptzone、sbpt）和 `Anti-Cheater`（pthome）；这只说明那一次、那个种子/入口被拒，不能写成这些站整体禁用 qBittorrent 5.3.0。2026-12-03 做 5.3.0 / 4.6.7 控制对比后，只有 star-space 4 条明确是版本差异，hdvideo、ptzone、sbpt、凤凰没有复现，pthome 对两个客户端都回 `Anti-Cheater`。cspt 259870 审核结束，qingwa 208692 / 208575 已按站规改完并记 `published_awaiting_review`，`published_review_rejected` 清零。
 
 ## 8. 相关文档
 

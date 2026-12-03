@@ -1,5 +1,7 @@
 # 洁癖收尾（2026-11-28）
 
+> 2026-12-03 更正：本文“qBittorrent 5.3.0 被 hdvideo、ptzone、sbpt、pthome 禁用”是当时按站点概括的过度结论。控制对比只有 star-space 4 条明确是 5.3.0 / 4.6.7 版本差异；其余按具体种子和 tracker 入口记录 `published_checking_seed`。当前口径见 `AGENTS.md` 和 `doc/SITES.md` 2.14。
+
 > 范围：当前项目 `boxsend`，代码基线 `master` 的 `51e4792`；本文档改动随 `4eaa556` 提交。只读盘点 + 文档/规则同步；清场候选只列不删，等用户看完汇报后明确确认。
 > 当前测试基线 560 条；代码提交 `eaef101` 的 CI 四 job 全绿，`51e4792` 只改文档。
 
@@ -29,7 +31,7 @@
 
 `bsend stats`：44 个站点、157 条；最近一条是 ptzone [194730](https://ptzone.xyz/details.php?id=194730)。
 
-**需要继续等的外部项**：39 条等站点审核；8 条 `verifying` 已挂回、校验 100%，但 tracker 直接回 `Banned Client` / `Anti-Cheater`，当前 qBittorrent 5.3.0 被 hdvideo、ptzone、sbpt、pthome 禁用；2 条站上已找不到（qilin 479362、panda 141276）是终态；23 条 `failed` 是历史失败备选，不是待发队列。
+**需要继续等的外部项**：39 条等站点审核；8 条 `verifying` 已挂回、校验 100%，但特定种子/入口当时回 `Banned Client` / `Anti-Cheater`；2026-12-03 控制对比后只有 star-space 4 条明确是 5.3.0 / 4.6.7 版本差异，不能写成这些站整体禁用 qBittorrent 5.3.0。2 条站上已找不到（qilin 479362、panda 141276）是终态；23 条 `failed` 是历史失败备选，不是待发队列。
 
 ## 三、本轮改动
 
