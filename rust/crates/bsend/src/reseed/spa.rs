@@ -11,13 +11,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 
 use super::form::{self, Field, PreparedUpload, UploadResult};
 use super::{search_names_match, sizes_close_with_slack, title_for_site};
 use crate::config::Config;
 use crate::coverage::now_unix;
-use crate::sites::nexusphp::NexusPhp;
+use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, ReviewMark};
 use crate::sites::peergo::{
     detail_id, Facet, PeergoClient, SearchItem, SubmitInput, FACET_GENRE, FACET_REGION,
     FACET_RESOLUTION,
@@ -143,7 +143,15 @@ pub(super) fn submit_spa_upload(
     dump_dir: Option<&Path>,
 ) -> Result<UploadResult> {
     let client = PeergoClient::from_config(cfg, &target.site_id)?;
-    let title = field_value(prep, "name");
+    let torrent_name = crate::bencode::info_name(torrent_data).unwrap_or_default();
+    // 肉丝会核对标题和种子里的内容名；站点自己的标题就是 `info.name` 去掉
+    // 扩展名的原样字符串（技术参数里的 5.1、H.265 不拆开），所以标题直接用
+    // 种子名，不再把点号一律换成空格。
+    let title = if torrent_name.trim().is_empty() {
+        field_value(prep, "name")
+    } else {
+        torrent_name.trim().to_string()
+    };
     if title.trim().is_empty() {
         bail!("肉丝接口提交前发现标题为空");
     }
@@ -162,7 +170,7 @@ pub(super) fn submit_spa_upload(
     let work_dir = spa_work_dir(dump_dir, filename);
     fs::create_dir_all(&work_dir)
         .with_context(|| format!("创建 SPA 上传临时目录失败：{}", work_dir.display()))?;
-    let torrent_path = work_dir.join("upload.torrent");
+    let torrent_path = work_dir.join(torrent_file_name(&torrent_name));
     // 肉丝接口会把外站 comment / created by / creation date 当成非法种子内容，
     // 直接回 HTTP 400 invalid_torrent_submission；提交前只留 announce + info。
     let upload_torrent = crate::torrent_rewrite::keep_only_announce_and_info(torrent_data)
@@ -198,6 +206,12 @@ pub(super) fn submit_spa_upload(
     let plan = client
         .plan(input)
         .context("肉丝接口提交前本地校验没通过，未 POST")?;
+    // 留下真正提交的字段，排查 400 时不用再靠日志猜标题/分类。
+    let fields_dump = format!(
+        "category_id={}\ntitle={}\nsubtitle={}\nanonymous={}\nfacets={:?}\n",
+        plan.category.id, plan.input.title, plan.input.subtitle, plan.input.anonymous, plan.facets
+    );
+    let _ = fs::write(work_dir.join("submit-fields.txt"), fields_dump);
     let mut notes: Vec<String> = plan.warnings.clone();
     notes.extend(shot_note);
     let receipt = match client.submit(&plan) {
@@ -214,6 +228,15 @@ pub(super) fn submit_spa_upload(
                     body: String::new(),
                     final_url: String::new(),
                 });
+            }
+            // 4xx 是站点明确拒绝，POST 不会收下；不能当成“可能已送达”去发后定位。
+            // 只有网络中断、超时和 5xx 才交回未确认，交给发后按名称+大小核对。
+            if let Some(status) = http_status_from_message(&message) {
+                if (400..500).contains(&status) && status != 408 && status != 429 {
+                    return Err(anyhow!(
+                        "肉丝接口拒绝（HTTP {status}），未创建种子：{message}"
+                    ));
+                }
             }
             // POST 已经发出，网络中断/超时可能站点已经收下；不能当硬失败重投。
             return Ok(UploadResult {
@@ -330,7 +353,7 @@ pub(super) fn download_url_for_detail(cfg: &Config, site_id: &str, detail: &str)
 }
 
 /// 按详情页地址下载站点种；判重复核和发后补位共用。
-pub(super) fn download_for_detail(cfg: &Config, site_id: &str, detail: &str) -> Result<Vec<u8>> {
+pub(crate) fn download_for_detail(cfg: &Config, site_id: &str, detail: &str) -> Result<Vec<u8>> {
     PeergoClient::from_config(cfg, site_id)?.download_by_detail(detail)
 }
 
@@ -343,6 +366,31 @@ pub(super) fn verify_posted_state(cfg: &Config, site_id: &str, detail: &str) -> 
         Ok(Some(state)) => Some(format!("肉丝接口状态：{state}")),
         Ok(None) => Some("肉丝接口没返回 state".to_string()),
         Err(error) => Some(format!("肉丝接口状态读不到：{error:#}")),
+    }
+}
+
+/// 审核回访用：把接口 `state` 翻译成回访能识别的审核标记。
+/// SPA 详情页是前端壳，不能像 NexusPHP 那样从 HTML 找“未审/通过”。
+pub(crate) fn review_mark(
+    cfg: &Config,
+    site_id: &str,
+    detail: &str,
+) -> Result<Option<(ReviewMark, String)>> {
+    let client = PeergoClient::from_config(cfg, site_id)?;
+    let id = detail_id(detail).with_context(|| format!("肉丝详情页里没有种子 id：{detail}"))?;
+    let Some(state) = client.torrent_state(&id)? else {
+        bail!("肉丝接口没有返回 state：{detail}");
+    };
+    let why = format!("肉丝接口 state={state}");
+    match state.as_str() {
+        "pending_review" | "pending" => Ok(Some((ReviewMark::Pending, why))),
+        "published" | "approved" => Ok(Some((ReviewMark::Approved, why))),
+        "rejected" | "review_rejected" | "denied" => Ok(Some((ReviewMark::Rejected, why))),
+        "deleted" | "removed" | "gone" => Err(anyhow::Error::new(NoSuchTorrent {
+            detail_url: detail.to_string(),
+            what: why,
+        })),
+        other => bail!("肉丝接口返回未知审核状态 {other}：{detail}"),
     }
 }
 
@@ -411,7 +459,80 @@ fn infer_facets(
         };
         selected.insert(facet.id.clone(), values);
     }
+    infer_source_requirement(facets, info, &mut selected, &mut notes);
     Ok((selected, notes))
+}
+
+/// 肉丝把「来源 / 发布类型」做成二选一的 `requirement_group=source`：两个字段
+/// 各自 `required=false`，但整组必须选一个，前端会在提交前拦。接口同样会回
+/// HTTP 400 `invalid_torrent_submission`，所以这里按标题/简介补一个。
+fn infer_source_requirement(
+    facets: &[Facet],
+    info: &super::ReleaseInfo,
+    selected: &mut FacetSelection,
+    notes: &mut Vec<String>,
+) {
+    if selected.contains_key("source-medium") || selected.contains_key("release-type") {
+        return;
+    }
+    let hay = format!(
+        "{} {} {}",
+        info.name,
+        info.subtitle,
+        info.descr.chars().take(800).collect::<String>()
+    )
+    .to_ascii_lowercase();
+    let wants_uhd = hay.contains("2160p")
+        || hay.contains("4k")
+        || hay.contains("uhd")
+        || hay.contains("3840x2160");
+    let bluray = hay.contains("blu-ray")
+        || hay.contains("bluray")
+        || hay.contains("bdrip")
+        || hay.contains("remux")
+        || hay.contains("原盘")
+        || hay.contains("bdmv");
+    let (facet_id, option_keys): (&str, &[&str]) =
+        if hay.contains("web-dl") || hay.contains("webrip") {
+            ("release-type", &["web-dl"])
+        } else if hay.contains("hdtv") {
+            ("release-type", &["hdtv"])
+        } else if hay.contains("dvdrip") {
+            ("release-type", &["dvdrip"])
+        } else if hay.contains("cam") {
+            ("release-type", &["cam"])
+        } else if bluray {
+            (
+                "source-medium",
+                if wants_uhd {
+                    &["uhd-blu-ray", "blu-ray", "other"]
+                } else {
+                    &["blu-ray", "other"]
+                },
+            )
+        } else {
+            ("source-medium", &["other"])
+        };
+    let Some(facet) = facets.iter().find(|facet| facet.id == facet_id) else {
+        return;
+    };
+    let picked = option_keys
+        .iter()
+        .find(|key| facet.options.iter().any(|option| option.id == **key));
+    let Some(picked) = picked else {
+        return;
+    };
+    selected.insert(facet.id.clone(), vec![picked.to_string()]);
+    let label = facet
+        .options
+        .iter()
+        .find(|option| option.id == *picked)
+        .map(|option| option.name.as_str())
+        .unwrap_or(picked);
+    notes.push(format!(
+        "接口必选组「来源」按标题/简介推断为 {}={label}",
+        facet.name
+    ));
 }
 
 fn choose_genre(
@@ -643,12 +764,11 @@ fn screenshot_urls(description: &str) -> Vec<String> {
     urls
 }
 
-/// 第一张图按封面处理，其余当截图；只有一张时只能把它当截图（接口要求至少一张）。
+/// 接口没有独立的封面字段，`screenshots` 数组的第一张就是封面。
+/// 因此简介第一张图必须保留在数组第一位，不能像旧逻辑那样当“封面”删掉；
+/// 只有超过 6 张时才截断，否则会丢封面或把截图数量算少。
 fn select_screenshots(mut urls: Vec<String>) -> (Vec<String>, Vec<String>) {
     let mut notes = Vec::new();
-    if urls.len() > 1 {
-        urls.remove(0);
-    }
     if urls.len() > 6 {
         notes.push(format!(
             "简介有 {} 张候选截图，接口最多 6 张，取前 6 张",
@@ -657,6 +777,25 @@ fn select_screenshots(mut urls: Vec<String>) -> (Vec<String>, Vec<String>) {
         urls.truncate(6);
     }
     (urls, notes)
+}
+
+fn torrent_file_name(name: &str) -> String {
+    let mut stem = name
+        .chars()
+        .map(|ch| {
+            if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .take(120)
+        .collect::<String>();
+    stem = stem.trim().to_string();
+    if stem.is_empty() {
+        stem = "upload".to_string();
+    }
+    format!("{stem}.torrent")
 }
 
 fn spa_work_dir(dump_dir: Option<&Path>, filename: &str) -> PathBuf {
@@ -749,6 +888,13 @@ fn looks_like_duplicate(message: &str) -> bool {
             || lower.contains("duplicate"))
 }
 
+/// 从 `接口拒绝（HTTP 400）：…` 这类错误串里取出状态码；网络错误没有状态码。
+fn http_status_from_message(message: &str) -> Option<u16> {
+    let rest = message.split("HTTP ").nth(1)?;
+    let digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
 /// 公开给测试的推断结果，避免测试为了一个纯函数构造整份配置。
 #[cfg(test)]
 pub(super) fn infer_for_test(
@@ -795,6 +941,15 @@ mod tests {
         ));
         assert!(looks_like_duplicate("接口拒绝（HTTP 400）：种子已存在"));
         assert!(!looks_like_duplicate("接口拒绝（HTTP 401）：请先登录"));
+    }
+
+    #[test]
+    fn http_status_is_read_only_when_present() {
+        assert_eq!(
+            http_status_from_message("接口拒绝（HTTP 400）：invalid_torrent_submission"),
+            Some(400)
+        );
+        assert_eq!(http_status_from_message("提交接口没通：连接超时"), None);
     }
 
     #[test]
@@ -848,6 +1003,44 @@ mod tests {
     }
 
     #[test]
+    fn source_requirement_group_fills_bluray_or_webdl() {
+        let facets = vec![
+            Facet {
+                id: "source-medium".into(),
+                name: "来源".into(),
+                required: false,
+                multiple: false,
+                options: ["blu-ray", "uhd-blu-ray", "other"]
+                    .iter()
+                    .map(|key| FacetOption {
+                        id: (*key).into(),
+                        name: (*key).into(),
+                    })
+                    .collect(),
+            },
+            Facet {
+                id: "release-type".into(),
+                name: "发布类型".into(),
+                required: false,
+                multiple: false,
+                options: ["web-dl", "hdtv", "dvdrip", "cam"]
+                    .iter()
+                    .map(|key| FacetOption {
+                        id: (*key).into(),
+                        name: (*key).into(),
+                    })
+                    .collect(),
+            },
+        ];
+        let bluray = infer_for_test(&facets, &info("Demo.1080p.BluRay.AVC", "", "")).unwrap();
+        assert_eq!(bluray["source-medium"], vec!["blu-ray"]);
+        let web = infer_for_test(&facets, &info("Demo.1080p.WEB-DL.H264", "", "")).unwrap();
+        assert_eq!(web["release-type"], vec!["web-dl"]);
+        let other = infer_for_test(&facets, &info("Demo.2026", "", "")).unwrap();
+        assert_eq!(other["source-medium"], vec!["other"]);
+    }
+
+    #[test]
     fn resolution_falls_back_to_other() {
         let facets = vec![facet(FACET_RESOLUTION, false, &["1080p", "other"])];
         let got = infer_for_test(&facets, &info("Demo", "", "")).unwrap();
@@ -892,12 +1085,19 @@ mod tests {
     }
 
     #[test]
-    fn screenshots_drop_cover_and_cap_at_six() {
+    fn screenshots_keep_cover_first_and_cap_at_six() {
         let urls = (0..8).map(|i| format!("https://img/{i}.jpg")).collect();
         let (shots, notes) = select_screenshots(urls);
         assert_eq!(shots.len(), 6);
-        assert_eq!(shots[0], "https://img/1.jpg");
+        assert_eq!(shots[0], "https://img/0.jpg");
         assert!(notes[0].contains("最多 6 张"));
+    }
+
+    #[test]
+    fn screenshots_keep_single_image_as_cover() {
+        let (shots, notes) = select_screenshots(vec!["https://img/only.jpg".into()]);
+        assert_eq!(shots, vec!["https://img/only.jpg"]);
+        assert!(notes.is_empty());
     }
 
     #[test]

@@ -47,7 +47,7 @@ mod audit;
 mod compare;
 mod form;
 mod post;
-mod spa;
+pub(crate) mod spa;
 mod tags;
 mod title;
 mod upload;
@@ -3876,30 +3876,49 @@ fn run_reseed_inner(
         })?,
     };
 
-    // 4.3 字节级改写：换 announce、删 announce-list、注入 info.source（素材字节不动）。
-    // 目标站有片数上限、源种超过上限时，按 8 MiB 重建 pieces；正常站仍原样保留源 pieces。
+    // 4.3 字节级改写：换 announce、注入 info.source（素材字节不动）。
+    // 目标站有片数上限、源种超过上限时，按 8 MiB 重建 pieces；肉丝另有单片 16 MiB
+    // 上限，源种 32 MiB 分片会被接口回 HTTP 400，也必须按 16 MiB 重建。
     let source_tag = torrent_rewrite::source_tag_for_site(&tgt.site_id);
-    let rewritten = if let Some(limit) = torrent_rewrite::piece_limit_for_site(&tgt.site_id) {
-        let source_pieces = torrent_rewrite::v1_piece_count(&src_data)
-            .ok_or_else(|| anyhow!("源种缺 v1 pieces，无法判断是否超过站点片数上限"))?;
-        if source_pieces > limit {
-            let save_path = Path::new(&matched_member.1);
-            log(&format!(
-                "源种 {} 片，超过 {} 的 {} 片上限；不追加第二次 POST，按 8 MiB 重建后一次提交",
-                source_pieces, tgt.site_name, limit
-            ));
-            torrent_rewrite::rewrite_for_target_with_piece_rebuild(
-                &src_data,
-                &target_announce,
-                &source_tag,
-                save_path,
-                torrent_rewrite::REBUILD_PIECE_SIZE,
-                limit,
-                log,
-            )?
+    let source_pieces = torrent_rewrite::v1_piece_count(&src_data)
+        .ok_or_else(|| anyhow!("源种缺 v1 pieces，无法判断是否超过站点片数上限"))?;
+    let source_piece_len = torrent_rewrite::v1_piece_length(&src_data)
+        .ok_or_else(|| anyhow!("源种缺 v1 piece length，无法判断是否超过站点单片上限"))?;
+    let piece_count_limit = torrent_rewrite::piece_limit_for_site(&tgt.site_id);
+    let piece_size_limit = torrent_rewrite::piece_size_limit_for_site(&tgt.site_id);
+    let count_exceeded = piece_count_limit.is_some_and(|limit| source_pieces > limit);
+    let size_exceeded = piece_size_limit.is_some_and(|limit| source_piece_len > limit);
+    let rewritten = if count_exceeded || size_exceeded {
+        let max_pieces = piece_count_limit.unwrap_or(100_000);
+        let why = if count_exceeded {
+            format!(
+                "源种 {} 片，超过 {} 的 {} 片上限",
+                source_pieces, tgt.site_name, max_pieces
+            )
         } else {
-            torrent_rewrite::rewrite_for_target(&src_data, &target_announce, &source_tag)?
-        }
+            format!(
+                "源种单片 {} MiB，超过 {} 的 {} MiB 上限",
+                source_piece_len / (1024 * 1024),
+                tgt.site_name,
+                piece_size_limit.unwrap_or(0) / (1024 * 1024)
+            )
+        };
+        let save_path = Path::new(&matched_member.1);
+        let rebuild_size = torrent_rewrite::rebuild_piece_size_for_site(&tgt.site_id);
+        log(&format!(
+            "{}；不追加第二次 POST，按 {} MiB 重建后一次提交",
+            why,
+            rebuild_size / (1024 * 1024)
+        ));
+        torrent_rewrite::rewrite_for_target_with_piece_rebuild(
+            &src_data,
+            &target_announce,
+            &source_tag,
+            save_path,
+            rebuild_size,
+            max_pieces,
+            log,
+        )?
     } else {
         torrent_rewrite::rewrite_for_target(&src_data, &target_announce, &source_tag)?
     };

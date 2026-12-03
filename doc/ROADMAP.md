@@ -103,7 +103,7 @@
 
 1. **译名、大小和制作组/编码都一致时，下载站点种子核对 pieces 和文件清单**：现在已从“只看大小”改成比对制作组、视频、音频等特征，能挡住 Psaro vs Fury@HDSky 这类误判；但同组同编码仍可能不是同一份文件。下一步复用挂回时的分片核对，确认 pieces 和文件清单一致才阻断，不同就降级成“同片其他版本”；站点种子下载失败时保留“疑似重复”并交人工。
 2. **LuckPT 无匹配标签的种子要人工定**：LuckPT 影视只有 17 个内容标签，没有“其他”；`About.Kim.Sohee` 这类韩语音轨、法语字幕的片子没有可如实勾选的标签，不能凭空勾“首发/原创/DIY”。要么不勾标签提交、走站点人工复核，要么暂不发；等明确口径后再动。
-3. **图床和表单遗留**：手工 4K PNG 超限已补 `--shrink-oversize`（默认仍报错，显式加才转 JPG/降宽）；旧自动清单缺少 `auto: true` 的迁移/标记仍只能人工确认，不能按旧格式猜；Pixhost 孤儿图清理仍缺图床删除接口，当前只能靠上传缓存和清单对账；SPA 上传表单自动提交已接进 `reseed`/`preflight`，肉丝 Poirot 草稿真实 POST 已发到接口，400（外层字段）已修，现返 409 重复，尚未建种。
+3. **图床和表单遗留**：手工 4K PNG 超限已补 `--shrink-oversize`（默认仍报错，显式加才转 JPG/降宽）；旧自动清单缺少 `auto: true` 的迁移/标记仍只能人工确认，不能按旧格式猜；Pixhost 孤儿图清理仍缺图床删除接口，当前只能靠上传缓存和清单对账；SPA 上传表单自动提交已接进 `reseed`/`preflight`，肉丝 Bitter Moon 真实提交 201（[10571](https://rousi.pro/torrents/10571)，待审），Coraline/Kim/Poirot 的 409 是站内已有同 swarm/原始对象，待人工核对。
 
 ### 2.12 2026-12-03 肉丝 SPA 上传接口
 
@@ -111,10 +111,11 @@
 - 新增 `sites/peergo.rs`：会话拿 CSRF、权限检查、分类/facet 拉取、本地硬校验（私有纯 v1、≤16 MiB、截图 1–6 张、文本上限）和 multipart 构造。
 - `facet_selections` 按前端真实写法改成重复分片，每片一个 `{"facet_id":"genre","option_keys":["科幻"]}`；不是把所有选择合成一个 JSON。
 - 新增 `bsend upload-api`：默认只读检查，`--apply` 才 POST。真实只读演练通过（会话、`torrent.submit`、11 类分类、facet 和本地种子检查）；独立入口没有执行 `--apply`。
-- 已接进 `reseed`/`autopost`：新增 `reseed/spa.rs`，按 `apiKeyStyle=peergo` 走 SPA 准备/提交，不再落 `[spa_api]`。分类按标题/简介推断（电影/电视剧/纪录片/综艺），必填 facet 从豆瓣类型行、制片国家行、标题/MediaInfo 分辨率推断；最终简介第一张图当封面、其余落本地 `screenshots`（最多 6 张），提交时写临时 `.torrent` 并跑本地硬校验。发后用接口 id 生成详情页和下载地址。
+- 已接进 `reseed`/`autopost`：新增 `reseed/spa.rs`，按 `apiKeyStyle=peergo` 走 SPA 准备/提交，不再落 `[spa_api]`。分类按标题/简介推断（电影/电视剧/纪录片/综艺）；必填 facet 从豆瓣类型行、制片国家行、标题/MediaInfo 分辨率推断，电影另有 `requirement_group=source` 必选组，按标题/简介补 `source-medium` / `release-type`；最终简介里的图片全部按顺序落本地 `screenshots`（最多 6 张，第一张就是封面，不删），提交时写临时 `.torrent` 并跑本地硬校验。发后用接口 id 生成详情页和下载地址。
 - 2026-12-03 用临时配置对 Poirot 草稿跑真实 `preflight`：分类=电视剧、类型=剧情/悬疑/犯罪、地区=英国、分辨率=1080p，8 个接口字段，只读通过。
-- 随后真实 POST 先被 HTTP 400 `invalid_torrent_submission` 挡住；用 Python 复现排除 BBCode 和 `info.source` 大小写后，确认是源种外层 `comment` / `created by` / `creation date` 导致。提交前只保留 `announce` + `info`（info hash 不变）后 400 消失，接口返回 HTTP 409 `torrent_already_exists`（“相同 swarm 或相同原始对象已经提交”）。
-- 409 目前未解决：公开搜索 `Poirot` / `大侦探波洛` / `Agatha Christies Poirot` 均 0 条，`FRDS` 981 条按 294,270,271,759 字节过滤无命中，当前账号 `/me/torrent-submissions` 为空，tracker 对该 hash 回 `torrent not registered`；怀疑站内有未公开/待审的同内容对象。程序落 `review_pending`、不重投；尚未建种。正式配置里 rousi 仍暂停。下一步是等站内审核/换一条无重复的草稿验证真发，再做审核回访和挂回。
+- 真实 POST 的 400 根因最终定在电影分类的“来源/发布类型”必选组：`source-medium` / `release-type` 各自 `required=false`，但整组必须选一个；前端会拦，接口回 HTTP 400 `invalid_torrent_submission`。补 `infer_source_requirement` 后，Bitter Moon 草稿真实提交 HTTP 201，站点 id [10571](https://rousi.pro/torrents/10571)，state=`pending_review`，4 张截图、29 文件、40.3 GB；qB 已加入并校验 100%，tracker 还没回包。
+- 配套结构要求也定型：上传种子只保留 `announce` + 两级 `announce-list`（HTTPS + WSS）+ `info`；`info` 删 `entropy` / `ttg_tag` / `x_cross_seed`；标题直接用 `info.name` 原样（`5.1`、`H.265` 不能拆）；`info.source=ROUSI`；分片按 16 MiB 重建。
+- Coraline、Kim Sohee、Poirot 的 409 `torrent_already_exists` 是站内已有同 swarm/原始对象，公开搜索和当前账号 `/me/torrent-submissions` 都找不到，落待人工核对，不再重投。审核回访已按 SPA 接口 `state` 接入 `followup`：10571 当前仍识别为等审核，`published` 后才下载接口种子挂回。正式配置里 rousi 仍暂停；下一步是等 10571 审核通过后回访挂回并核做种，再决定是否把 rousi 加进自动发种白名单。
 
 ## 3. 正在做的
 
@@ -346,7 +347,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 | --- | --- | --- |
 | 账号没有发布权限（站点侧，程序改不了） | btschool、carpt、chdbits、cmct、daxiangjiao、discfan、dstudio、ggpt、hdarea、hdhome、hdsky、hhanclub、hitpt、kamept、keepfrds、march、njtupt、okpt、playlet、pt52、pter、ptskit、siqi、tccf、tokyo、ultrahd、wtsakura、xingwan、zmpt | 上传页明示"没有发布种子的权限"；只有账号升级权限后才谈得上适配 |
 | 权限待实证（旧"无权限"结论可能过时） | ~~agsvpt~~ | 2026-11-26 GET `upload.php` 返回完整上传表单、没有权限拒绝字样；2026-11-27 已启用并进白名单，见 7.8 |
-| 动态/JS 上传界面，当前程序不支持 | hddolby、mypt、ptt、rousi、ttg、haoxue、hdcity | 拿不到可解析的静态表单（自定义 JS、SPA、隐藏字段）；haoxue 是 Next.js/Flux 单页应用，要按前端接口重做。iloli、muxuege、fenghuang 2026-11-27 已落地并实发，见 7.9；iloli 已定为二次元站，`allowedTypes=["动画"]` 硬拦，非动画不发；aling 源站 500、hdu 全站过载、xingtan 类目不符，见下两组 |
+| 动态/JS 上传界面，当前程序不支持 | hddolby、mypt、ptt、ttg、haoxue | 拿不到可解析的静态表单（自定义 JS、SPA、隐藏字段）；haoxue 是 Next.js/Flux 单页应用，要按前端接口重做。rousi 已单独接入 SPA 接口并实发 10571，见 2.12；iloli、muxuege、fenghuang 2026-11-27 已落地并实发，见 7.9；iloli 已定为二次元站，`allowedTypes=["动画"]` 硬拦，非动画不发；aling 源站 500、hdu 全站过载、xingtan 类目不符，见下两组 |
 | 连不通 / 超时 / 403（网络或登录态） | hdclone、hudbt、u2、shadow、sunny、piggo、tu88 | 域名、TLS、连接超时或跳登录页；整站暂停，不写"站上没有"的记录。freefarm 的 `pt.0ff.cc` 与 `farmm.cc` 是镜像，维持 `pt.0ff.cc`，见 7.9；gtk 已配按站代理、临时进白名单等窗口，见 7.9 |
 | 类目不符（不转影视） | haitang、kelu、vclib、nicept、ziran、soulvoice、musopia、dicmusic、xingtan | 只有曲艺、有声书、音乐、电子书类目；xingtan 是学术教材方向，影视无处归档（书籍/PDF 类目 11-27 手动发成一条 456304，见 7.9） |
 | 已关站或换形态 | momentpt、ptlao、movie52、yinghua | 告别页、404 或域名解析失败 |
@@ -398,7 +399,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 | qingwa（大合集） | `torrent_too_large`，站点要求走 `offers.php` 候选入口 | 记 `pending_offers`，候选表单不代填，等人去候选页提交 |
 | audiences | 判重依赖真实浏览器前台渲染 Turnstile；上传页是自定义 JS 表单 | 检索走 Kimi WebBridge；后台标签页明确报错，不盲发；表单选档未接 |
 | panda | 2026-11-27 闭环已跑通并恢复发种 | 141840 上传后立刻挂回 qB 校验 100%、只挂单站 tracker，等站点审核；旧账 141276 已删，残留 `3f8ed774…` 由外部清理工具处理，不列本项目人工待办 |
-| hddolby、mypt、ptt、rousi、ttg、haoxue 等动态表单站 | 静态表单拿不到，适配器形态不支持 | 只能记录站点形态，要按前端接口重做；rousi 接口已确认，客户端、`upload-api` 和转种流水线 SPA 准备/提交都已接，Poirot 草稿真实 POST 已发到接口：400 已修，现返 409 `torrent_already_exists`，未建种；haoxue 2026-11-27 已走站点接口发一条，长期是否维护浏览器流程见 7.9 待办 |
+| hddolby、mypt、ptt、rousi、ttg、haoxue 等动态表单站 | 静态表单拿不到，适配器形态不支持 | 只能记录站点形态，要按前端接口重做；rousi 接口已确认，客户端、`upload-api` 和转种流水线 SPA 准备/提交都已接，2026-12-03 Bitter Moon 真实提交 201（[10571](https://rousi.pro/torrents/10571)，待审），Coraline/Kim/Poirot 的 409 是站内已有同 swarm/原始对象；haoxue 2026-11-27 已走站点接口发一条，长期是否维护浏览器流程见 7.9 待办 |
 | 连不通站（hdclone、hudbt、u2、shadow、sunny、piggo、tu88） | 网络/TLS/登录态不通 | 整站暂停，连通后再测；freefarm 的 `pt.0ff.cc` 与 `farmm.cc` 是镜像，维持 `pt.0ff.cc`，见 7.9 |
 | 类目不符站（haitang、kelu、vclib、nicept、ziran、soulvoice、musopia、dicmusic、xingtan） | 没有影视类目 | 影视只做提示，不转种；xingtan 书籍/PDF 类目手动发成一条 456304，见 7.9 |
 | 已关站（momentpt、ptlao、movie52、yinghua） | 告别页/404/域名失效 | 暂停并记 `statusNote` |
@@ -435,7 +436,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 1. ~~**扩失败分类，别把"站侧阻塞"当失败**~~（2026-11-27 已完成）：`no_permission` / `two_fa` / `challenge_gate` / `spa_api` 单列审计分类，不进失败冷却，覆盖记录落 `skipped` 中性终态，`bsend audit` 合计单列"站侧阻塞"行。
 2. ~~**按站代理开关**~~（2026-11-27 已完成）：`sourceSites[].overrides.proxy`，空/缺省直连行为不变，填了只有该站客户端走代理；gtk 已用上。
-3. **hdcity 二段编辑页字段 + rousi 真发**：hdcity 要真实浏览器，真发一条后核对；rousi 的客户端、`upload-api` 和转种流水线都已接，Poirot 草稿真实 POST 已发到接口，400（外层字段）已修，现返 409 `torrent_already_exists`，未建种；下一步是等站内审核或换一条无重复的草稿验证真发，再做审核回访和挂回。
+3. **hdcity 二段编辑页字段 + rousi 真发**：hdcity 要真实浏览器，真发一条后核对；rousi 的客户端、`upload-api` 和转种流水线都已接，2026-12-03 Bitter Moon 真实提交 201（[10571](https://rousi.pro/torrents/10571)，待审），Coraline/Kim/Poirot 的 409 是站内已有同 swarm/原始对象；下一步是等 10571 审核通过后回访挂回并核做种，再决定是否把 rousi 加进自动发种白名单。
 4. ~~**xingtan 两级分类驱动**~~（2026-11-27 复核取消）：该站无电影/剧集类目，影视无处归档，已移出白名单，不再投入适配。
 5. ~~**熊猫闭环**~~（2026-11-27 已完成）：141840 真发一条并挂回校验 100%，等站点审核收尾。
 
