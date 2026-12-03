@@ -16,7 +16,7 @@
 
 - **肉丝（rousi）的建种接口不再靠猜（2026-12-03）**：从 `upload-h0eAAgWu.js` 和 `torrent-upload-form-CE16o--Q.js` 确认真正接口是 `POST /api/v1/torrents`，multipart 字段包括 `category_id`、`title`、`subtitle`、`description`、`media_info`、`anonymous`、可选的 `imdb_id` / `tmdb_id` / `douban_id`、`facet_selections`、`screenshots`（多文件）、`torrent_file`；请求头要 `X-CSRF-Token` 和 `Idempotency-Key`，CSRF 来自 `GET /api/v1/session`。账号 `Schalkiii` 的 `GET /api/v1/me/capabilities` 确认有 `torrent.submit`，邮箱已验证；分类接口返回 11 类，电影必填 `genre` / `region` / `resolution`。前端限制：种子 ≤16 MiB、私有纯 v1，截图 1–6 张 JPEG/PNG/WebP/GIF，`description` ≤4 MiB，`media_info` ≤16 MiB。
 - **只读检查脚本落地**：新增 `scripts/rousi-upload-check.py`，只做 GET 和本地文件检查，不发 POST，也不把 CSRF 写进输出。它会核对会话、`torrent.submit`、分类/facet，并用本地 bencode 检查 `info.private=1`、纯 v1、片数和 16 MiB 上限；截图按存在性、后缀、数量检查。用本地 `panda.torrent` 实测：15,235 字节、741 片、`private=True`、纯 v1 通过；临时 1×1 PNG 作为截图、`genre=科幻` / `region=usa` / `resolution=1080p` 时输出 `post=False`、无待处理项。
-- **测试基线**：新增 6 条 Python 测试，覆盖私有 v1、非私有 v2、info hash 原始区间、截图后缀与空清单；Python **77 条**、Ruff 通过，Rust 819 条不变。自动提交代码还没接，任务 #204 仍是 pending；这次只是把接口、权限和边界从“未知”变成“可核对”。
+- **测试基线**：新增 9 条 Python 测试，覆盖私有 v1、非私有 v2、info hash 原始区间、截图后缀与空清单、文本字段空值和超限；Python **80 条**、Ruff 通过，Rust 819 条不变。自动提交代码还没接，任务 #204 仍是 pending；这次只是把接口、权限和边界从“未知”变成“可核对”。
 
 ### Changed — 手工超限图可选降级（2026-12-03）
 
