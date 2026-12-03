@@ -2389,6 +2389,9 @@ fn gate_error_message(
         UploadPageKind::ChallengeGate => Some(format!(
             "[challenge_gate] 站点被人机验证/区域时段拦截：请在前台真实浏览器打开 {form_url} 人工过一次验证（标签页必须在前台，不能最小化或切到后台）；纯 HTTP 复现不了验证结果，当前不自动发种。"
         )),
+        UploadPageKind::SpaApi if site_id == "rousi" => Some(format!(
+            "[spa_api] 肉丝上传页是纯前端 SPA（{form_url}），转种流水线还没有接 JSON 接口；独立入口 `bsend upload-api --site rousi ...` 已可用（默认只检查，加 --apply 才发）。自动发种还缺：分类/facet 推断、简介截图 URL 落本地文件。"
+        )),
         UploadPageKind::SpaApi => Some(format!(
             "[spa_api] 站点上传界面是纯前端 SPA/JSON API（{form_url}）：表单控件由网页 JS 渲染，纯 HTTP 拿不到字段名与提交接口；自动发种暂不支持。缺：上传表单控件定义、提交接口地址、浏览器会话鉴权。"
         )),

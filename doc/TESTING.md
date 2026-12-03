@@ -85,10 +85,10 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链仍不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 的覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**2026-12-03 当前基线**：`cargo test --workspace` 共 **834 条**全绿
-（核心库 714、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**2026-12-03 当前基线**：`cargo test --workspace` 共 **835 条**全绿
+（核心库 715、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 30、`cli_smoke` 5、GUI 22）；`cargo fmt --all -- --check` 和
-`cargo clippy --workspace --all-targets -- -D warnings` 都通过。2026-12-03 晚又补 2 条北洋园 `cname` 回归、1 条 hdfans 地区档回归、1 条账号识别失败保留已确认做种的回归，核心库从 691 到 694，`coverage_e2e` 从 58 到 59，全量 814。随后为 8 MiB 重建补 3 条：lajidui 的 24,576 片上限和完整来源标记、跨文件边界的 pieces 哈希、重建后文件清单不变且只替换 `piece length`/pieces，核心库到 697、全量 817。再为 AVIF/HEIC 首图宽高补 1 条 ISO BMFF `ispe` 测试，核心库到 698、全量 818。最后把熊猫横屏用例改成“没有标题明写横竖屏就不勾”，另加 1 条“其他站仍按 MediaInfo 勾横屏”的回归，核心库到 699、全量 819。2026-12-03 肉丝接口这一轮又补 15 条：`sites/peergo.rs` 14 条（会话脱敏、分类/facet 解析、必填/单选、私有纯 v1、hybrid/v2 拒绝、文本/截图上限、facet 分片、幂等键、回执，以及本地假服务端核对重复 `facet_selections` 分片和请求头）、配置解析 1 条；核心库到 714、全量 834。GUI 的
+`cargo clippy --workspace --all-targets -- -D warnings` 都通过。2026-12-03 晚又补 2 条北洋园 `cname` 回归、1 条 hdfans 地区档回归、1 条账号识别失败保留已确认做种的回归，核心库从 691 到 694，`coverage_e2e` 从 58 到 59，全量 814。随后为 8 MiB 重建补 3 条：lajidui 的 24,576 片上限和完整来源标记、跨文件边界的 pieces 哈希、重建后文件清单不变且只替换 `piece length`/pieces，核心库到 697、全量 817。再为 AVIF/HEIC 首图宽高补 1 条 ISO BMFF `ispe` 测试，核心库到 698、全量 818。最后把熊猫横屏用例改成“没有标题明写横竖屏就不勾”，另加 1 条“其他站仍按 MediaInfo 勾横屏”的回归，核心库到 699、全量 819。2026-12-03 肉丝接口这一轮又补 15 条：`sites/peergo.rs` 14 条（会话脱敏、分类/facet 解析、必填/单选、私有纯 v1、hybrid/v2 拒绝、文本/截图上限、facet 分片、幂等键、回执，以及本地假服务端核对重复 `facet_selections` 分片和请求头）、配置解析 1 条；核心库到 714、全量 834；再补 1 条肉丝 SPA 阻塞文案测试（只指向 `bsend upload-api`，不承诺流水线已接），核心库到 715、全量 835。GUI 的
 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，
 命令处理在 `commands.rs`。2026-12-02 新增 `preflight` 的 CLI 参数测试，
 覆盖 `--draft`、`--site` 和 `--json` 的组合；同一条审阅渲染测试还补了

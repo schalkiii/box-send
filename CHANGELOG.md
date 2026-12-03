@@ -12,7 +12,7 @@
 - **肉丝接口从“只读检查”推进到 Rust 客户端**：新增 `sites/peergo.rs`，只接受 `apiKeyStyle=peergo`，会拉 `GET /api/v1/session` 取 CSRF、查 `GET /api/v1/me/capabilities` 的 `torrent.submit`、拉分类和 facet，并在本地核对私有纯 v1、≤16 MiB、截图 1–6 张、文本上限。multipart 字段按前端真实写法发：`facet_selections` 是重复分片，每片 `{"facet_id":"genre","option_keys":["科幻"]}`；请求头带 `X-CSRF-Token` 和 `Idempotency-Key`。
 - **新增 `bsend upload-api`**：默认只检查，`--apply` 才 POST；`--facet key=value` 可重复，`--screenshot` 可重复。用 `lajidui-86634.torrent`、临时 1×1 PNG 和 `genre=科幻` / `region=usa` / `resolution=1080p` 对真实肉丝做过只读演练，会话、权限、分类、facet 和本地种子检查通过；**没有发真实 POST，也没有发布肉丝种子**。
 - **还没接转种流水线**：`reseed`/`autopost` 遇到 `SpaApi` 仍落 `[spa_api]` 站侧阻塞。下一步是从 `ReleaseInfo` 推断分类/facet、把简介里的截图 URL 落成本地文件，再把 `UploadPlan` 接进发布流程。
-- **测试基线**：Rust 全 workspace **834 条**（核心库 714），Python 80 条；格式和 Clippy 通过。
+- **测试基线**：Rust 全 workspace **835 条**（核心库 715），Python 80 条；格式和 Clippy 通过。
 
 ### Fixed — 熊猫 142727 复审通过并挂回（2026-12-03）
 
