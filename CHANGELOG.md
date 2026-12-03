@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed — 熊猫 142727 复审通过并挂回（2026-12-03）
+
+- **142727《侠女》的“审核不通过”已经收口**：2026-12-03 下午只读复核详情页，标题旁已是 `title="通过"`，页面没有“审核不通过”字样；`bsend followup --sites panda --limit 5` 把站点种子挂回 qB，覆盖从 `published_review_rejected` 改成 `reseeded`，`verifyHash=d95f0b7f27e105b870c2dcb004bbc642f4b52e61`，note 记“校验到 100%，tracker 已回包（做种 1 / 下载 11）；站点同伴表看到当前账号在做种（1 个做种者）”。qB 侧 `progress=1`、`state=uploading`、tracker `status=1`。详情页 https://pandapt.net/details.php?id=142727 。
+- 这条只说明“标签去掉后站点复审通过”；此前 `e440d99` 的标签规则仍然有效，不能把 142727 的通过当成“横屏标签可以随便勾”。
+
 ### Added — 肉丝 SPA 上传接口只读检查（2026-12-03）
 
 - **肉丝（rousi）的建种接口不再靠猜（2026-12-03）**：从 `upload-h0eAAgWu.js` 和 `torrent-upload-form-CE16o--Q.js` 确认真正接口是 `POST /api/v1/torrents`，multipart 字段包括 `category_id`、`title`、`subtitle`、`description`、`media_info`、`anonymous`、可选的 `imdb_id` / `tmdb_id` / `douban_id`、`facet_selections`、`screenshots`（多文件）、`torrent_file`；请求头要 `X-CSRF-Token` 和 `Idempotency-Key`，CSRF 来自 `GET /api/v1/session`。账号 `Schalkiii` 的 `GET /api/v1/me/capabilities` 确认有 `torrent.submit`，邮箱已验证；分类接口返回 11 类，电影必填 `genre` / `region` / `resolution`。前端限制：种子 ≤16 MiB、私有纯 v1，截图 1–6 张 JPEG/PNG/WebP/GIF，`description` ≤4 MiB，`media_info` ≤16 MiB。

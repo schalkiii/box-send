@@ -308,6 +308,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 **⑤ 熊猫（panda）闭环已跑通，撤销暂停**
 
 - 2026-11-27 实发 141840《Liar Game S01 2007 2160p WEB-DL》：上传成功后立刻从站点下载种子、按分片和文件清单核对，挂回 qB 校验 100%、只挂熊猫一个 tracker；7 张图（1 海报 + 6 截图）逐张 200，简介按六段顺序装配提交；2026-11-29 收件箱复核，当前页面可见【转载出处】【海报】【简介】【info】【截图】五段（【制作说明】未显示），站点已标 `title="通过"`，覆盖记 `reseeded`。详情页 https://pandapt.net/details.php?id=141840 ；qB hash `d60643d0b6eb0d1759ae0f6c318d72e3647a1ada`（站点改写后；本地构造 hash `2d562e251808618560714b9955986951cf407605`）。
+- 2026-12-03 补收 142727《侠女 A Touch of Zen 1971》：此前因自动勾「横屏HOR」被退审，标签去掉后站点复审通过，详情页 `title="通过"`；`followup` 已把站点种子挂回 qB，覆盖 `reseeded`，qB `progress=1`、tracker `status=1`、1 个做种者。详情页 https://pandapt.net/details.php?id=142727 。这条不能再按“审核不通过”记。
 - 这一条触发的新能力：发种前按站规 `descrOrder` 自动装配简介六段（只在配了该规则的站生效；源简介六段齐就逐字节不动）。历史上 141276 那版是发到站上之后手工重排的。
 - 旧账：站上 141276 已删（详情页回「错误 没有该ID的种子」）；qB 里另有 1 条残留 `3f8ed774…` 挂失效 tracker，由外部清理工具处理，不手删、不列本项目人工待办，不能算“在做种”。
 - 熊猫已从 `reseedPausedSites` 移出并留在 `autoReseedSites`；站上那条 141276 是候选种子 24 小时没做种被系统删的，重发必须满足"上传→立刻挂回 qB 做种"。
@@ -669,13 +670,13 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | ptzone | https://ptzone.xyz/details.php?id=198707 | 《妇女参政论者 Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | 35.91 GiB；3 张 pixhost 截图；目标种 hash `322e7d0707f95ebcfc1f45fa17478d6bc772716a`，构造 `67bb505d063bee250bbca5a0627e04e13339cb5d` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回；qB 校验 100%；tracker 同样回 `Banned Client`；按这条种子/入口记 `published_checking_seed` |
 | 凤凰 fenghuang | https://pt.521.best/details.php?id=39719 | 《金枝欲孽 War and Beauty 2004 4K WEB-DL H.265 AAC 2Audio-PTerWEB》 | 55.7GB；4 张图（1 张 `img.pterclub.net` 海报 + 3 张新 pixhost 截图）；目标种 hash `0ee9a3860a62528db3755d7648faa8c5576a294a`，构造 `567a0257b2e1fdc55a80435ca446c4dbbe7849fc` | 发布成功；pieces 和文件清单一致后挂回；qB 校验 100%；直接请求 tracker 回 `Banned Client`，站点没有接受本次 announce，`published_checking_seed` |
 | pthome | https://www.pthome.net/details.php?id=285413 | 《Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | 35.91GB；候选区条目，发布者 `Schalkiii`；目标种 hash `53fa75acf1955a6c6738e148cd8346fe586ba7b7` | 历史 `manual_check_pending` 已定位为候选，不是正式种子；已下载、核对 pieces 后挂回 qB，校验 100%；直接请求 tracker 回 `Anti-Cheater: You may use Aria2`，站点没有接受本次 announce，`published_checking_seed` |
-| 熊猫 panda | https://pandapt.net/details.php?id=142727 | 《侠女 A Touch of Zen 1971 1080p Blu-ray REMUX AVC LPCM 1.0-WScode》 | 4 张纯 pixhost 图（1 张海报 + 3 张本机抽帧）；目标种 hash `d95f0b7f27e105b870c2dcb004bbc642f4b52e61`，构造 `ae562029fbdc8621e2e4a0d28466eef005c49591` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回，qB 校验 100%。随后审核不通过，原因是页面保留「横屏HOR」标签；已用 `edit-seed.py --remove-tag 2 --apply` 去掉，编辑页确认该值未勾，但详情页仍挂“审核不通过”横幅，覆盖保持 `published_review_rejected`，等站点复审 |
+| 熊猫 panda | https://pandapt.net/details.php?id=142727 | 《侠女 A Touch of Zen 1971 1080p Blu-ray REMUX AVC LPCM 1.0-WScode》 | 4 张纯 pixhost 图（1 张海报 + 3 张本机抽帧）；目标种 hash `d95f0b7f27e105b870c2dcb004bbc642f4b52e61`，构造 `ae562029fbdc8621e2e4a0d28466eef005c49591` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回，qB 校验 100%。随后审核不通过，原因是页面保留「横屏HOR」标签；已用 `edit-seed.py --remove-tag 2 --apply` 去掉。2026-12-03 下午回访，详情页已出现 `title="通过"`，`followup` 把站点种子挂回 qB，覆盖 `reseeded`；qB `progress=1`、tracker `status=1`、1 个做种者 |
 
 **tracker 拒绝当前客户端（2026-12-03 复核，按种子记录）**
 
 - ptzone 和凤凰的 announce 直接回 `Banned Client, Please goto ... acceptable clients`；pthome 回 `Anti-Cheater: You may use Aria2`。qB 顶层 tracker 一直 `status=1`，不是漏挂，也不是站点没这条种子。
 - 这四条种子（ptzone 198693、ptzone 198707、凤凰 39719、pthome 285413）都已挂回 qB、校验 100%，但站点没有接受本次 announce；换该入口允许的客户端之前不能写“已做种”，也不能靠重投解决。
-- 熊猫 142727 是同一轮新发，已挂回 qB 校验 100%；随后因自动勾了「横屏HOR」被退审，标签已去掉但页面横幅还在，覆盖保持 `published_review_rejected`。代码侧已改成熊猫只在标题/副标题明写“横屏/横版/竖屏/竖版”时才勾横竖屏，其他站仍按 MediaInfo 判断。
+- 熊猫 142727 是同一轮新发，已挂回 qB 校验 100%；随后因自动勾了「横屏HOR」被退审。标签已去掉，2026-12-03 下午详情页复审为 `title="通过"`，`followup` 已挂回并确认做种，覆盖 `reseeded`，不再是 `published_review_rejected`。代码侧已改成熊猫只在标题/副标题明写“横屏/横版/竖屏/竖版”时才勾横竖屏，其他站仍按 MediaInfo 判断。
 
 **星陨阁 403 复测（2026-12-03）**
 
