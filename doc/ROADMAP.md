@@ -64,7 +64,7 @@
 
 ### 2.6 2026-12-01 审计与代码质量收口
 
-- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站去重后 202 条、全 workspace 817 条测试；`README.md`、`AGENTS.md`、本文件已同步。
+- 当前基线：配置 148 个站、自动发种白名单 46 个、`bsend stats` 44 个站去重后 202 条、全 workspace 818 条测试；`README.md`、`AGENTS.md`、本文件已同步。
 - E6 已复核关闭：`.markdownlint.json`、`.markdownlintignore` 和 CI 的 `markdown` job 都已落地；E7、E8、G5 仍按 11-30 报告的 pending 处理，不重复登记。
 - 代码质量：`index.rs` 去掉刚赋值后的 `unwrap`，`report.rs` 把跨段 `expect` 改成显式跳过，`form.rs` 把 `SpecificCat` / `District` 的兜底抽成 `region_or_default`；`region_from_metadata` 补了 `United Kingdom`、`United States`、`New Zealand`、`Mainland China` 的回归用例。行为不变，737 条测试、fmt、Clippy 均通过。
 - P3 清场已完成（2026-12-01）：`artifacts/` 按用户明确确认整目录删除，删除前 692 个文件、90.28 MB；当前 `artifacts/` 不存在，忽略目录只剩 `.ruff_cache/`、`.workbuddy/`、`rust/target/`。三个 `reseed.rs` 备份、根目录 47 个一次性文件和 `main`/`rust/coverage` 分支此前已经不存在。
@@ -103,7 +103,7 @@
 
 1. **译名、大小和制作组/编码都一致时，下载站点种子核对 pieces 和文件清单**：现在已从“只看大小”改成比对制作组、视频、音频等特征，能挡住 Psaro vs Fury@HDSky 这类误判；但同组同编码仍可能不是同一份文件。下一步复用挂回时的分片核对，确认 pieces 和文件清单一致才阻断，不同就降级成“同片其他版本”；站点种子下载失败时保留“疑似重复”并交人工。
 2. **LuckPT 无匹配标签的种子要人工定**：LuckPT 影视只有 17 个内容标签，没有“其他”；`About.Kim.Sohee` 这类韩语音轨、法语字幕的片子没有可如实勾选的标签，不能凭空勾“首发/原创/DIY”。要么不勾标签提交、走站点人工复核，要么暂不发；等明确口径后再动。
-3. **图床和表单遗留**：截图上传缓存的过期清理、上传成功到写缓存之间的重复窗口、手工 4K PNG 超限仍报错、AVIF/HEIC 宽高未解析、Pixhost 孤儿图清理仍在 #181；SPA 上传表单自动提交仍在 #182。
+3. **图床和表单遗留**：截图上传缓存的过期清理、上传成功到写缓存之间的重复窗口、手工 4K PNG 超限仍报错、Pixhost 孤儿图清理仍在 #181；AVIF/HEIC 宽高已补（2026-12-03，`meta/iprp/ipco/ispe`）；SPA 上传表单自动提交仍在 #182。
 
 ## 3. 正在做的
 
