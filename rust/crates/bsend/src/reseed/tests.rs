@@ -4109,7 +4109,7 @@ fn gate_messages_name_the_blocker_not_missing_form() {
         "",
     )
     .unwrap();
-    assert!(spa.contains("SPA/JSON API") && spa.contains("缺："));
+    assert!(spa.contains("[spa_api]") && spa.contains("upload-api") && spa.contains("缺："));
 
     let perm = gate_error_message(
         UploadPageKind::NoPermission,
@@ -4157,6 +4157,33 @@ fn site_block_kind_maps_four_blockers_only() {
     assert!(site_block_kind("[no-form] 没有可解析的静态上传表单").is_none());
     assert!(site_block_kind("请求没通：operation timed out").is_none());
     assert!(site_block_kind("").is_none());
+}
+
+#[test]
+fn rousi_spa_message_points_to_upload_api_without_promising_auto_post() {
+    use crate::sites::upload::UploadPageKind;
+
+    let rousi = gate_error_message(
+        UploadPageKind::SpaApi,
+        "rousi",
+        "https://rousi.pro/upload.php",
+        "",
+    )
+    .unwrap();
+    assert!(rousi.starts_with("[spa_api]"));
+    assert!(rousi.contains("upload-api"));
+    assert!(rousi.contains("转种流水线还没有接"));
+    assert!(!rousi.contains("自动发种已完成"));
+
+    let other = gate_error_message(
+        UploadPageKind::SpaApi,
+        "other",
+        "https://example.com/upload.php",
+        "",
+    )
+    .unwrap();
+    assert!(other.contains("自动发种暂不支持"));
+    assert!(!other.contains("upload-api"));
 }
 
 #[test]
