@@ -1,5 +1,7 @@
 # BoxSend 项目审计报告（2026-12-03）
 
+> 2026-12-03 后续：lajidui 8 MiB 重建把测试基线加到 817；`published_checking_seed` 的 qB 版本结论已按种子修正，只有 star-space 4 条明确是 5.3.0 / 4.6.7 版本差异。本文保留审计时快照。
+
 ## 1. 现状描述
 
 - 审计基线：`master = c01b83d feat: 上传页标签逐个判据与未知阻断`，父提交 `7910ac6`。收尾时已到 `e3fd4a0 fix: hdfans 地区档只认产地行` 并推送 `origin/master`；A18 是 2026-12-03 06:01 回访后追加的修复，审计开始时工作区干净，本轮修复和文档都已提交。
@@ -10,7 +12,7 @@
 - 质量基线：审计开始时 `cargo test --workspace` 799 条全绿；收尾时 **814 条全绿**（核心 694、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 30、`cli_smoke` 5、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
 - CI 已有 Linux/Windows 测试、MSRV 1.88、`cargo llvm-cov --workspace --exclude bsend-gui --fail-under-lines 77` 覆盖率门槛；`scripts.yml` 有 `py_compile`、`ruff check scripts`、Python unittest、Markdown lint；`rust-release.yml` 在 `v*` tag 构建 CLI/GUI。
 - 本机已装 `cargo-llvm-cov` 和 `llvm-tools`，但 Windows GNU 工具链此前报 `can't find crate for profiler_builtins`，所以本轮没有本地跑出行覆盖率；上一次 CI 行覆盖率基线是 80.33%，门槛 77%。
-- 站点侧遗留：`published_awaiting_review=68` 等站点审核，`published_checking_seed=5` 分别卡在 tracker 未回包、站点禁用 qBittorrent 5.3.0；`pending_offers=1` 是青蛙 Poirot 294GB 合集，站点要求走 `offers.php` 候选入口。
+- 站点侧遗留：`published_awaiting_review=68` 等站点审核，`published_checking_seed=5` 部分卡在 tracker 未回包，部分被特定种子/入口拒绝当前客户端（控制对比只有 star-space 4 条明确是 5.3.0 / 4.6.7 版本差异）；`pending_offers=1` 是青蛙 Poirot 294GB 合集，站点要求走 `offers.php` 候选入口。
 
 ## 2. 问题清单
 

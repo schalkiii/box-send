@@ -30,7 +30,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 
 | 站点 | 结论 | 实测结果 | 详情页 / 新种 hash | 备注 |
 | --- | --- | --- | --- | --- |
-| ptzone | 可发 | 已发布 4 条；标题补年份、`team_sel` 自动选 `Other` | https://ptzone.xyz/details.php?id=198693 ｜ `df46513e…`；198707 ｜ `322e7d07…`；历史 194730 ｜ `2c5fc00e…`；190916 | 2026-11-28 新发《伪装者》194730，作者 `Schalkiii`、创建 13:59:41；回包 `existed=1` 但页面作者/时间证明是新发。2026-12-03 新发《下一个素熙》198693、《妇女参政论者》198707，作者 `Schalkiii`，均挂回 qB、校验 100%；直接请求 tracker 回 `Banned Client`，qB 5.3.0 不在允许列表，覆盖 `published_checking_seed` |
+| ptzone | 可发 | 已发布 4 条；标题补年份、`team_sel` 自动选 `Other` | https://ptzone.xyz/details.php?id=198693 ｜ `df46513e…`；198707 ｜ `322e7d07…`；历史 194730 ｜ `2c5fc00e…`；190916 | 2026-11-28 新发《伪装者》194730，作者 `Schalkiii`、创建 13:59:41；回包 `existed=1` 但页面作者/时间证明是新发。2026-12-03 新发《下一个素熙》198693、《妇女参政论者》198707，作者 `Schalkiii`，均挂回 qB、校验 100%；直接请求 tracker 回 `Banned Client`；控制对比没有复现成版本差异（4.6.7 也没有通过），按这条种子/入口记，覆盖 `published_checking_seed` |
 | kufei | 可发 | 已发布，五项发布检查全过 | https://kufei.org/details.php?id=141933 ｜ `266fbb06…` | 没有独立的 MediaInfo/IMDb 字段，内容并入简介 |
 | longpt | 可发（2026-11-29 复核） | 2026-11-29 已新发 51416（Coraline 1080p BD50），详情页作者 `Schalkiii`、43.71 GB、5 张图；带有效登录态访问 `upload.php` 同时有 `bonusrain.php` 捐款表单和 `takeupload.php` 真上传表单（file input + textarea），旧 `no-form` 是抓页时没带有效登录态，不是站点没有入口 | https://longpt.org/details.php?id=51416 ｜ 上传构造 `cfa97ef0…`，站点改写后 `c70ce0e0…` | 标题按站点习惯把地区放在片源前（`1080p USA Blu-ray AVC …`）；源页豆瓣 8.5/10，站点自动审核退审要求「高分」，已补标签 13；2026-11-29 08:15 页面已无审核标记、同伴表看到 `Schalkiii` 做种、qB 累计上传约 4.75 GB，覆盖 `reseeded` |
 | tangpt | 可发 | 已发布，五项发布检查全过 | https://www.tangpt.top/details.php?id=72943 ｜ `2c7da189…` | 第一次抓到的是搜索表单；TLS 需要跳过校验 |
@@ -629,7 +629,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | Railgun railgun | https://bilibili.download/details.php?id=61140 | qB 校验 100%，tracker 仍 `status=1`；同伴表 0 做种者 / 1 下载者 | `published_checking_seed` |
 | Lajidui lajidui | https://pt.lajidui.top/details.php?id=86573 | 站点仍标「未审」；qB 校验 100%，tracker 仍 `status=1`；同伴表 0 做种者 / 2 下载者 | `published_awaiting_review` |
 | NovaHD novahd | https://pt.novahd.top/details.php?id=229162 | 站点无审核标记；qB 校验 100%，tracker 仍 `status=1`；同伴表 0 做种者 / 0 下载者 | `published_checking_seed` |
-| 城市 13 city13 | https://13city.org/details.php?id=88756 | 站点仍「未审」；tracker 直接回 `Banned Client`，qB 5.3.0 不在允许列表 | `published_awaiting_review` |
+| 城市 13 city13 | https://13city.org/details.php?id=88756 | 站点仍「未审」；tracker 直接回 `Banned Client`，该入口拒绝当前客户端；按种子记，不能写成站点整体封 qBittorrent | `published_awaiting_review` |
 | HDVideo hdvideo | https://hdvideo.top/details.php?id=79402 | 站点仍「未审」；只保留 `tracker.hdvideo.top`，qB 仍 `status=1`，同伴表 0 做种者 / 1 下载者 | `published_awaiting_review` |
 
 **待复核**
@@ -663,16 +663,16 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 | 站点 | 详情页 | 内容 | 提交与挂回 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| ptzone | https://ptzone.xyz/details.php?id=198693 | 《下一个素熙 Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro》 | 38.1 GiB；5 张 pixhost 图；目标种 hash `df46513ef313c86f4da5252a70cbe6fe9e806bf4`，构造 `686ac717b815415462bac192501111a621b4b138` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回；qB 校验 100%；直接请求 tracker 回 `Banned Client`（qB 5.3.0 不在允许列表），站点没有接受本次 announce，`published_checking_seed` |
-| ptzone | https://ptzone.xyz/details.php?id=198707 | 《妇女参政论者 Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | 35.91 GiB；3 张 pixhost 截图；目标种 hash `322e7d0707f95ebcfc1f45fa17478d6bc772716a`，构造 `67bb505d063bee250bbca5a0627e04e13339cb5d` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回；qB 校验 100%；tracker 同样回 `Banned Client`，`published_checking_seed` |
+| ptzone | https://ptzone.xyz/details.php?id=198693 | 《下一个素熙 Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro》 | 38.1 GiB；5 张 pixhost 图；目标种 hash `df46513ef313c86f4da5252a70cbe6fe9e806bf4`，构造 `686ac717b815415462bac192501111a621b4b138` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回；qB 校验 100%；直接请求 tracker 回 `Banned Client`（该入口拒绝当前客户端；控制对比没有复现成版本差异，4.6.7 也没有通过），站点没有接受本次 announce，`published_checking_seed` |
+| ptzone | https://ptzone.xyz/details.php?id=198707 | 《妇女参政论者 Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | 35.91 GiB；3 张 pixhost 截图；目标种 hash `322e7d0707f95ebcfc1f45fa17478d6bc772716a`，构造 `67bb505d063bee250bbca5a0627e04e13339cb5d` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回；qB 校验 100%；tracker 同样回 `Banned Client`；按这条种子/入口记 `published_checking_seed` |
 | 凤凰 fenghuang | https://pt.521.best/details.php?id=39719 | 《金枝欲孽 War and Beauty 2004 4K WEB-DL H.265 AAC 2Audio-PTerWEB》 | 55.7GB；4 张图（1 张 `img.pterclub.net` 海报 + 3 张新 pixhost 截图）；目标种 hash `0ee9a3860a62528db3755d7648faa8c5576a294a`，构造 `567a0257b2e1fdc55a80435ca446c4dbbe7849fc` | 发布成功；pieces 和文件清单一致后挂回；qB 校验 100%；直接请求 tracker 回 `Banned Client`，站点没有接受本次 announce，`published_checking_seed` |
 | pthome | https://www.pthome.net/details.php?id=285413 | 《Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies》 | 35.91GB；候选区条目，发布者 `Schalkiii`；目标种 hash `53fa75acf1955a6c6738e148cd8346fe586ba7b7` | 历史 `manual_check_pending` 已定位为候选，不是正式种子；已下载、核对 pieces 后挂回 qB，校验 100%；直接请求 tracker 回 `Anti-Cheater: You may use Aria2`，站点没有接受本次 announce，`published_checking_seed` |
 | 熊猫 panda | https://pandapt.net/details.php?id=142727 | 《侠女 A Touch of Zen 1971 1080p Blu-ray REMUX AVC LPCM 1.0-WScode》 | 4 张纯 pixhost 图（1 张海报 + 3 张本机抽帧）；目标种 hash `d95f0b7f27e105b870c2dcb004bbc642f4b52e61`，构造 `ae562029fbdc8621e2e4a0d28466eef005c49591` | 发布成功；站点改写 hash/标题，pieces 和文件清单一致后挂回；qB 校验 100%，页面标「未审」，`published_awaiting_review` |
 
-**qBittorrent 5.3.0 的 tracker 拒绝（2026-12-03 复核）**
+**tracker 拒绝当前客户端（2026-12-03 复核，按种子记录）**
 
 - ptzone 和凤凰的 announce 直接回 `Banned Client, Please goto ... acceptable clients`；pthome 回 `Anti-Cheater: You may use Aria2`。qB 顶层 tracker 一直 `status=1`，不是漏挂，也不是站点没这条种子。
-- 这四条种子（ptzone 198693、ptzone 198707、凤凰 39719、pthome 285413）都已挂回 qB、校验 100%，但站点没有接受本次 announce；换站点允许的客户端之前不能写“已做种”，也不能靠重投解决。
+- 这四条种子（ptzone 198693、ptzone 198707、凤凰 39719、pthome 285413）都已挂回 qB、校验 100%，但站点没有接受本次 announce；换该入口允许的客户端之前不能写“已做种”，也不能靠重投解决。
 - 熊猫 142727 是同一轮新发，已挂回 qB 校验 100%，页面标「未审」；熊猫这条暂时没出现 tracker 拒绝，等审核和回访。
 
 **星陨阁 403 复测（2026-12-03）**
@@ -903,9 +903,9 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 关站或换形态 | momentpt、ptlao、movie52、yinghua | 告别页、404、域名解析失败 | 已从暂停名单摘除，保持 `enabled:false`，备注写 `statusNote` |
 | 源站故障/过载 | aling、hdu | aling 首页/登录页/上传页全 HTTP 500（`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站报错，不是 WAF）；hdu 四个页面都回 200 但都是 253–264 字节「服务器负载过高，正在重试，请稍后...」刷新壳，页面上的 `[EASY-UPLOAD]` 是本机浏览器扩展注入，不是站点组件 | 待恢复后复测，不伪造字段 |
 | 代理可达、等发布窗口 | gtk | 配该站 `overrides.proxy` 后走代理链路可达；波洛合集站内真重复不重发，知否字段补齐但 User 等级限周六 12:00–周日 23:59 发布，等窗口；站内已有 5 个其他版本知否，有判重风险 | 已临时加进 `autoReseedSites`，窗口内再发，见 2.9 |
-| 客户端被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换允许的客户端前只记 `pending_review`/`verifying` |
+| 特定种子/入口被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换该入口允许的客户端前只记 `published_awaiting_review`/`published_checking_seed` |
 | 缺媒介档 | tey | 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 或 Encode；两条 Blu-ray 草稿被 G2 阻断 | 不硬选 WEB-DL，换站内真有对应媒介的内容再发 |
-| 上传被站点限制 | lajidui、muxuege | 大合集上传回 `Too many pieces`；lajidui 的《迷失 S01-S06》574,632 字节种子被拒 | 换同站小体积内容（lajidui 改发《Coraline》BD50 成功），不反复重试大种子 |
+| 上传被站点限制 | muxuege、lajidui | 大合集上传回 `Too many pieces`；lajidui 已加 8 MiB 重建兜底，《迷失 S01-S06》13,864 片上传成功 | lajidui 走新兜底；muxuege 仍换同站小体积内容，不反复重试大种子 |
 | 上传 POST 403 | xingyunge | 上传页 GET 200、`takeupload.php` POST 403；站内搜索确认未建种 | 先记 `failed`，后续复测是否 WAF/频率限制；不改表单硬闯 |
 
 ## 5. 已确认关站的站
