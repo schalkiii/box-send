@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed — 自定义下拉小部件（2026-12-04）
+
+- 上传页不再只认 `<select>`：`ui-dropdown` 小部件把真实选项放在 `<ul><li><a data-value="…">` 里、提交值放在同名 hidden input，解析器现在会把两者配对，分类/媒介/编码/音频/分辨率能正常选中。`audiences` 的 `formcheck` 从“17 字段、0 下拉”变成“17 字段、8 下拉”，Poirot 草稿的 `autopost --dry-run` 能过全部门禁。
+- 上传页明写“当前账号不能直接发布、提交会进入候选区”时，`formcheck` 会给出提示；这只是提示，不替站点勾 `waitcheck`，也不把候选回包当正式发布。
+- 新增两条回归测试：自定义下拉解析与回填、候选区提示识别；Rust 全量测试 854 条。
+
 ### Fixed — 脚本跨平台导入（2026-12-04）
 
 - `scripts/seed-images.py` 不再在导入时硬读 `LOCALAPPDATA`；Linux CI 没有这个变量时退回用户目录，`test_seed_images` 能正常导入并运行，新增一条缺失环境变量的回归测试。

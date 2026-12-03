@@ -6,8 +6,8 @@
 
 截至 2026-12-04 文档收尾：
 
-- 分支 `master`，最新提交 `e186036`，已推送。
-- Rust 全 workspace **852 条**测试（核心库 732），Python 81 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
+- Rust 全 workspace **854 条**测试（核心库 734），Python 81 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 46 个；发种统计 44 个站、去重后 202 条。精确分布以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -49,7 +49,8 @@
 
 ### 2.6 动态上传界面和站点侧限制
 
-- `audiences`：判重检索依赖真实浏览器前台 Turnstile；上传表单是自定义 JS，`type` 用隐藏值 `0`，当前静态解析交不出可提交字段。后台标签页 `visibilityState=hidden` 时 Turnstile 不渲染，程序明确报“标签页在后台”，不盲发。
+- `audiences`：2026-12-04 已能静态解析上传页，`formcheck` 看到 17 个字段、8 个下拉，分类/媒介/编码/音频/分辨率都能选中（`ui-dropdown` 小部件已接进解析器）；一条 Poirot 草稿的 `autopost --dry-run` 能过全部门禁。判重仍依赖真实浏览器前台 Turnstile；当前账号是 User 等级，上传页明写“提交会进入候选区等待审核”，候选回包还没验证，所以真发前必须人工核对，不能把演练通过当成能自动发正式种。
+  - 下一步：要么用一条低风险小种抓一次候选区回包，确认落账状态；要么在提交前明确拦住候选，避免把候选当正式种子。没有回包证据前不改自动发种白名单。
 - `haoxue`：Next.js/Flux 单页应用，静态上传页拿不到；2026-11-27 走站点接口真发 23943，审核回访已能读“审核中”。是否长期维护浏览器/接口流程仍待决定。
 - `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布，等窗口再发。
 - `hdbao` 多条详情页 HTTP 500、`oshen` 详情页 HTTP 500、`ptzone` 知否详情页 HTTP 500：保持原格子，等下轮，不写成“站上没有”。

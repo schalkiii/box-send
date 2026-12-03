@@ -1908,6 +1908,11 @@ pub(super) fn compound_medium_token(tokens: &[String]) -> Option<String> {
 
 /// `<select name=field>` 的全部 (value, label)；跳过 value 空/0 的占位项。
 /// 同名多块（分类分支的第二套 type）合并读——选项 value 是全局分类 id，合并配对安全。
+///
+/// 部分站点把下拉换成 `ui-dropdown` 小部件：真实选项在 `<ul>` 的
+/// `<a data-value="…">文案</a>` 里，提交值放在同名 hidden input。
+/// 这类小部件没有 `<select>`，必须一并读，否则字段全是 0、分类/质量门禁
+/// 还会误判成“已命中”（audiences 2026-12-04 现场）。
 pub(super) fn select_options(page: &str, field: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for block in select_blocks(page, field) {
@@ -1927,6 +1932,79 @@ pub(super) fn select_options(page: &str, field: &str) -> Vec<(String, String)> {
             }
             rest = &after[end..];
         }
+    }
+    for block in custom_dropdown_blocks(page, field) {
+        let mut rest = block;
+        while let Some(p) = rest.to_ascii_lowercase().find("<a") {
+            let after = &rest[p..];
+            let end = after.find('>').map(|j| j + 1).unwrap_or(after.len());
+            let tag = &after[..end];
+            let v = attr(tag, "data-value").unwrap_or_default();
+            let text_end = after[end..]
+                .find("</a>")
+                .map(|i| end + i)
+                .unwrap_or(after.len());
+            let label = strip_tags(&after[end..text_end]).trim().to_string();
+            if !v.is_empty() && v != "0" && !out.iter().any(|(ev, el)| *ev == v && *el == label) {
+                out.push((v, label));
+            }
+            rest = &after[end..];
+        }
+    }
+    out
+}
+
+/// `ui-dropdown` 小部件里 `name=field` 的选项区（hidden input 之后到 `</ul>`）。
+/// 只认带 `ui-dropdown-value` 的 hidden input，普通 hidden 不掺进来。
+pub(super) fn custom_dropdown_blocks<'a>(page: &'a str, field: &str) -> Vec<&'a str> {
+    let lower = page.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(p) = lower[i..].find("<input") {
+        let start = i + p;
+        let end = lower[start..]
+            .find('>')
+            .map(|j| start + j + 1)
+            .unwrap_or(page.len());
+        let tag = &page[start..end];
+        let tl = tag.to_ascii_lowercase();
+        if tl.contains("ui-dropdown-value") && attr(tag, "name").as_deref() == Some(field) {
+            let close = lower[end..]
+                .find("</ul>")
+                .map(|j| end + j)
+                .unwrap_or_else(|| {
+                    lower[end..]
+                        .find("</div>")
+                        .map(|j| end + j)
+                        .unwrap_or(page.len())
+                });
+            out.push(&page[end..close]);
+        }
+        i = end;
+    }
+    out
+}
+
+/// `ui-dropdown` 小部件里全部 hidden input 的 name（提交值字段）。
+pub(super) fn custom_dropdown_names(page: &str) -> Vec<String> {
+    let lower = page.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(p) = lower[i..].find("<input") {
+        let start = i + p;
+        let end = lower[start..]
+            .find('>')
+            .map(|j| start + j + 1)
+            .unwrap_or(page.len());
+        let tag = &page[start..end];
+        if tag.to_ascii_lowercase().contains("ui-dropdown-value") {
+            if let Some(name) = attr(tag, "name") {
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        i = end;
     }
     out
 }
@@ -1989,6 +2067,11 @@ pub(super) fn select_names(page: &str) -> Vec<String> {
             }
         }
         i = end;
+    }
+    for name in custom_dropdown_names(page) {
+        if !out.contains(&name) {
+            out.push(name);
+        }
     }
     out
 }
