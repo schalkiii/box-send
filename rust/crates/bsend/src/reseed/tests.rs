@@ -3973,7 +3973,7 @@ fn tag_policy_uses_only_current_category_group() {
 }
 
 #[test]
-fn tag_policy_reads_landscape_from_mediainfo() {
+fn tag_policy_skips_panda_orientation_without_title_marker() {
     let page = r#"<form action="takeupload.php">
 <label><input type="checkbox" name="tags[4][]" value="2" />横屏HOR</label>
 <label><input type="checkbox" name="tags[4][]" value="23" />竖屏VER</label>
@@ -3983,6 +3983,29 @@ fn tag_policy_reads_landscape_from_mediainfo() {
         ..Default::default()
     };
     let plan = tags::plan_tags(page, "panda", &info);
+    assert!(
+        !plan.picked.iter().any(|p| p == "横屏HOR"),
+        "{:?}",
+        plan.picked
+    );
+    assert!(
+        !plan.picked.iter().any(|p| p == "竖屏VER"),
+        "{:?}",
+        plan.picked
+    );
+}
+
+#[test]
+fn tag_policy_reads_landscape_from_mediainfo_on_other_sites() {
+    let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="2" />横屏HOR</label>
+<label><input type="checkbox" name="tags[4][]" value="23" />竖屏VER</label>
+</form>"#;
+    let info = ReleaseInfo {
+        mediainfo: "Width : 1 920 pixels\nHeight : 1 080 pixels".into(),
+        ..Default::default()
+    };
+    let plan = tags::plan_tags(page, "ptba", &info);
     assert!(
         plan.picked.iter().any(|p| p == "横屏HOR"),
         "{:?}",

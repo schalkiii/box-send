@@ -450,6 +450,11 @@ fn is_8k(info: &ReleaseInfo) -> bool {
     title_hay(info).contains("8k")
 }
 
+fn title_mentions(info: &ReleaseInfo, words: &[&str]) -> bool {
+    let h = title_hay(info);
+    words.iter().any(|word| h.contains(word))
+}
+
 fn is_3d(info: &ReleaseInfo) -> bool {
     title_hay(info).contains("3d")
 }
@@ -537,7 +542,7 @@ fn is_bluray_disk(info: &ReleaseInfo) -> bool {
 
 /// 判据是否命中。`labels` 是当前标签组里的全部归一化文案，用于避免
 /// 「HDR」和「HDR10」这类同义/上下位标签重复勾选。
-fn should_check(key: TagKey, info: &ReleaseInfo, labels: &BTreeSet<String>) -> bool {
+fn should_check(key: TagKey, info: &ReleaseInfo, labels: &BTreeSet<String>, site_id: &str) -> bool {
     match key {
         TagKey::ChineseSubs => info.has_chinese_subs(),
         TagKey::ChineseEnglishSubs => info.has_chinese_subs() && info.has_english_subs(),
@@ -569,8 +574,12 @@ fn should_check(key: TagKey, info: &ReleaseInfo, labels: &BTreeSet<String>) -> b
         TagKey::Uhd4k => is_uhd(info),
         TagKey::FullHd1080p => is_1080p(info),
         TagKey::Uhd8k => is_8k(info),
-        TagKey::Landscape => is_landscape(info),
-        TagKey::Portrait => is_portrait(info),
+        TagKey::Landscape => {
+            is_landscape(info) && (site_id != "panda" || title_mentions(info, &["横屏", "横版"]))
+        }
+        TagKey::Portrait => {
+            is_portrait(info) && (site_id != "panda" || title_mentions(info, &["竖屏", "竖版"]))
+        }
         TagKey::HdrGeneric => {
             has_hdr_any(info)
                 && !(has_hdr10_plus(info) && labels.contains("hdr10+"))
@@ -687,7 +696,7 @@ pub(super) fn plan_tags(page: &str, site_id: &str, info: &ReleaseInfo) -> TagPla
         };
         let (check, reason) = match rule {
             TagRule::Auto(key) => {
-                let hit = should_check(key, info, &labels);
+                let hit = should_check(key, info, &labels, site_id);
                 (
                     is_active && hit,
                     if !is_active {
