@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 819 条；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 852 条；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -95,4 +95,4 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **HDR 要先看否定声明，原盘要认结构标记（2026-12-03）**：MediaInfo 的 x265 `Encoding settings` 会出现 `no-hdr`、`no-hdr-opt`、`no-hdr10`、`no-dhdr10`，这些是“没有 HDR”，不能因为字符串里有 `hdr` 就勾「HDR 真彩」。原盘只认 `BD25/BD50/BD66/BD100/BDMV/ISO/原盘` 或 MediaInfo 的 BDMV/Blu-ray Video，`Bluray x265` 是重编码，不能勾「原盘」。Poirot 1080p Blu-ray x265 是现场。
 - **当前账号识别不能只认“欢迎回来”（2026-12-03）**：NexusPHP 页眉可能把账号放在 `<span id="userlink">` 或点赞区 `<span id="curuser">`，没有欢迎语；`page_current_user` 要认这两个容器。同伴表里“自己”可能没有主页链接，只剩第一列纯文本显示名；`parse_peerlist` 要按当前展示名精确匹配。南洋、麒麟、UBits 是现场。
 - **`existed` 可能是候选区条目，不是已发布种子（2026-12-03）**：pthome 285413 的“该种子已存在”实际是 `offers.php` 候选，不是正式种子；遇到 `existed` 先查 `offers.php?search=` 和 `details.php?id=`，候选也要下载目标种、核对 pieces 后挂回 qB，不能停在 `manual_check_pending`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。
-- 详细规则见 `doc/ARCHITECTURE.md`；运行数据与巡检见 `doc/OPERATIONS.md`；站点清单见 `doc/SITES.md`；未完成项见 `doc/ROADMAP.md`。按日期的审计和测试报告保留作证据，结论以最新一份为准；日常说明已经并进常驻文档，不再单独维护零散手册。
+- 详细规则见 `doc/ARCHITECTURE.md`；运行数据与巡检见 `doc/OPERATIONS.md`；站点清单见 `doc/SITES.md`；未完成项见 `doc/ROADMAP.md`；凭据风险见 `doc/PRIVACY.md`。按日期的审计、测试和收尾报告统一放 `doc/archive/`，只作当时证据；结论以现役文档和当前代码/运行态为准。

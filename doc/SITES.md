@@ -465,7 +465,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 **审核结束的三条**：city13 [88464](https://13city.org/details.php?id=88464)（波洛合集）和 [88256](https://13city.org/details.php?id=88256)（知否）页面已无审核标记，qB 分别只挂 city13 tracker、progress=1，已上传 5.6GB / 1.4GB；hdvideo [79086](https://hdvideo.top/details.php?id=79086)（侠女）页面也无审核标记，qB 已上传 227MB。三条都改 `reseeded`。
 
-**8 条 `verifying` 的直接原因（按种子记录）**：逐条拿当时的 announce URL 直接请求，hdvideo、ptzone、sbpt 的特定种子/入口回 `Banned Client, Please goto ... acceptable clients`，pthome 回 `Anti-Cheater`。这只说明那一次、那个种子/入口被拒，不等于站点整体封了 qBittorrent 5.3.0。2026-12-03 用同一批种子做 5.3.0 / 4.6.7 控制对比时，只有 star-space 的 4 条明确是“5.3.0 被拒、4.6.7 可用”；hdvideo、ptzone、sbpt、凤凰没有复现成版本差异，pthome 对两个客户端都回 `Anti-Cheater`。之后不要再按站点整体迁移客户端，只按具体种子和 tracker 入口记录 `published_checking_seed`。
+**当时 8 条 `verifying` 的直接原因（按种子记录）**：逐条拿当时的 announce URL 直接请求，hdvideo、ptzone、sbpt 的特定种子/入口回 `Banned Client, Please goto ... acceptable clients`，pthome 回 `Anti-Cheater`。这只说明那一次、那个种子/入口被拒，不等于站点整体封了 qBittorrent 5.3.0。2026-12-03 用同一批种子做 5.3.0 / 4.6.7 控制对比时，只有 star-space 的 4 条明确是“5.3.0 被拒、4.6.7 可用”；hdvideo、ptzone、sbpt、凤凰没有复现成版本差异，pthome 对两个客户端都回 `Anti-Cheater`。之后不要再按站点整体迁移客户端，只按具体种子和 tracker 入口记录 `published_checking_seed`。
 
 **旧草稿清理**：22 条 note 命中“旧草稿 / 批量测试清理”的 `failed` 改成 `skipped`，`failed` 从 47 降到 23。`skipped` 只表示这轮不自动发，不是站点拒绝；要发仍要重新生成草稿。
 
@@ -899,7 +899,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 类型 | 站点 | 结论 | 处理 |
 | --- | --- | --- | --- |
 | 账号没有发布权限 | hdsky、pter、hdarea、hhanclub、btschool 等 29 站，另有 ttg、ptt、hudbt、hdclone | 页面提示“没有发布种子的权限”（ttg、ptt 的写法都收进权限词表，ptt 是板块级） | 只停发种，辅种保留；权限不是代码能解决的 |
-| 动态上传界面 | hdcity、mypt、rousi、haoxue | 两段式表单 / 时段限制 + 人机验证 / 单页应用走 JSON 接口 | 当前版本不支持静态表单；rousi 已接 `bsend upload-api` 和转种流水线 SPA 准备/提交（默认只读，`--apply` 才 POST），2026-12-03 Bitter Moon 真实提交 201（[10571](https://rousi.pro/torrents/10571)，待审）；二段字段与建种接口需真实浏览器核对；haoxue 2026-11-27 已走站点接口真发一条，是否长期维护浏览器提交流程见 ROADMAP |
+| 动态上传界面 | hdcity、mypt、rousi、haoxue | 两段式表单 / 时段限制 + 人机验证 / 单页应用走 JSON 接口 | hdcity、mypt 仍不能按静态表单直接发；rousi 已接 `bsend upload-api` 和转种流水线 SPA 准备/提交（默认只读，`--apply` 才 POST），2026-12-03 Bitter Moon 真实提交 201（[10571](https://rousi.pro/torrents/10571)，待审）；haoxue 2026-11-27 已走站点接口真发一条，是否长期维护浏览器提交流程见 ROADMAP |
 | 连接不通 | hdclone、hudbt、u2、shadow、piggo、tu88 | 权限 / 登录墙 / 会话失效 / 需验证码 | 留在整站暂停；freefarm 的镜像入口都活、都已登录，单列下行 |
 | 镜像双入口 | freefarm | `pt.0ff.cc` 和 `farmm.cc` 是同一站点的镜像，配置维持 `pt.0ff.cc`、不切 `farmm.cc`；两域都已登录 Schalkiii / UID 5481（LV1 User），62 控件静态表单 | 仍在 `pausedSites`，本轮不改 URL |
 | 类目不符 | haitang、kelu、vclib、nicept、ziran、soulvoice、musopia、dicmusic、xingtan | 曲艺、有声书、音乐、电子书；xingtan 是学术教材方向，无电影/剧集类目（书籍/PDF 类目 2026-11-27 手动发成一条 456304，见 2.8） | 影视只做提示，不算表单缺口 |

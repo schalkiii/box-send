@@ -1,0 +1,35 @@
+# 历史报告存档
+
+这里放按日期命名的审计、测试、洁癖和站点复盘，只作当时证据。现役结论看 `../README.md` 指向的文档；运行态用 `bsend status` / `bsend stats`，不要拿这里的数字当今天的状态。
+
+| 报告 | 当时讲什么 | 现在看哪里 |
+| --- | --- | --- |
+| `AUDIT-REPORT-2026-11-25.md` | 第一轮全仓审计，47 条问题 | 已关闭的看 `CHANGELOG.md`；未关闭的看 `../ROADMAP.md` |
+| `AUDIT-REPORT-2026-11-27.md` | 大拆分前审计，527 条测试 | 只作拆分前快照 |
+| `AUDIT-REPORT-2026-11-27-r2.md` | 11-27 复审，533 条测试 | 被 r3 取代 |
+| `AUDIT-REPORT-2026-11-27-r3.md` | 七维审计，S1–S7 建议 | 已完成项看 `CHANGELOG.md` |
+| `AUDIT-REPORT-2026-11-30.md` | 上传、锁、GUI 和工程规范审计 | 已完成项看 `CHANGELOG.md` |
+| `AUDIT-REPORT-2026-12-01.md` | 12-01 第一轮审计，A1–A8 | 被 r2 和 12-03 接续 |
+| `AUDIT-REPORT-2026-12-01-r2.md` | 12-01 第二轮审计，A1–A7 收口 | 被 12-03 接续 |
+| `AUDIT-REPORT-2026-12-03.md` | 12-03 审计，A1–A18，标签和肉丝接口 | 现役规则看 `../ARCHITECTURE.md`、`../SITES.md`、`../ROADMAP.md` |
+| `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
+| `NEAT-FREAK-2026-11-28.md` | 11-28 文档和证据路径对账 | 只作证据 |
+| `NEAT-FREAK-2026-11-30.md` | 11-30 知识收尾 | 只作证据 |
+| `NEAT-FREAK-2026-12-01.md` | 12-01 收尾和隐私/脚本清理 | 现役隐私看 `../PRIVACY.md` |
+| `NEAT-FREAK-2026-12-03.md` | 12-03 标签、qB 双实例和 lajidui 经验 | 长期经验已并入 `.workbuddy/memory/README.md` |
+| `SOFTWARE-IMPROVEMENT-2026-11-27.md` | 11-27 代码质量分支 | 只作证据 |
+| `SOFTWARE-IMPROVEMENT-2026-12-01.md` | 12-01 脚本和 Ruff 清零 | 只作证据 |
+| `SOFTWARE-IMPROVEMENT-2026-12-03.md` | 12-03 测试分支和问题清零 | 只作证据 |
+| `TEST-REPORT-2026-11-25.md` | 11-25 测试基线和补测 | 当前测试看 `../TESTING.md` |
+| `TEST-REPORT-2026-11-27.md` | 11-27 拆分和真实发种证据 | 当前测试看 `../TESTING.md` |
+| `SITE-REVIEW-2026-11-28.md` | 11-28 站点审核和收件箱复盘 | 当前站点状态看 `../SITES.md` |
+| `REVIEW-RECURRENCE-2026-11-28.md` | 审核退回原因复发复盘 | 现行规则看 `../SITES.md`、`../ARCHITECTURE.md` |
+| `COVERAGE-BENCH-2026-11-27.md` | 覆盖索引读写基准 | 结论已并入 `../ROADMAP.md` 的“不分片”说明 |
+| `CHANGELOG-DETAIL-2026-12-04.md` | 压缩前的逐条变更记录，含当时测试条数和站点细节 | 用户可见变化看 `../../CHANGELOG.md`；现役规则看 `../ARCHITECTURE.md`、`../SITES.md` |
+
+## 使用边界
+
+- 这些报告里的“当前”“现在”都指报告日期，不是今天。
+- 报告里的测试条数、站点审核状态、覆盖数量只代表当时快照。
+- 需要查一件事的来龙去脉时看这里；需要判断现在能不能发、该跑什么命令时，看 `../README.md` 指向的现役文档。
+- 报告里的 `artifacts/...` 路径是当时的证据位置，目录已在 2026-12-01 按用户确认删除，不能按原路径查找。
