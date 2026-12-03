@@ -271,9 +271,11 @@ qB 校验 100%、目标站 tracker 在、站点同伴表看到当前账号，才
 
 multipart 字段是 `category_id`、`title`、`subtitle`、`description`、`media_info`、`anonymous`、可选的 IMDb/TMDB/豆瓣 id、`screenshots`（多文件）、`torrent_file`。`facet_selections` 按前端真实写法发**重复分片**，每片一个 `{"facet_id":"genre","option_keys":["科幻"]}`；`genre` 是中文 key，`region` / `resolution` 是英文 id。请求头带 `X-CSRF-Token`、`Idempotency-Key` 和 `Accept`，CSRF 只放内存，`Debug` 不输出。
 
-CLI 是 `bsend upload-api`：默认只检查，`--apply` 才真发；`--facet key=value` 可重复。转种流水线也已接入：`reseed/spa.rs` 在 `preflight`/`reseed` 里按 `apiKeyStyle=peergo` 走同一套准备和提交，分类按标题/简介推断（电影/电视剧/纪录片/综艺），必填 facet 从豆瓣类型行、制片国家行、标题/MediaInfo 分辨率推断；最终简介第一张图当封面、其余下载成 `screenshots`（最多 6 张），提交时写临时 `.torrent` 并跑本地硬校验。发后用接口回包 id 生成详情页和 `/api/v1/torrents/{id}/download`，不再用普通 NexusPHP 详情页找下载链接。
+CLI 是 `bsend upload-api`：默认只检查，`--apply` 才真发；`--facet key=value` 可重复。转种流水线也已接入：`reseed/spa.rs` 在 `preflight`/`reseed` 里按 `apiKeyStyle=peergo` 走同一套准备和提交，分类按标题/简介推断（电影/电视剧/纪录片/综艺）。必填 facet 从豆瓣类型行、制片国家行、标题/MediaInfo 分辨率推断；电影还有一组 `requirement_group=source`，`source-medium` / `release-type` 各自 `required=false`，但整组必须选一个，`infer_source_requirement` 按标题/简介选 `blu-ray` / `uhd-blu-ray` / `web-dl` / `hdtv` / `dvdrip` / `cam`，认不出落 `other`。最终简介里的图片全部按顺序下载成 `screenshots`（最多 6 张），第一张就是封面，不删除；提交时写临时 `.torrent` 并跑本地硬校验。发后用接口回包 id 生成详情页和 `/api/v1/torrents/{id}/download`，不再用普通 NexusPHP 详情页找下载链接。
 
-真实 POST 踩到两个接口层问题。第一，源种外层带 `comment`、`created by`、`creation date` 时，接口回 HTTP 400 `invalid_torrent_submission`；排除了 BBCode 和 `info.source` 大小写后，确认是这些外站字段，提交前用 `torrent_rewrite::keep_only_announce_and_info` 只保留 `announce` + `info`，info 原字节不动，info hash 不变。第二，清理后接口回 HTTP 409 `torrent_already_exists`（“相同 swarm 或相同原始对象已经提交”）；公开搜索 `Poirot` / `大侦探波洛` / `Agatha Christies Poirot` 都是 0 条，`FRDS` 981 条按 294,270,271,759 字节过滤无命中，当前账号提交记录为空，tracker 对该 hash 回 `torrent not registered`，因此“同内容对象”可能在站内未公开/待审队列，程序只落 `review_pending`，不重投、不伪造详情页。`preflight` 对 Poirot 草稿只读通过，真实 POST 已发到接口。
+真实提交前还有几层结构要求。上传种子只保留 `announce`、`announce-list` 和 `info`；`announce-list` 按站点自己的形状补两级（HTTPS + `wss://`），`info` 里的 `entropy`、`ttg_tag`、`x_cross_seed` 等外站字段删掉。标题直接用种子 `info.name` 原样，不能把 `5.1`、`H.265` 拆成 `5 1`、`H 265`；`info.source` 用站内新种常见的 `ROUSI`。2026-12-03 用 Bitter Moon 草稿真实提交 HTTP 201，站点 id [10571](https://rousi.pro/torrents/10571)，state=`pending_review`，4 张截图、29 文件、40.3 GB；qB 已加入并校验 100%，tracker 还没回包。Coraline、Kim Sohee、Poirot 的 409 `torrent_already_exists` 是站内已有同 swarm/原始对象，公开搜索和当前账号 `/me/torrent-submissions` 都找不到，程序落待人工核对，不重投、不伪造详情页。
+
+审核回访也按 SPA 走：`followup` 遇到 `apiKeyStyle=peergo` 时读 `/api/v1/torrents/{id}` 的 `state`，`pending_review` 记等审核，`published` 才算审完并从 `/api/v1/torrents/{id}/download` 下载种子挂回 qB，`rejected` 记审核没过，`deleted` 记站上已没有；不去解析 SPA 外壳 HTML，也不把“页面没有审核字样”当成通过。
 
 ## 6. 一个种子只挂一个站点
 

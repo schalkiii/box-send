@@ -34,13 +34,30 @@ pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
     }
 }
 
+/// 已知的站点单片上限。肉丝 2026-12-03 新上传实测：32 MiB 源种连同
+/// `announce-list` 仍回 HTTP 400；站内新种以 8/16 MiB 为主，先按 16 MiB 重建。
+pub fn piece_size_limit_for_site(site_id: &str) -> Option<u64> {
+    match site_id {
+        "rousi" => Some(16 * 1024 * 1024),
+        _ => None,
+    }
+}
+
+/// 需要重建分片时使用的目标分片大小。肉丝按 16 MiB 重建后提交。
+pub fn rebuild_piece_size_for_site(site_id: &str) -> u64 {
+    match site_id {
+        "rousi" => 16 * 1024 * 1024,
+        _ => REBUILD_PIECE_SIZE,
+    }
+}
+
 /// 目标站 `info.source` 的写法。多数站直接用站点 id；lajidui 的站规要求完整
 /// `[pt.lajidui.top] lajidui`，实测按这个值上传才和站点自己的种子标记一致。
 pub fn source_tag_for_site(site_id: &str) -> String {
     match site_id {
         "lajidui" => "[pt.lajidui.top] lajidui".to_string(),
-        // 肉丝站内大种的 info.source 是 ROUSI，这里保持大写以对齐站内习惯；
-        // 但实测大小写不是 HTTP 400 的原因，400 来自外层 comment / created by / creation date。
+        // 肉丝站内 2026-12-03 新种以 `ROUSI` 为主（id 10551 等）；Bitter Moon
+        // 用这个值真实提交成功（id 10571），不要再换成会改 hash 的其他写法。
         "rousi" => "ROUSI".to_string(),
         _ => site_id.to_string(),
     }
@@ -53,6 +70,13 @@ pub fn v1_piece_count(data: &[u8]) -> Option<usize> {
         return None;
     }
     Some(pieces.len() / 20)
+}
+
+/// 源种 v1 `piece length`（字节）。缺这个键或不是正整数返回 None。
+pub fn v1_piece_length(data: &[u8]) -> Option<u64> {
+    bencode::info_int(data, "piece length")
+        .filter(|value| *value > 0)
+        .map(|value| value as u64)
 }
 
 /// 改写结果。
@@ -145,6 +169,11 @@ fn rewrite_info(
     for ent in &entries {
         match ent.key.as_str() {
             "source" => {
+                if source_tag.is_empty() {
+                    // 目标是不要 source 的站：把源种里的外站标记也一起删掉。
+                    source_written = true;
+                    continue;
+                }
                 write_str_entry(&mut out, "source", source_tag.as_bytes());
                 source_written = true;
             }
@@ -158,6 +187,9 @@ fn rewrite_info(
                 write_str_entry(&mut out, "pieces", pr.pieces);
                 pieces_written = true;
             }
+            // 外站塞进 info 的非标准字段：`entropy` 之外，1PTBA 这类源站还会带
+            // `ttg_tag`。肉丝只认标准私有 v1 字段，这些一律丢掉。
+            "entropy" | "ttg_tag" | "x_cross_seed" => continue,
             _ => out.extend_from_slice(&info_bytes[ent.key_start..ent.val_end]),
         }
     }
@@ -169,16 +201,19 @@ fn rewrite_info(
             write_str_entry(&mut out, "pieces", pr.pieces);
         }
     }
-    if !source_written {
+    if !source_written && !source_tag.is_empty() {
         write_str_entry(&mut out, "source", source_tag.as_bytes());
     }
     out.push(b'e');
     Ok(out)
 }
 
-/// 只保留 `announce` 和 `info`，丢掉 `comment`、`created by`、`creation date`
-/// 等外层字段。肉丝接口会把外站 `comment` 当非法内容拒绝（HTTP 400
+/// 只保留 `announce`、`announce-list` 和 `info`，丢掉 `comment`、`created by`、
+/// `creation date` 等外层字段。肉丝接口会把外站 `comment` 当非法内容拒绝（HTTP 400
 /// `invalid_torrent_submission`）；`info` 原字节不动，所以 info hash 不变。
+///
+/// 肉丝站内每个种子都带两级 `announce-list`：第一级 HTTPS，第二级 WSS。上传的
+/// 种子缺这个列表时接口同样回 HTTP 400，所以这里按 `announce` 补一份。
 pub fn keep_only_announce_and_info(src: &[u8]) -> Result<Vec<u8>> {
     let (info_s, info_e) = bencode::info_range(src).context("源种缺 info 字典")?;
     let entries = scan_dict(src, 0, src.len())?;
@@ -187,6 +222,16 @@ pub fn keep_only_announce_and_info(src: &[u8]) -> Result<Vec<u8>> {
     if let Some(announce) = value_bytes(src, &entries, "announce") {
         out.extend_from_slice(b"8:announce");
         out.extend_from_slice(announce);
+        if let Some(wss) = websocket_announce(announce) {
+            // announce-list: [[announce], [wss]]
+            out.extend_from_slice(b"13:announce-listll");
+            out.extend_from_slice(announce);
+            out.extend_from_slice(b"el");
+            out.extend_from_slice(format!("{}:", wss.len()).as_bytes());
+            out.extend_from_slice(wss.as_bytes());
+            out.extend_from_slice(b"ee");
+            out.extend_from_slice(b"8:encoding5:UTF-8");
+        }
     }
     out.extend_from_slice(b"4:info");
     out.extend_from_slice(&src[info_s..info_e]);
@@ -196,6 +241,24 @@ pub fn keep_only_announce_and_info(src: &[u8]) -> Result<Vec<u8>> {
         "清理外层字段后 info hash 变了"
     );
     Ok(out)
+}
+
+/// 把 HTTP(S) announce 换成同 host 的 WebSocket 地址；肉丝的上传校验要求
+/// `announce-list` 里有 `wss://` 这一级。
+fn websocket_announce(announce: &[u8]) -> Option<String> {
+    let colon = announce.iter().position(|b| *b == b':')?;
+    let len: usize = std::str::from_utf8(&announce[..colon]).ok()?.parse().ok()?;
+    let value = announce.get(colon + 1..colon + 1 + len)?;
+    let announce = std::str::from_utf8(value).ok()?;
+    if let Some(rest) = announce.strip_prefix("https://") {
+        Some(format!("wss://{rest}"))
+    } else if let Some(rest) = announce.strip_prefix("http://") {
+        Some(format!("ws://{rest}"))
+    } else if announce.starts_with("wss://") || announce.starts_with("ws://") {
+        Some(announce.to_string())
+    } else {
+        None
+    }
 }
 
 /// 字节级改写：保留素材字节，换 announce、删 announce-list、注入 info.source。
@@ -219,7 +282,8 @@ fn rewrite_for_target_inner(
     let announce = announce.trim();
     let source_tag = source_tag.trim();
     anyhow::ensure!(!announce.is_empty(), "目标站 announce 不能为空");
-    anyhow::ensure!(!source_tag.is_empty(), "info.source 站点标记不能为空");
+    // 空值表示不写 `info.source`；肉丝当前用 `ROUSI`，这个分支留给以后确认
+    // 不接受 source 的接口，避免再次为“要不要 source”单独改函数签名。
 
     // ---- 定位外层字典与 info 区间，抓取素材原字节用于改后比对 ----
     let (info_s, info_e) = bencode::info_range(src).context("源种缺 info 字典")?;
@@ -366,7 +430,7 @@ pub fn rewrite_for_target_with_piece_rebuild(
     );
 
     log(&format!(
-        "源种片数超过站点上限，按 {} MiB 重建分片：{} 个文件，{} 字节，预计 {} 片（上限 {}）",
+        "源种分片规则超过站点上限，按 {} MiB 重建分片：{} 个文件，{} 字节，预计 {} 片（上限 {}）",
         piece_size / (1024 * 1024),
         files.len(),
         total_size,
@@ -579,14 +643,14 @@ mod tests {
         let mut out = Vec::new();
         out.push(b'd');
         t_str(&mut out, "announce");
-        t_str(&mut out, "http://src.example/announce?passkey=AAA");
+        t_str(&mut out, "https://src.example/announce?passkey=AAA");
         let mut alist = Vec::new();
         alist.push(b'l');
         alist.push(b'l');
-        t_str(&mut alist, "http://src.example/announce?passkey=AAA");
+        t_str(&mut alist, "https://src.example/announce?passkey=AAA");
         alist.push(b'e');
         alist.push(b'l');
-        t_str(&mut alist, "http://src2.example/announce?passkey=BBB");
+        t_str(&mut alist, "https://src2.example/announce?passkey=BBB");
         alist.push(b'e');
         alist.push(b'e');
         t_str(&mut out, "announce-list");
@@ -618,10 +682,15 @@ mod tests {
     fn lajidui_piece_limit_and_source_tag_are_explicit() {
         assert_eq!(piece_limit_for_site("lajidui"), Some(24_576));
         assert_eq!(piece_limit_for_site("qilin"), None);
+        assert_eq!(piece_size_limit_for_site("rousi"), Some(16 * 1024 * 1024));
+        assert_eq!(piece_size_limit_for_site("qilin"), None);
+        assert_eq!(rebuild_piece_size_for_site("rousi"), 16 * 1024 * 1024);
+        assert_eq!(rebuild_piece_size_for_site("lajidui"), REBUILD_PIECE_SIZE);
         assert_eq!(source_tag_for_site("lajidui"), "[pt.lajidui.top] lajidui");
         assert_eq!(source_tag_for_site("rousi"), "ROUSI");
         assert_eq!(source_tag_for_site("qilin"), "qilin");
         assert_eq!(v1_piece_count(&source_torrent()), Some(1));
+        assert_eq!(v1_piece_length(&source_torrent()), Some(262_144));
     }
 
     #[test]
@@ -640,9 +709,49 @@ mod tests {
         assert_eq!(bencode::info_hash_v1(&clean), bencode::info_hash_v1(&src));
         assert_eq!(
             scan_dict_safe(&clean),
-            vec!["announce".to_string(), "info".to_string()]
+            vec![
+                "announce".to_string(),
+                "announce-list".to_string(),
+                "encoding".to_string(),
+                "info".to_string()
+            ]
         );
         assert!(!clean.windows(7).any(|w| w == b"comment"));
+        assert!(clean.windows(3).any(|w| w == b"wss"));
+    }
+
+    #[test]
+    fn rewrite_drops_ttg_tag_from_foreign_info() {
+        let src = source_torrent();
+        let (_, info_e) = bencode::info_range(&src).unwrap();
+        let mut dirty = src[..info_e - 1].to_vec();
+        dirty.extend_from_slice(b"7:ttg_tag3:abc");
+        dirty.push(b'e');
+        dirty.extend_from_slice(&src[info_e..]);
+
+        let out = rewrite_for_target(&dirty, "https://rousi.pro/tracker/KEY/announce", "ROUSI")
+            .expect("改写应成功");
+        assert!(!out.data.windows(7).any(|w| w == b"ttg_tag"));
+    }
+
+    #[test]
+    fn rewrite_drops_nonstandard_entropy_but_keeps_pieces() {
+        let src = source_torrent();
+        let (_, info_e) = bencode::info_range(&src).unwrap();
+        let mut dirty = src[..info_e - 1].to_vec();
+        dirty.extend_from_slice(b"7:entropy5:abcde");
+        dirty.push(b'e');
+        dirty.extend_from_slice(&src[info_e..]);
+
+        let out = rewrite_for_target(&dirty, "https://rousi.pro/tracker/KEY/announce", "ROUSI")
+            .expect("改写应成功");
+        assert!(!out.data.windows(7).any(|w| w == b"entropy"));
+        assert_eq!(v1_piece_count(&out.data), Some(1));
+        assert!(
+            out.data.windows(5).any(|w| w == b"ROUSI"),
+            "{}",
+            String::from_utf8_lossy(&out.data)
+        );
     }
 
     #[test]

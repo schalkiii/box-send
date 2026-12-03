@@ -19,7 +19,7 @@ use crate::coverage::{
 };
 use crate::index::{ContentIndex, CoverageStatus};
 use crate::qbittorrent::QBittorrent;
-use crate::reseed::{adapter_for, pull_with_data};
+use crate::reseed::{adapter_for, pull_with_data, spa};
 use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, ReviewMark, TorrentPage};
 use crate::throttle::{BudgetKind, SiteThrottle};
 
@@ -97,6 +97,24 @@ pub enum Action {
 /// 老记录没有存旧退审文案时的宽限期：青蛙会把历史退审横幅一直留在详情页，
 /// 这期间看到同一条旧文案不算新的审核结论。
 const REVIEW_FIX_GRACE_SECS: i64 = 24 * 3600;
+
+/// 详情页解析出的审核标记 → 回访看到的情况。
+fn seen_from_mark(mark: Option<(ReviewMark, String)>) -> Seen {
+    match mark {
+        Some((ReviewMark::Pending, why)) => Seen::Pending(why),
+        Some((ReviewMark::Rejected, why)) => Seen::Rejected(why),
+        Some((ReviewMark::Approved, why)) => Seen::Approved(why),
+        None => Seen::Clear,
+    }
+}
+
+/// 抓详情页/接口失败 → 回访看到的情况；只有明确的“没有这条”才算 Gone。
+fn seen_from_error(error: anyhow::Error) -> Seen {
+    match error.downcast_ref::<NoSuchTorrent>() {
+        Some(ns) => Seen::Gone(ns.what.clone()),
+        None => Seen::Unreachable(format!("{error:#}")),
+    }
+}
 
 /// 看到的情况 → 要做的事。纯函数。
 ///
@@ -470,17 +488,27 @@ pub fn recheck_reviews(
             summary.no_budget += 1;
             continue;
         }
-        let fetched = tgt.fetch_torrent_page_marked(&url);
+        // SPA 站点（肉丝）的详情页是前端壳，HTML 里没有审核标记；审核状态
+        // 只能从接口 `state` 读，审核通过后的下载也走 `/api/v1/.../download`。
+        let spa_target = cfg
+            .site_conf(&site)
+            .and_then(|site| site.api_key_style.as_deref())
+            == Some("peergo");
+        let mut page_for_settle: Option<TorrentPage> = None;
         summary.checked += 1;
-        let seen = match &fetched {
-            Ok((_, Some((ReviewMark::Pending, why)))) => Seen::Pending(why.clone()),
-            Ok((_, Some((ReviewMark::Rejected, why)))) => Seen::Rejected(why.clone()),
-            Ok((_, Some((ReviewMark::Approved, why)))) => Seen::Approved(why.clone()),
-            Ok((_, None)) => Seen::Clear,
-            Err(e) => match e.downcast_ref::<NoSuchTorrent>() {
-                Some(ns) => Seen::Gone(ns.what.clone()),
-                None => Seen::Unreachable(format!("{e:#}")),
-            },
+        let seen = if spa_target {
+            match spa::review_mark(cfg, &site, &url) {
+                Ok(mark) => seen_from_mark(mark),
+                Err(e) => seen_from_error(e),
+            }
+        } else {
+            match tgt.fetch_torrent_page_marked(&url) {
+                Ok((page, mark)) => {
+                    page_for_settle = Some(page);
+                    seen_from_mark(mark)
+                }
+                Err(e) => seen_from_error(e),
+            }
         };
         let (review_fixed_at, review_fixed_reason) = index
             .contents
@@ -520,7 +548,47 @@ pub fn recheck_reviews(
                 }
             }
             Action::Settle => {
-                let Ok((page, _)) = &fetched else {
+                if spa_target {
+                    if opts.dry_run {
+                        summary.would_settle += 1;
+                        continue;
+                    }
+                    if !throttle.acquire(&site, BudgetKind::Search) {
+                        log(&format!(
+                            "{site}：审核已通过，但这一轮没领到下载额度，下次再挂回（{name}）"
+                        ));
+                        summary.no_budget += 1;
+                        continue;
+                    }
+                    let tdata = match spa::download_for_detail(cfg, &site, &url) {
+                        Ok(data) => data,
+                        Err(e) => {
+                            log(&format!(
+                                "审核已通过，但站点种子下载失败，格子先不动（{name} → {site}）：{e:#}"
+                            ));
+                            summary.errors += 1;
+                            continue;
+                        }
+                    };
+                    match pull_with_data(cfg, qb, &site, &url, Some(&key), &tdata, index, log) {
+                        Ok((status, note)) => {
+                            log(&format!(
+                                "审核已通过，站点种子已挂回 qB（{}：{note}）",
+                                status.label()
+                            ));
+                            summary.settled += 1;
+                            dirty = true;
+                        }
+                        Err(e) => {
+                            log(&format!(
+                                "审核已通过，但挂回 qB 失败，格子先不动（{name} → {site}）：{e:#}"
+                            ));
+                            summary.errors += 1;
+                        }
+                    }
+                    continue;
+                }
+                let Some(page) = page_for_settle.as_ref() else {
                     summary.errors += 1;
                     if !opts.dry_run {
                         dirty |= touch_review_check(index, &key, &site, now_unix());
