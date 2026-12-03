@@ -10,9 +10,47 @@
 //!
 //! 本模块只做纯字节变换与断言，不连下载器、不连站点。
 
+use std::fs::File;
+use std::io::{BufReader, Read};
+use std::path::{Component, Path, PathBuf};
+
 use anyhow::{bail, Context, Result};
+use sha1::{Digest as _, Sha1};
 
 use crate::bencode;
+
+/// 目标站嫌片数过多时使用的重建分片大小（8 MiB）。只在源种片数超过站点上限时启用；
+/// 正常转种仍原样保留源种 pieces，不能无条件重算。
+pub const REBUILD_PIECE_SIZE: u64 = 8 * 1024 * 1024;
+
+/// 已知的站点片数上限。只有实测过、且知道具体数字的站才放进来；
+/// 没证据的站返回 None，继续保留源 pieces，不能凭猜测改分片。
+pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
+    match site_id {
+        // lajidui 实测：24,576 片上限，超过回 `Too many pieces`。
+        // 2026-12-03 用 8 MiB / 13,864 片的《迷失》验证站点接受。
+        "lajidui" => Some(24_576),
+        _ => None,
+    }
+}
+
+/// 目标站 `info.source` 的写法。多数站直接用站点 id；lajidui 的站规要求完整
+/// `[pt.lajidui.top] lajidui`，实测按这个值上传才和站点自己的种子标记一致。
+pub fn source_tag_for_site(site_id: &str) -> String {
+    match site_id {
+        "lajidui" => "[pt.lajidui.top] lajidui".to_string(),
+        _ => site_id.to_string(),
+    }
+}
+
+/// 源种 v1 `pieces` 的片数（不是 pieces 指纹）。v2-only / 缺 pieces 返回 None。
+pub fn v1_piece_count(data: &[u8]) -> Option<usize> {
+    let pieces = bencode::pieces(data)?;
+    if pieces.is_empty() || pieces.len() % 20 != 0 {
+        return None;
+    }
+    Some(pieces.len() / 20)
+}
 
 /// 改写结果。
 #[derive(Debug)]
@@ -74,20 +112,58 @@ fn write_str_entry(out: &mut Vec<u8>, key: &str, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
-/// 改写 info 字典：保留原有条目原字节，仅替换/注入 `source`。
-fn rewrite_info(info_bytes: &[u8], source_tag: &str) -> Result<Vec<u8>> {
+fn write_int_entry(out: &mut Vec<u8>, key: &str, value: u64) {
+    out.extend_from_slice(format!("{}:", key.len()).as_bytes());
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(format!("i{value}e").as_bytes());
+}
+
+/// 需要替换的分片信息。正常转种传 None；只有超片数兜底才传 Some。
+struct PieceRewrite<'a> {
+    piece_length: u64,
+    pieces: &'a [u8],
+}
+
+/// 改写 info 字典：保留原有条目原字节，仅替换/注入 `source`；需要重建分片时，
+/// 同时替换 `piece length` 和 `pieces`，其余 `files` / `name` 等素材字节保持原样。
+fn rewrite_info(
+    info_bytes: &[u8],
+    source_tag: &str,
+    piece_rewrite: Option<&PieceRewrite<'_>>,
+) -> Result<Vec<u8>> {
     // 入参已是 info 字典切片（以 d 开头、e 结尾），直接扫描一层条目
     let entries = scan_dict(info_bytes, 0, info_bytes.len())?;
 
-    let mut out = Vec::with_capacity(info_bytes.len() + source_tag.len() + 16);
+    let mut out = Vec::with_capacity(info_bytes.len() + source_tag.len() + 64);
     out.push(b'd');
     let mut source_written = false;
+    let mut piece_length_written = false;
+    let mut pieces_written = false;
     for ent in &entries {
-        if ent.key == "source" {
-            write_str_entry(&mut out, "source", source_tag.as_bytes());
-            source_written = true;
-        } else {
-            out.extend_from_slice(&info_bytes[ent.key_start..ent.val_end]);
+        match ent.key.as_str() {
+            "source" => {
+                write_str_entry(&mut out, "source", source_tag.as_bytes());
+                source_written = true;
+            }
+            "piece length" if piece_rewrite.is_some() => {
+                let pr = piece_rewrite.expect("piece_rewrite is Some");
+                write_int_entry(&mut out, "piece length", pr.piece_length);
+                piece_length_written = true;
+            }
+            "pieces" if piece_rewrite.is_some() => {
+                let pr = piece_rewrite.expect("piece_rewrite is Some");
+                write_str_entry(&mut out, "pieces", pr.pieces);
+                pieces_written = true;
+            }
+            _ => out.extend_from_slice(&info_bytes[ent.key_start..ent.val_end]),
+        }
+    }
+    if let Some(pr) = piece_rewrite {
+        if !piece_length_written {
+            write_int_entry(&mut out, "piece length", pr.piece_length);
+        }
+        if !pieces_written {
+            write_str_entry(&mut out, "pieces", pr.pieces);
         }
     }
     if !source_written {
@@ -105,6 +181,15 @@ pub fn rewrite_for_target(
     src: &[u8],
     announce: &str,
     source_tag: &str,
+) -> Result<RewrittenTorrent> {
+    rewrite_for_target_inner(src, announce, source_tag, None)
+}
+
+fn rewrite_for_target_inner(
+    src: &[u8],
+    announce: &str,
+    source_tag: &str,
+    piece_rewrite: Option<&PieceRewrite<'_>>,
 ) -> Result<RewrittenTorrent> {
     let announce = announce.trim();
     let source_tag = source_tag.trim();
@@ -126,7 +211,7 @@ pub fn rewrite_for_target(
     let old_hash = bencode::info_hash_v1(src).context("源种 info hash 计算失败")?;
 
     // ---- 拼新 info 字节 ----
-    let new_info = rewrite_info(&src[info_s..info_e], source_tag)?;
+    let new_info = rewrite_info(&src[info_s..info_e], source_tag, piece_rewrite)?;
 
     // ---- 拼外层字典：announce 换目标站唯一一条；announce-list 删除；info 换新字节 ----
     let mut out = Vec::with_capacity(src.len() + new_info.len() + announce.len() + 32);
@@ -153,7 +238,24 @@ pub fn rewrite_for_target(
     let (n_info_s, n_info_e) = bencode::info_range(&out).context("改写后 info 区间解析失败")?;
     let new_entries = scan_dict(&out, n_info_s, n_info_e)?;
     let new_pieces = value_bytes(&out, &new_entries, "pieces").context("改写后缺 pieces")?;
-    if new_pieces != orig_pieces {
+    if let Some(pr) = piece_rewrite {
+        let mut expected_pieces = Vec::with_capacity(pr.pieces.len() + 8);
+        expected_pieces.extend_from_slice(format!("{}:", pr.pieces.len()).as_bytes());
+        expected_pieces.extend_from_slice(pr.pieces);
+        if new_pieces != expected_pieces.as_slice() {
+            bail!(
+                "重建分片：改写后 info.pieces 字节与重建结果不一致，中止（重建 {} 字节，改写后 {} 字节）",
+                expected_pieces.len(),
+                new_pieces.len()
+            );
+        }
+        let new_pl =
+            value_bytes(&out, &new_entries, "piece length").context("改写后缺 piece length")?;
+        let expected_pl = format!("i{}e", pr.piece_length);
+        if new_pl != expected_pl.as_bytes() {
+            bail!("重建分片：改写后 info['piece length'] 字节与重建值不一致，中止");
+        }
+    } else if new_pieces != orig_pieces {
         bail!("单 tracker 策略：改写后 info.pieces 字节与源种不一致，中止");
     }
     if let Some(orig_files) = &orig_files {
@@ -168,11 +270,13 @@ pub fn rewrite_for_target(
             bail!("单 tracker 策略：改写后 info.name 字节与源种不一致，中止");
         }
     }
-    if let Some(orig_pl) = &orig_piece_len {
-        let new_pl =
-            value_bytes(&out, &new_entries, "piece length").context("改写后缺 piece length")?;
-        if new_pl != orig_pl.as_slice() {
-            bail!("单 tracker 策略：改写后 info['piece length'] 字节与源种不一致，中止");
+    if piece_rewrite.is_none() {
+        if let Some(orig_pl) = &orig_piece_len {
+            let new_pl =
+                value_bytes(&out, &new_entries, "piece length").context("改写后缺 piece length")?;
+            if new_pl != orig_pl.as_slice() {
+                bail!("单 tracker 策略：改写后 info['piece length'] 字节与源种不一致，中止");
+            }
         }
     }
 
@@ -186,6 +290,172 @@ pub fn rewrite_for_target(
         old_hash,
         new_hash,
     })
+}
+
+/// 超片数兜底：按本地文件重新计算 pieces，再按目标站规则改写 announce / source。
+///
+/// `save_path` 是 qB 里这个源种保存目录；`file_list` 里的根目录名会接在它后面。
+/// 只在调用方确认源片数超过 `max_piece_count` 后调用，正常转种不要走这里。
+pub fn rewrite_for_target_with_piece_rebuild(
+    src: &[u8],
+    announce: &str,
+    source_tag: &str,
+    save_path: &Path,
+    piece_size: u64,
+    max_piece_count: usize,
+    log: &mut dyn FnMut(&str),
+) -> Result<RewrittenTorrent> {
+    anyhow::ensure!(
+        piece_size >= 16 * 1024 && piece_size.is_power_of_two(),
+        "重建分片大小必须是 16 KiB 以上的 2 的幂：{piece_size}"
+    );
+    anyhow::ensure!(max_piece_count > 0, "站点片数上限不能为 0");
+    anyhow::ensure!(
+        save_path.is_dir(),
+        "源种保存目录不存在：{}",
+        save_path.display()
+    );
+
+    let files = bencode::file_list(src).context("源种缺可解析的文件清单，无法重建分片")?;
+    anyhow::ensure!(!files.is_empty(), "源种文件清单为空，无法重建分片");
+    if files
+        .iter()
+        .any(|(path, _)| path.split('/').any(|part| part == ".pad"))
+    {
+        bail!("源种含 .pad padding（多半是 hybrid 种子），不能按文件清单重建分片");
+    }
+    let mut total_size = 0u64;
+    for (_, length) in &files {
+        let n =
+            u64::try_from(*length).with_context(|| format!("源种文件长度不是正数：{length}"))?;
+        total_size = total_size.checked_add(n).context("源种总大小溢出")?;
+    }
+    anyhow::ensure!(total_size > 0, "源种总大小为 0，无法重建分片");
+    let expected_pieces = total_size.div_ceil(piece_size);
+    anyhow::ensure!(
+        expected_pieces <= max_piece_count as u64,
+        "按 {} 字节分片重建后仍有 {} 片，超过站点上限 {} 片；拒绝上传",
+        piece_size,
+        expected_pieces,
+        max_piece_count
+    );
+
+    log(&format!(
+        "源种片数超过站点上限，按 {} MiB 重建分片：{} 个文件，{} 字节，预计 {} 片（上限 {}）",
+        piece_size / (1024 * 1024),
+        files.len(),
+        total_size,
+        expected_pieces,
+        max_piece_count
+    ));
+    let pieces = hash_pieces_from_files(save_path, &files, total_size, piece_size, log)?;
+    anyhow::ensure!(
+        pieces.len() == expected_pieces as usize * 20,
+        "重建分片数不一致：期望 {} 片，实际 {} 片",
+        expected_pieces,
+        pieces.len() / 20
+    );
+
+    rewrite_for_target_inner(
+        src,
+        announce,
+        source_tag,
+        Some(&PieceRewrite {
+            piece_length: piece_size,
+            pieces: &pieces,
+        }),
+    )
+}
+
+fn safe_file_path(root: &Path, relative: &str) -> Result<PathBuf> {
+    let mut out = PathBuf::from(root);
+    for component in Path::new(relative).components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            _ => bail!(
+                "源种文件路径含非法段（{}）：{relative}",
+                component.as_os_str().to_string_lossy()
+            ),
+        }
+    }
+    Ok(out)
+}
+
+fn hash_pieces_from_files(
+    root: &Path,
+    files: &[(String, i64)],
+    total_size: u64,
+    piece_size: u64,
+    log: &mut dyn FnMut(&str),
+) -> Result<Vec<u8>> {
+    let expected_pieces = total_size.div_ceil(piece_size) as usize;
+    let mut pieces = Vec::with_capacity(expected_pieces * 20);
+    let mut hasher = Sha1::new();
+    let mut in_piece = 0u64;
+    let mut done = 0u64;
+    let mut last_log = 0u64;
+    let mut buf = vec![0u8; 1024 * 1024];
+
+    for (relative, length) in files {
+        let path = safe_file_path(root, relative)?;
+        let expected_len = u64::try_from(*length).context("源种文件长度不是正数")?;
+        let meta = std::fs::metadata(&path)
+            .with_context(|| format!("读取源文件失败：{}", path.display()))?;
+        anyhow::ensure!(meta.is_file(), "源文件不是普通文件：{}", path.display());
+        anyhow::ensure!(
+            meta.len() == expected_len,
+            "源文件大小与种子清单不一致：{}（清单 {} 字节，实际 {} 字节）",
+            path.display(),
+            expected_len,
+            meta.len()
+        );
+        let mut reader = BufReader::with_capacity(
+            1024 * 1024,
+            File::open(&path).with_context(|| format!("打开源文件失败：{}", path.display()))?,
+        );
+        let mut remaining = expected_len;
+        while remaining > 0 {
+            let room = piece_size - in_piece;
+            let want = remaining.min(room).min(buf.len() as u64) as usize;
+            let n = reader
+                .read(&mut buf[..want])
+                .with_context(|| format!("读取源文件失败：{}", path.display()))?;
+            anyhow::ensure!(
+                n > 0,
+                "源文件提前结束：{}（还差 {} 字节）",
+                path.display(),
+                remaining
+            );
+            hasher.update(&buf[..n]);
+            in_piece += n as u64;
+            remaining -= n as u64;
+            done += n as u64;
+            if in_piece == piece_size {
+                pieces.extend_from_slice(&hasher.finalize_reset());
+                in_piece = 0;
+            }
+            if done.saturating_sub(last_log) >= 10 * 1024 * 1024 * 1024 {
+                log(&format!(
+                    "重建分片进度：{:.1} / {:.1} GiB（{:.1}%）",
+                    done as f64 / (1024.0 * 1024.0 * 1024.0),
+                    total_size as f64 / (1024.0 * 1024.0 * 1024.0),
+                    done as f64 / total_size as f64 * 100.0
+                ));
+                last_log = done;
+            }
+        }
+    }
+    if in_piece > 0 {
+        pieces.extend_from_slice(&hasher.finalize());
+    }
+    anyhow::ensure!(
+        done == total_size,
+        "重建分片读取总量不一致：清单 {} 字节，实际读取 {} 字节",
+        total_size,
+        done
+    );
+    Ok(pieces)
 }
 
 /// 顶层是否含 `announce-list`（多站列表键）。
@@ -248,6 +518,7 @@ pub fn assert_single_tracker(data: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha1::{Digest, Sha1};
 
     fn t_str(out: &mut Vec<u8>, s: &str) {
         out.extend_from_slice(format!("{}:", s.len()).as_bytes());
@@ -300,6 +571,75 @@ mod tests {
         out.push(b'e');
         out.push(b'e');
         out
+    }
+
+    fn temp_tree(files: &[(&str, &[u8])]) -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("bsend-rebuild-test-{}-{stamp}", std::process::id()));
+        for (relative, bytes) in files {
+            let path = root.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn lajidui_piece_limit_and_source_tag_are_explicit() {
+        assert_eq!(piece_limit_for_site("lajidui"), Some(24_576));
+        assert_eq!(piece_limit_for_site("qilin"), None);
+        assert_eq!(source_tag_for_site("lajidui"), "[pt.lajidui.top] lajidui");
+        assert_eq!(source_tag_for_site("qilin"), "qilin");
+        assert_eq!(v1_piece_count(&source_torrent()), Some(1));
+    }
+
+    #[test]
+    fn hash_pieces_crosses_file_boundaries() {
+        let root = temp_tree(&[("a.bin", b"aaaaaaaaaa"), ("b.bin", b"bbbbbb")]);
+        let files = vec![("a.bin".to_string(), 10), ("b.bin".to_string(), 6)];
+        let mut log = |_: &str| {};
+        let pieces = hash_pieces_from_files(&root, &files, 16, 8, &mut log).unwrap();
+        assert_eq!(pieces.len(), 40);
+        assert_eq!(&pieces[..20], Sha1::digest(b"aaaaaaaa").as_slice());
+        assert_eq!(&pieces[20..], Sha1::digest(b"aabbbbbb").as_slice());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rebuild_replaces_pieces_and_keeps_file_list() {
+        let root = temp_tree(&[("Pack/a.mkv", &[b'x'; 100])]);
+        let src = source_torrent();
+        let mut log = |_: &str| {};
+        let out = rewrite_for_target_with_piece_rebuild(
+            &src,
+            "https://tgt.example/announce?passkey=ZZZ",
+            &source_tag_for_site("lajidui"),
+            &root,
+            16 * 1024,
+            24_576,
+            &mut log,
+        )
+        .unwrap();
+        assert_eq!(v1_piece_count(&out.data), Some(1));
+        assert_eq!(bencode::pieces(&out.data).unwrap().len(), 20);
+        assert!(out
+            .data
+            .windows("12:piece lengthi16384e".len())
+            .any(|w| w == b"12:piece lengthi16384e"));
+        assert_eq!(
+            info_source(&out.data).as_deref(),
+            Some("[pt.lajidui.top] lajidui")
+        );
+        assert_eq!(
+            bencode::file_list(&out.data),
+            bencode::file_list(&src),
+            "重建分片不能改文件清单"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -114,6 +114,8 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 
 `info.files`、`info.pieces`、`info.name`、`piece length` 这些决定“这是什么文件”的内容原样保留。这样本地已有的文件可以直接复用，不需要重新下载。
 
+例外只有目标站明确限制片数时：`piece_limit_for_site` 目前只给 `lajidui` 配了 24,576 片上限；源种超过上限时，`rewrite_for_target_with_piece_rebuild` 按 8 MiB 重读 qB 保存目录里的文件、重算 pieces，并保留文件清单和总大小。正常站、正常片数的种子仍走上面的原样保留路径，不能无条件重算。2026-12-03 已用 8 MiB / 13,864 片的《迷失》在 lajidui 实测通过（[86634](https://pt.lajidui.top/details.php?id=86634)）；muxuege 尚未实测，不能类推。
+
 `info.source` 是种子信息块里的来源标记，PT 站通常用它区分不同站的同内容种子。写入目标站的值以后，新种子的 info hash 会和源种子不同，qB 才能把两份种子同时挂住。
 
 少数站点在 `takeupload.php` 阶段会自己改写种子元信息（1ptba 已逐字节确认是把 `info.source` 写成 `[1ptba.com] 1PTBA.COM`；cspt、dubhe、ptsbao、crabpt、hdbao、tey、oshen、ptfans、itzmx、railgun、lemonhd 实测也出现 hash 差异，pieces 和 `info.name` 未变，但具体改写字段没有逐字节核对），此时站上返回的 hash 和本地构造的 hash 必然不同。挂回时不要求 hash 相等，只核对两件事：pieces 指纹一致、文件清单一致（比较时忽略首段根目录名）；标题不一致也放行，因为站点会按自己的规范改 `info.name`。`allows_target_hash_rewrite` 白名单只用于日志标注“该站已实测改写”，不是放行条件；pieces 或文件清单对不上就拒绝挂回，宁可落人工。
@@ -369,7 +371,7 @@ Windows 计划任务只给命令示例，不自动创建。需要常驻时用任
 | `review.rs` | 审核回访：等站点审核、审核没过、站上已找不到之后的收尾；发布后做种核验（qB progress + 目标 tracker + 站点同伴表） |
 | `matcher.rs` | `info hash`、pieces 指纹、名称判重 |
 | `bencode.rs` | 读取 `.torrent` 顶层结构，取 hash、文件清单和发布名 |
-| `torrent_rewrite.rs` | 单 tracker 种子改写，保留源种分片字节 |
+| `torrent_rewrite.rs` | 单 tracker 种子改写，正常保留源种分片；目标站有片数上限时按 8 MiB 重建 |
 | `layout.rs` / `manifest.rs` | 推送种子的落盘布局、逐文件清单指纹 |
 | `resolver.rs` | 源种定位：按已做种源站和源站名单找可用源种 |
 | `sites/nexusphp.rs` | NexusPHP 站点的搜索、表单解析、上传与审核标记 |

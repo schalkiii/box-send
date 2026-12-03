@@ -608,7 +608,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **没发成的两条**
 
-- **Lajidui《迷失 S01-S06》**：`takeupload.php` 回「Too many pieces」，未发布、未挂回；同站改发体积更小的《Coraline》BD50 成功。Lajidui 的覆盖格记 `failed`，不再反复重试这条大合集。
+- **Lajidui《迷失 S01-S06》**：2026-12-02 首次上传时 `takeupload.php` 回「Too many pieces」，未发布、未挂回；同站改发体积更小的《Coraline》BD50 成功。2026-12-03 已按 8 MiB 重建后发成，见 2.26；旧覆盖记录的历史结论仍保留，不覆盖现场。
 - **Xingyunge《伪装者》**：上传页 GET 正常（HTTP 200，49,903 字节），`takeupload.php` POST 返回 HTTP 403（未识别返回）；站内搜索只有 2160p WEB-DL 等版本，没有这条 1080p HDTV 版，确认未发布、未挂回。覆盖格记 `failed`，先不动代码，后续复测是否为站点 WAF/频率限制。
 
 **这轮补的标题规则**
@@ -681,7 +681,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **低发种站候选的阻塞（2026-12-03）**
 
-- `muxuege`：Poirot 合集、迷失 S01-S06 都来自 carpt；站点历史上 128GB《迷失》因 `Too many pieces` 被拒，Poirot 更大，不能按“预检通过”直接真发。
+- `muxuege`：Poirot 合集、迷失 S01-S06 都来自 carpt；站点历史上 128GB《迷失》因 `Too many pieces` 被拒，Poirot 更大，不能按“预检通过”直接真发。Lajidui 已用 8 MiB 重建验证通过；muxuege 的 8 MiB 重建尚未实测，暂不自动套用。
 - `tjupt`：Poirot 合集、周星驰合集；Poirot 274GB 合集此前上传 5 分钟回 HTTP 200 空正文、站上无条目，25GB 单条已成功，两条大合集都不适合直接重试。
 - `iloli`：只收动画/二次元，`allowedTypes=["动画"]` 硬拦知否和人民的名义；知否源站 soulvoice 当前详情页回 HTTP 522。
 - `itzmx`：周星驰合集 MediaInfo 为空、简介 0 图，且 `.torrent` 上限 266,240 字节；门禁已拦截。
@@ -709,6 +709,21 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | hdfans | [288564](http://hdfans.org/details.php?id=288564)《暗花 The Longest Nite》 | 已发布，等审核 | 标题 `The Longest Nite 1998 720p DVDRip x264 DD 2.0 2Audios-CMCT`，1.61GB；1 张海报 + 3 张截图；分类电影、720P 压制、x264、DDP、HK、CMCT；标签国语/粤语/中字；上传回包“未跳转详情页”按名称+总大小找到 288564，目标 hash `b894e2e2…`，构造 `909cf226…`，pieces 和文件清单一致 |
 
 **hdfans 地区档（2026-12-03 晚已修）**：预检《最佳出价 The Best Offer》时，`processing_sel` 被整段简介里的 `III(香港)` 抢先匹配成 `HK/香港`，源页实际写 `◎产　　地　意大利`；已人工拦下，没有提交。代码已改为只按产地/国家行取，意大利等欧洲国家映射到 `EU/欧洲`，产地行认不出才退回全文；新增 `hdfans_region_uses_production_country_not_mpaa_line`。hdfans 上传页在 2026-12-03 白天从 502 恢复，18 字段、10 下拉实测正常。
+
+### 2.26 2026-12-03 手动 8 MiB 重建《迷失》，Lajidui 接受
+
+| 项目 | 结果 |
+| --- | --- |
+| 详情页 | [https://pt.lajidui.top/details.php?id=86634](https://pt.lajidui.top/details.php?id=86634) |
+| 内容 | `迷失S01-S06.Lost.2004-2010.1080p.Blu-ray.x265.AC3￡cXcY@FRDS`，134 个文件，116,299,551,478 字节 |
+| 源种 | carpt 1328，源 hash `b74d960e791edef12245d0da1369341ba05b0d8b`，4 MiB / 27,728 片；超过 lajidui 的 24,576 片上限 |
+| 重建 | 8 MiB / 13,864 片；`info.source=[pt.lajidui.top] lajidui`；不含 `.pad`，文件清单和总大小与源种一致 |
+| 上传字段 | `type=402` 电视剧、`medium_sel[4]=7 Encode`、`processing_sel[4]=10 MKV`、`codec_sel[4]=7 H.265`、`standard_sel[4]=1 1080p`、`audiocodec_sel[4]=13 AC-3`、`source_sel[4]=1 欧美`、`team_sel[4]=9 FRDS`、标签「完结/中字/简英双语字幕/英语」、1 张海报 + 3 张截图 |
+| 站点回包 | HTTP 302 → `details.php?id=86634&uploaded=1`；详情页标题正确，作者 `Schalkiii`，大小 108.31 GB，媒介 `Encode`，页面无「Too many pieces」 |
+| 下载核对 | 站点 `.torrent` 297,368 字节；8,388,608 字节/片、13,864 片、134 文件、116,299,551,478 字节，`info.source` 与上传一致；hash `5954dc4eaa5025e84208bd23a2da6ba452f8baf3` |
+| qB 挂回 | 已加入 qB 5.3.0，保存路径 `J:\Download`，单 tracker；校验 100%，状态 `stalledUP`。2026-12-03 09:46 对这条大种子再跑一次强制校验时 qB 5.3.0 崩过一次，重启后 `.fastresume` 仍恢复到 100%；tracker 状态仍为 1（未回包），站点同伴表未确认，不能写“已做种” |
+
+**bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。只有 `lajidui` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 未实测 8 MiB，暂不自动套用。
 
 ## 3. 全部站点（148 个）
 
