@@ -2464,6 +2464,59 @@ fn fill_selects_maps_quality_and_type() {
 }
 
 #[test]
+fn candidate_only_notice_is_reported_without_guessing_waitcheck() {
+    assert!(
+        candidate_only_notice("您的等级还不支持直接发布，本次发种会进入候选区等待审核").is_some()
+    );
+    assert!(candidate_only_notice("普通上传页").is_none());
+}
+
+#[test]
+fn custom_ui_dropdowns_are_parsed_and_filled() {
+    // audiences 2026-12-04 现场：没有 <select>，选项在同名 hidden input
+    // 后面的 <ul><li><a data-value> 里。旧解析只读 <select>，17 个字段里的
+    // 分类/媒介/编码/音频/分辨率全是 0，门禁却误判成已命中。
+    let form = r#"<form id="compose" action="takeupload.php" method="post" enctype="multipart/form-data">
+<input type="file" name="file">
+<input type="hidden" name="name" value="">
+<textarea name="descr"></textarea>
+<div class="ui-dropdown ui-dropdown--plain upload-dd upload-dd--type" data-mode="form">
+<button type="button" class="ui-dropdown-trigger"><span class="ui-dropdown-trigger__text">请选择</span></button>
+<input type="hidden" name="type" class="ui-dropdown-value" value="0">
+<ul class="ddsubmenustyle ui-dropdown-list"><li class="is-selected"><a href="javascript:void(0)" data-value="0">请选择</a></li><li><a href="javascript:void(0)" data-value="401">电影</a></li><li><a href="javascript:void(0)" data-value="402">剧集</a></li></ul>
+</div>
+<div class="ui-dropdown upload-dd"><input type="hidden" name="medium_sel" class="ui-dropdown-value" value="0">
+<ul class="ddsubmenustyle ui-dropdown-list"><li><a href="javascript:void(0)" data-value="0">请选择</a></li><li><a href="javascript:void(0)" data-value="1">Blu-ray 原盘</a></li><li><a href="javascript:void(0)" data-value="5">HDTV</a></li><li><a href="javascript:void(0)" data-value="10">WEB-DL</a></li></ul></div>
+<div class="ui-dropdown upload-dd"><input type="hidden" name="codec_sel" class="ui-dropdown-value" value="0">
+<ul class="ddsubmenustyle ui-dropdown-list"><li><a href="javascript:void(0)" data-value="0">请选择</a></li><li><a href="javascript:void(0)" data-value="1">H.264(AVC)</a></li><li><a href="javascript:void(0)" data-value="6">H.265(HEVC)</a></li></ul></div>
+<div class="ui-dropdown upload-dd"><input type="hidden" name="audiocodec_sel" class="ui-dropdown-value" value="0">
+<ul class="ddsubmenustyle ui-dropdown-list"><li><a href="javascript:void(0)" data-value="0">请选择</a></li><li><a href="javascript:void(0)" data-value="6">AAC</a></li><li><a href="javascript:void(0)" data-value="19">DTS-HD MA</a></li></ul></div>
+<div class="ui-dropdown upload-dd"><input type="hidden" name="standard_sel" class="ui-dropdown-value" value="0">
+<ul class="ddsubmenustyle ui-dropdown-list"><li><a href="javascript:void(0)" data-value="0">请选择</a></li><li><a href="javascript:void(0)" data-value="1">1080p</a></li><li><a href="javascript:void(0)" data-value="5">4K</a></li></ul></div>
+</form>"#;
+    assert_eq!(
+        select_options(form, "medium_sel"),
+        vec![
+            ("1".to_string(), "Blu-ray 原盘".to_string()),
+            ("5".to_string(), "HDTV".to_string()),
+            ("10".to_string(), "WEB-DL".to_string()),
+        ]
+    );
+    assert!(select_names(form).iter().any(|n| n == "type"));
+    let (fs, _picked, notes) = build_upload_fields(&drill_release(), form, &[]);
+    let f = |k: &str| field_lookup(&fs, k).unwrap_or("").to_string();
+    assert_eq!(f("type"), "402", "国产剧 → 剧集：{notes:?}");
+    assert_eq!(f("medium_sel"), "5", "HDTV：{notes:?}");
+    assert_eq!(f("codec_sel"), "1", "x264：{notes:?}");
+    assert_eq!(f("audiocodec_sel"), "6", "AAC：{notes:?}");
+    assert_eq!(f("standard_sel"), "1", "1080p：{notes:?}");
+    assert_eq!(
+        select_option_meta(form, "type", "402"),
+        Some(("剧集".to_string(), String::new()))
+    );
+}
+
+#[test]
 fn fill_secondary_category_for_ptsbao_style() {
     // ptsbao 实测：source_sel 不是片源，是 type 的二级分类（剧集-大陆/美剧/电影-4K）。
     let form = r#"<form action="takeupload.php">

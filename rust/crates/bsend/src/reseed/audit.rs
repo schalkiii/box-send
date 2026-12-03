@@ -195,6 +195,19 @@ pub fn evaluate_publish_gates(
 }
 
 /// 演练分析（纯函数，单测友好）
+/// 上传页是否明写“当前账号只能发到候选区”。只做提示，不替站点改
+/// `waitcheck`，也不把候选回包当正式发布；真发前仍要人工确认。
+pub(super) fn candidate_only_notice(page: &str) -> Option<&'static str> {
+    if page.contains("进入候选区")
+        || page.contains("候选区等待审核")
+        || page.contains("不支持直接发布")
+    {
+        Some("站点提示当前账号不能直接发布，提交会进入候选区等待审核；候选回包尚未验证，真发前先人工核对")
+    } else {
+        None
+    }
+}
+
 pub(super) fn analyze_form(
     site_id: &str,
     site_name: &str,
@@ -267,6 +280,9 @@ pub(super) fn analyze_form(
             "该站上传界面是 JS 驱动（表单仅种子+隐藏字段），简介/MediaInfo 需上传后在网页里补"
                 .into(),
         );
+    }
+    if let Some(note) = candidate_only_notice(form) {
+        d.notes.push(note.into());
     }
     d.audit_panel = pre_audit_supported(&prep.form_html);
     d.action = Some(prep.action.clone());
@@ -729,7 +745,29 @@ pub(super) fn select_option_meta(page: &str, field: &str, value: &str) -> Option
             rest = &after[end..];
         }
     }
-    None
+    // ui-dropdown 小部件没有 data-class-name，只回文案
+    custom_dropdown_blocks(page, field)
+        .into_iter()
+        .find_map(|block| {
+            let mut rest = block;
+            while let Some(p) = rest.to_ascii_lowercase().find("<a") {
+                let after = &rest[p..];
+                let end = after.find('>').map(|j| j + 1).unwrap_or(after.len());
+                let tag = &after[..end];
+                if attr(tag, "data-value").as_deref() == Some(value) {
+                    let text_end = after[end..]
+                        .find("</a>")
+                        .map(|i| end + i)
+                        .unwrap_or(after.len());
+                    return Some((
+                        strip_tags(&after[end..text_end]).trim().to_string(),
+                        String::new(),
+                    ));
+                }
+                rest = &after[end..];
+            }
+            None
+        })
 }
 
 /// `<select name=field>` 的 data-mode 属性（分类联动模式）
