@@ -88,7 +88,18 @@ from bsend_media import (
     write_json_atomic,
 )
 
-BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
+
+def default_base() -> Path:
+    """运行数据目录；没有 LOCALAPPDATA（Linux CI）时退回用户目录，导入不报错。"""
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return Path(local) / "BoxSend"
+    if os.name == "nt":
+        return Path.home() / "AppData" / "Local" / "BoxSend"
+    return Path.home() / ".local" / "share" / "BoxSend"
+
+
+BASE = default_base()
 REPO = Path(__file__).resolve().parent
 OUT = Path(tempfile.gettempdir()) / "bsend-seed-images"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0"

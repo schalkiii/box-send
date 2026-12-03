@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed — 脚本跨平台导入（2026-12-04）
+
+- `scripts/seed-images.py` 不再在导入时硬读 `LOCALAPPDATA`；Linux CI 没有这个变量时退回用户目录，`test_seed_images` 能正常导入并运行，新增一条缺失环境变量的回归测试。
+
 ### Changed — 文档收尾（2026-12-04）
 
 - 把按日期的审计、测试、洁癖、软件改进和站点复盘统一移入 `doc/archive/`，只在 `doc/archive/README.md` 留索引；`doc/` 根目录只保留现役文档。

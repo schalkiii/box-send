@@ -87,7 +87,7 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 **当前基线（2026-12-04）**：`cargo test --workspace` 共 **852 条**全绿
 （核心库 732、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
-CLI 30、`cli_smoke` 5、GUI 22）；Python **80 条**；`cargo fmt --all -- --check` 和
+CLI 30、`cli_smoke` 5、GUI 22）；Python **81 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
@@ -99,7 +99,7 @@ CLI 30、`cli_smoke` 5、GUI 22）；Python **80 条**；`cargo fmt --all -- --c
 - **上传和挂回**：损坏索引在请求前阻断、同清单不同 pieces 不自动推送、上传最多一次 POST、302/303 与 307/308 分流、HTTP 200 未识别回包先站内核对、`existed` 和候选区区分。
 - **脚本卫生**：截图清单原子写、上传缓存按天清理且锁串行、仓库卫生测试直接查 Git 索引里的 100755 可执行位。
 
-维护脚本的 80 条 Python 行为测试由 `scripts.yml` 先跑 `py_compile`、`ruff check scripts`，再跑 `unittest`。
+维护脚本的 81 条 Python 行为测试由 `scripts.yml` 先跑 `py_compile`、`ruff check scripts`，再跑 `unittest`。
 
 **MSRV**：`rust/Cargo.toml` 声明 `rust-version = "1.88"`，CI 的 `MSRV 1.88` job 跑 `cargo check -p bsend -p bsend-cli`。本地已用 `cargo +1.88.0-x86_64-pc-windows-gnu check -p bsend -p bsend-cli` 验证通过；1.88 是当前依赖（`cookie_store`、`icu_*`、`time`）的真实下限，1.82/1.85 已证实不够。
 
