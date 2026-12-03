@@ -42,6 +42,16 @@ pub struct SiteConf {
     /// 上传页把截图放在独立字段时，字段名（如 ptlgs 的 `screenshots`）。
     /// 提交值一行一个 URL，不能只靠简介里的图。
     pub screenshot_field: Option<String>,
+    /// overrides.usesAPIKey：站点声明用 API Key 鉴权（不一定等于上传走 JSON 接口）。
+    pub uses_api_key: bool,
+    /// overrides.apiKeyStyle：接口风格。目前只认 `peergo`（肉丝）。
+    pub api_key_style: Option<String>,
+    /// overrides.apiBase：JSON 接口根地址（如 `https://rousi.pro`）；空则用站点 url。
+    pub api_base: Option<String>,
+    /// overrides.uploadPath：上传页相对路径（默认 `upload.php`）。
+    pub upload_path: Option<String>,
+    /// overrides.uploadActionPath：传统表单提交路径（默认 `takeupload.php`）。
+    pub upload_action_path: Option<String>,
     /// 该站专用代理地址（形如 `http://127.0.0.1:7890`）；不填或留空 = 直连，行为不变。
     /// 只影响这一个站的 HTTP 客户端，不影响 qB、CookieCloud 和其他站。
     pub proxy: Option<String>,
@@ -51,6 +61,31 @@ pub struct SiteConf {
     /// 该站页面请求改走系统 curl（`overrides.useCurl`）。个别站的 Cloudflare
     /// 只放行 curl/浏览器指纹，reqwest 的 rustls 指纹会被 Turnstile 拦。
     pub use_curl: bool,
+}
+
+impl Default for SiteConf {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            url: String::new(),
+            framework: Framework::NexusPHP,
+            search_url: None,
+            api_key: None,
+            announce_hosts: Vec::new(),
+            announce_url: None,
+            poster_field: None,
+            screenshot_field: None,
+            uses_api_key: false,
+            api_key_style: None,
+            api_base: None,
+            upload_path: None,
+            upload_action_path: None,
+            proxy: None,
+            user_agent: None,
+            use_curl: false,
+        }
+    }
 }
 
 impl SiteConf {
@@ -607,8 +642,22 @@ impl Config {
                 .get("overrides")
                 .and_then(|o| v_str(o, "screenshotField"))
                 .filter(|v| !v.is_empty());
-            let proxy = s
-                .get("overrides")
+            let overrides = s.get("overrides");
+            let uses_api_key = overrides
+                .and_then(|o| o.get("usesAPIKey"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let option_str = |key: &str| {
+                overrides
+                    .and_then(|o| v_str(o, key))
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+            };
+            let api_key_style = option_str("apiKeyStyle");
+            let api_base = option_str("apiBase");
+            let upload_path = option_str("uploadPath");
+            let upload_action_path = option_str("uploadActionPath");
+            let proxy = overrides
                 .and_then(|o| v_str(o, "proxy"))
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty());
@@ -627,6 +676,11 @@ impl Config {
                 announce_url,
                 poster_field,
                 screenshot_field,
+                uses_api_key,
+                api_key_style,
+                api_base,
+                upload_path,
+                upload_action_path,
                 proxy,
                 user_agent,
                 use_curl,
@@ -1027,6 +1081,29 @@ mod tests {
             cfg.coverage_state_path(),
             PathBuf::from("/tmp/bsend-data/coverage.json")
         );
+    }
+
+    #[test]
+    fn spa_api_overrides_parse() {
+        let p = write_temp(
+            "boxsend-spa.json",
+            r#"{
+              "dataDir": "/tmp/bsend-spa",
+              "sourceSites": [
+                {"id": "rousi", "name": "肉丝", "url": "https://rousi.pro/", "framework": "NexusPHP", "enabled": true,
+                 "overrides": {"usesAPIKey": true, "apiKeyStyle": "peergo", "apiBase": "https://rousi.pro",
+                               "uploadPath": "upload.php", "uploadActionPath": "takeupload.php"}}
+              ],
+              "downloader": {"url": "http://127.0.0.1:8080"}
+            }"#,
+        );
+        let cfg = Config::load(&p).unwrap();
+        let site = cfg.site_conf("rousi").unwrap();
+        assert!(site.uses_api_key);
+        assert_eq!(site.api_key_style.as_deref(), Some("peergo"));
+        assert_eq!(site.api_base.as_deref(), Some("https://rousi.pro"));
+        assert_eq!(site.upload_path.as_deref(), Some("upload.php"));
+        assert_eq!(site.upload_action_path.as_deref(), Some("takeupload.php"));
     }
 
     #[test]

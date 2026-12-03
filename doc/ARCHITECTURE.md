@@ -263,6 +263,16 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 qB 校验 100%、目标站 tracker 在、站点同伴表看到当前账号，才写 `reseeded`（新发种）或 `assisted`（补挂）。**已经确认过的 `reseeded / assisted` 不因一次同伴表没刷新就降级**：仍留在原状态，note 记“本轮同伴表暂未看到、下一轮复核”；只有本来就在 `published_checking_seed` 的才继续留这个状态。同伴表打不开、认不出当前账号同理，只算“这轮没结论”，不把已确认的格子打回做种待确认。详情页如果又标“未审 / 审核不通过”，核验会改回 `published_awaiting_review / published_review_rejected`；详情页说没有这条就落 `gone_from_site`；qB 里找不到挂回种子或 tracker 没回包，留 `published_checking_seed`。演练模式照样请求和判断，但不写覆盖记录。每条最多两次站点请求，和审核回访共用站点节流和请求预算。
 
+### 5.9 肉丝 SPA 上传接口
+
+肉丝的上传页是纯前端 SPA，静态 HTML 抓不到表单，走独立的 `POST /api/v1/torrents`。代码在 `sites/peergo.rs`，只接受 `apiKeyStyle=peergo`，不把 SPA 接口硬套到其他站。
+
+请求前先做只读检查：`GET /api/v1/session` 拿 CSRF、`GET /api/v1/me/capabilities` 确认 `torrent.submit`、`GET /api/v1/categories` 和 `/categories/{id}/facets` 拉分类字段。本地再核对 `torrent_file` ≤16 MiB、`info.private=1`、纯 v1（没有 `file tree`，`meta version` 缺省或 1）、`pieces` 长度是 20 的倍数；截图 1–6 张 JPEG/PNG/WebP/GIF；`title`/`subtitle` 非空，`description` ≤4 MiB，`media_info` ≤16 MiB。
+
+multipart 字段是 `category_id`、`title`、`subtitle`、`description`、`media_info`、`anonymous`、可选的 IMDb/TMDB/豆瓣 id、`screenshots`（多文件）、`torrent_file`。`facet_selections` 按前端真实写法发**重复分片**，每片一个 `{"facet_id":"genre","option_keys":["科幻"]}`；`genre` 是中文 key，`region` / `resolution` 是英文 id。请求头带 `X-CSRF-Token`、`Idempotency-Key` 和 `Accept`，CSRF 只放内存，`Debug` 不输出。
+
+CLI 是 `bsend upload-api`：默认只检查，`--apply` 才真发；`--facet key=value` 可重复。当前只接了独立入口，`reseed`/`autopost` 遇到 `SpaApi` 仍落 `[spa_api]` 站侧阻塞；自动流水线还需要把 `ReleaseInfo` 的分类/facet 推断和简介截图 URL 落成本地文件这两步补齐。
+
 ## 6. 一个种子只挂一个站点
 
 这条规则管的是“一个种子只向一个站汇报”，不是机械地只许一条 URL：

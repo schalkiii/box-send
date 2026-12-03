@@ -5979,6 +5979,7 @@ fn tracker_check_allows_same_site_aliases_but_rejects_foreign() {
         framework: crate::sites::Framework::NexusPHP,
         search_url: None,
         api_key: None,
+        ..Default::default()
     };
     let same_site = vec![
         "https://tracker.hdvideo.top/announce.php?passkey=a".to_string(),
@@ -6475,9 +6476,7 @@ fn searched_posted_id_replaces_stale_links_in_outcome_audit_and_self_check() {
             announce_url: Some(target_announce.clone()),
             poster_field: None,
             screenshot_field: None,
-            proxy: None,
-            user_agent: None,
-            use_curl: false,
+            ..Default::default()
         }],
         coverage: crate::config::CoverageSettings {
             per_site_interval_sec: 0.0,

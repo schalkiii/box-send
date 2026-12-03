@@ -103,7 +103,15 @@
 
 1. **译名、大小和制作组/编码都一致时，下载站点种子核对 pieces 和文件清单**：现在已从“只看大小”改成比对制作组、视频、音频等特征，能挡住 Psaro vs Fury@HDSky 这类误判；但同组同编码仍可能不是同一份文件。下一步复用挂回时的分片核对，确认 pieces 和文件清单一致才阻断，不同就降级成“同片其他版本”；站点种子下载失败时保留“疑似重复”并交人工。
 2. **LuckPT 无匹配标签的种子要人工定**：LuckPT 影视只有 17 个内容标签，没有“其他”；`About.Kim.Sohee` 这类韩语音轨、法语字幕的片子没有可如实勾选的标签，不能凭空勾“首发/原创/DIY”。要么不勾标签提交、走站点人工复核，要么暂不发；等明确口径后再动。
-3. **图床和表单遗留**：手工 4K PNG 超限已补 `--shrink-oversize`（默认仍报错，显式加才转 JPG/降宽）；旧自动清单缺少 `auto: true` 的迁移/标记仍只能人工确认，不能按旧格式猜；Pixhost 孤儿图清理仍缺图床删除接口，当前只能靠上传缓存和清单对账；SPA 上传表单自动提交已拆到任务 #204，肉丝接口和只读检查已落地，POST 自动提交还没接。
+3. **图床和表单遗留**：手工 4K PNG 超限已补 `--shrink-oversize`（默认仍报错，显式加才转 JPG/降宽）；旧自动清单缺少 `auto: true` 的迁移/标记仍只能人工确认，不能按旧格式猜；Pixhost 孤儿图清理仍缺图床删除接口，当前只能靠上传缓存和清单对账；SPA 上传表单自动提交已拆到任务 #204，肉丝接口客户端、只读检查脚本和 `bsend upload-api` 已落地，真实只读演练通过，但转种流水线的 POST 自动提交还没接。
+
+### 2.12 2026-12-03 肉丝 SPA 上传接口
+
+- `SiteConf` 补上 `usesAPIKey`、`apiKeyStyle`、`apiBase`、`uploadPath`、`uploadActionPath` 五个字段，肉丝配置能把 `apiKeyStyle=peergo` 和接口地址读出来。
+- 新增 `sites/peergo.rs`：会话拿 CSRF、权限检查、分类/facet 拉取、本地硬校验（私有纯 v1、≤16 MiB、截图 1–6 张、文本上限）和 multipart 构造。
+- `facet_selections` 按前端真实写法改成重复分片，每片一个 `{"facet_id":"genre","option_keys":["科幻"]}`；不是把所有选择合成一个 JSON。
+- 新增 `bsend upload-api`：默认只读检查，`--apply` 才 POST。真实只读演练通过（会话、`torrent.submit`、11 类分类、facet 和本地种子检查），没有发真实 POST，也没有发布肉丝种子。
+- 还没接进 `reseed`/`autopost`：`SpaApi` 仍落 `[spa_api]` 站侧阻塞；下一步是从 `ReleaseInfo` 推断分类/facet、把简介里的截图 URL 落成本地文件，再把 `UploadPlan` 接进发布流程。
 
 ## 3. 正在做的
 

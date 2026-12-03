@@ -288,10 +288,10 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | hddolby | 其实是标准静态表单（17 字段 / 9 下拉），只是会话带 2FA，失效时页面脚本跳 `take2fa.php` 中间页 | 可自动发；2FA 过期需浏览器过一次 |
 | mypt | 区域/时段限制页（18:00–07:00 自行禁传）+ Cloudflare 挑战页，门后没有可读表单 | 当前时段不可判定，需允许时段用真实浏览器核对 |
 | ptt | 已登录但账号/板块没有发布权限（新号先走 `offers.php` 候选区） | 不能，属权限问题不是表单问题 |
-| rousi | React Router 单页应用（`ssr:false`），静态 HTML 无控件；接口已从懒加载包确认：`POST /api/v1/torrents`（multipart，带 `X-CSRF-Token` / `Idempotency-Key`） | 只读检查已落地（`scripts/rousi-upload-check.py`）；自动提交代码还没接，不能自动发 |
+| rousi | React Router 单页应用（`ssr:false`），静态 HTML 无控件；接口已从懒加载包确认：`POST /api/v1/torrents`（multipart，带 `X-CSRF-Token` / `Idempotency-Key`） | Rust 接口客户端和 `bsend upload-api` 已落地，默认只读检查，加 `--apply` 才 POST；真实只读演练通过，还没有实际发种；转种流水线尚未接入 |
 | ttg | 已登录但账号没有上传权限（页面写「您没有上传种子的权限」） | 不能，属权限问题 |
 
-肉丝的接口盘点在 2026-12-03 收口：会话接口 `GET /api/v1/session` 返回 CSRF，`GET /api/v1/me/capabilities` 确认账号 `Schalkiii` 有 `torrent.submit`，分类接口 11 类，电影必填 `genre` / `region` / `resolution`。`POST /api/v1/torrents` 收 `torrent_file`（≤16 MiB、私有纯 v1）、`screenshots`（1–6 张本地图片）、`description`、`media_info` 等字段。当前只做了只读检查脚本，不发 POST；真正的 Rust 自动提交还没写，所以这一行仍不能算“可自动发”。
+肉丝的接口盘点在 2026-12-03 收口：会话接口 `GET /api/v1/session` 返回 CSRF，`GET /api/v1/me/capabilities` 确认账号 `Schalkiii` 有 `torrent.submit`，分类接口 11 类，电影必填 `genre` / `region` / `resolution`。`POST /api/v1/torrents` 收 `torrent_file`（≤16 MiB、私有纯 v1）、`screenshots`（1–6 张本地图片）、`description`、`media_info` 等字段；`facet_selections` 是重复的 multipart 分片，每片一个 `{"facet_id":"...","option_keys":[...]}`，不是把所有选择合成一个 JSON。Rust 侧已新增 `sites/peergo.rs` 和 `bsend upload-api`：默认只拉会话/分类/权限并检查本地文件，加 `--apply` 才发 POST；用 `lajidui-86634.torrent`、临时截图和 `genre=科幻` / `region=usa` / `resolution=1080p` 做过真实只读演练，会话、权限、分类和字段检查都通过，但**没有发真实 POST**，也没有真正发布肉丝种子。转种流水线还没接：`reseed` 遇到 `SpaApi` 仍会落 `[spa_api]` 阻塞，自动发种不会走这条接口。
 
 **④ 表单缺口与复核站：3 个配置落地、1 个类目不符、1 个单页应用、1 个过载、1 个源站故障**
 
@@ -779,7 +779,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | ptlao | 忘年桥 | ptlao.top | NexusPHP | — | — | — | fail | 抓目标站上传表单失败: 请求没通：https://ptlao.top/upload.php: error sending request for url (https://ptlao.top/upload.php): operation timed out | 未测 | 1 | 已关站（savept.icu 2026-10-21）：原 PT 站已停，域名现为「忘年桥资源站」，upload.php 404 |
 | ptskit | 拾刻 | ptskit.org | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://www.ptskit.org/upload.php | ok | 2 |  |
 | ptt | 时间 | pttime.org | NexusPHP | 是 | — | 是 | fail | [no-permission] 该账号在 ptt 无发布权限（页面提示含「在该板块发布种子的权限」）；本站条目自动发种中止，待人工确认权限后再处理：https://www.pttime.org/upload.php | 未测 | 1 |  |
-| rousi | 肉丝 | rousi.pro | NexusPHP | 是 | — | 是 | fail | [spa] 纯前端 SPA（https://rousi.pro/upload.php）：接口已确认，`POST` `/api/v1/torrents` 收 multipart，需 `X-CSRF-Token` 和 `Idempotency-Key`；种子要求 ≤16 MiB 的私有纯 v1，截图 1–6 张本地图片。只读检查 `scripts/rousi-upload-check.py` 已落地，自动提交代码未接。 | unsupported | 1 | 接口盘点见 2.7；当前只读，不发 POST |
+| rousi | 肉丝 | rousi.pro | NexusPHP | 是 | — | 是 | fail | [spa] 纯前端 SPA（https://rousi.pro/upload.php）：Rust 接口客户端 `sites/peergo.rs` 和 `bsend upload-api` 已落地；默认只读检查，加 `--apply` 才发 `POST /api/v1/torrents`。种子要求 ≤16 MiB 的私有纯 v1，截图 1–6 张本地图片；真实只读演练通过，未实际 POST，转种流水线还没接。 | unsupported | 1 | 接口盘点见 2.7；当前只读，不发 POST |
 | shadow | 影 | star-space.net | NexusPHP | 是 | 是 | — | fail | 抓目标站上传表单失败: HTTP 404 抓页面 https://star-space.net/upload.php：File not found. | 未测 | 1 |  |
 | siqi | 思齐 | si-qi.xyz | NexusPHP | 是 | — | 是 | fail | 该账号无发布权限（页面提示含「没有发布种子的权限」）：https://si-qi.xyz/upload.php | ok | 1 |  |
 | sunny | 阳光 | sunnypt.top | NexusPHP | 是 | 是 | — | fail | 抓目标站上传表单失败: HTTP 404 抓页面 https://sunnypt.top/upload.php：&lt;!DOCTYPE html&gt;&lt;html class="scrollbar-none" lang="zh-CN"&gt;&lt;head&gt;&lt;meta charSet="utf-8"/&gt;&lt;meta name="viewport" content="wid | 未测 | 2 |  |
@@ -899,7 +899,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 类型 | 站点 | 结论 | 处理 |
 | --- | --- | --- | --- |
 | 账号没有发布权限 | hdsky、pter、hdarea、hhanclub、btschool 等 29 站，另有 ttg、ptt、hudbt、hdclone | 页面提示“没有发布种子的权限”（ttg、ptt 的写法都收进权限词表，ptt 是板块级） | 只停发种，辅种保留；权限不是代码能解决的 |
-| 动态上传界面 | hdcity、mypt、rousi、haoxue | 两段式表单 / 时段限制 + 人机验证 / 单页应用走 JSON 接口 | 当前版本不支持，记录站点形态；二段字段与建种接口需真实浏览器核对；haoxue 2026-11-27 已走站点接口真发一条，是否长期维护浏览器提交流程见 ROADMAP |
+| 动态上传界面 | hdcity、mypt、rousi、haoxue | 两段式表单 / 时段限制 + 人机验证 / 单页应用走 JSON 接口 | 当前版本不支持静态表单；rousi 另有独立 API 客户端和 `bsend upload-api`（默认只读，加 `--apply` 才发），尚未接进转种流水线；二段字段与建种接口需真实浏览器核对；haoxue 2026-11-27 已走站点接口真发一条，是否长期维护浏览器提交流程见 ROADMAP |
 | 连接不通 | hdclone、hudbt、u2、shadow、piggo、tu88 | 权限 / 登录墙 / 会话失效 / 需验证码 | 留在整站暂停；freefarm 的镜像入口都活、都已登录，单列下行 |
 | 镜像双入口 | freefarm | `pt.0ff.cc` 和 `farmm.cc` 是同一站点的镜像，配置维持 `pt.0ff.cc`、不切 `farmm.cc`；两域都已登录 Schalkiii / UID 5481（LV1 User），62 控件静态表单 | 仍在 `pausedSites`，本轮不改 URL |
 | 类目不符 | haitang、kelu、vclib、nicept、ziran、soulvoice、musopia、dicmusic、xingtan | 曲艺、有声书、音乐、电子书；xingtan 是学术教材方向，无电影/剧集类目（书籍/PDF 类目 2026-11-27 手动发成一条 456304，见 2.8） | 影视只做提示，不算表单缺口 |

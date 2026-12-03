@@ -394,9 +394,7 @@ fn test_config(
                 announce_url: Some(format!("http://127.0.0.1:{src_port}/announce?passkey=test")),
                 poster_field: None,
                 screenshot_field: None,
-                proxy: None,
-                user_agent: None,
-                use_curl: false,
+                ..Default::default()
             },
             SiteConf {
                 id: "hdsky".into(),
@@ -409,9 +407,7 @@ fn test_config(
                 announce_url: Some(format!("http://localhost:{tgt_port}/announce?passkey=test")),
                 poster_field: None,
                 screenshot_field: None,
-                proxy: None,
-                user_agent: None,
-                use_curl: false,
+                ..Default::default()
             },
         ],
         coverage: CoverageSettings {
