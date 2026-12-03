@@ -3353,11 +3353,111 @@ fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
+fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
+    let raw: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+    Some(u32::from_be_bytes(raw))
+}
+
+/// HEIF/AVIF 的尺寸藏在 ISO BMFF 的 `meta/iprp/ipco/ispe` 里。
+/// 这里只认标准盒结构，不按裸 `ispe` 字样猜，避免把图片数据误当尺寸。
+fn iso_bmff_dimensions_at(
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+    depth: usize,
+) -> Option<(u32, u32)> {
+    if depth > 4 || start >= end {
+        return None;
+    }
+    let mut at = start;
+    while at.checked_add(8)? <= end {
+        let size32 = be_u32(bytes, at)? as usize;
+        let kind = bytes.get(at + 4..at + 8)?;
+        let mut header = 8usize;
+        let box_end = match size32 {
+            0 => end,
+            1 => {
+                let large = bytes.get(at + 8..at + 16)?;
+                let size = u64::from_be_bytes(large.try_into().ok()?);
+                header = 16;
+                at.checked_add(usize::try_from(size).ok()?)?
+            }
+            size => at.checked_add(size)?,
+        };
+        if box_end <= at || box_end > end {
+            return None;
+        }
+        let payload = at.checked_add(header)?;
+        if kind == b"ispe" {
+            // FullBox：version/flags 4 字节，然后各 4 字节的宽高。
+            if payload.checked_add(12)? <= box_end {
+                let width = be_u32(bytes, payload + 4)?;
+                let height = be_u32(bytes, payload + 8)?;
+                if width > 0 && height > 0 {
+                    return Some((width, height));
+                }
+            }
+        } else if matches!(
+            kind,
+            b"meta" | b"iprp" | b"ipco" | b"moov" | b"trak" | b"mdia"
+        ) {
+            // meta 是 FullBox，子盒从 version/flags 之后开始；其余是普通容器。
+            let child_start = if kind == b"meta" {
+                payload.checked_add(4)?
+            } else {
+                payload
+            };
+            if child_start <= box_end {
+                if let Some(dimensions) =
+                    iso_bmff_dimensions_at(bytes, child_start, box_end, depth + 1)
+                {
+                    return Some(dimensions);
+                }
+            }
+        }
+        at = box_end;
+    }
+    None
+}
+
+fn iso_bmff_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.get(4..8)? != b"ftyp" {
+        return None;
+    }
+    let ftyp_size = be_u32(bytes, 0)? as usize;
+    if ftyp_size < 16 || ftyp_size > bytes.len() {
+        return None;
+    }
+    let major = bytes.get(8..12)?;
+    let compatible = bytes.get(16..ftyp_size).unwrap_or_default();
+    let is_heif = |brand: &[u8]| {
+        matches!(
+            brand,
+            b"avif"
+                | b"avis"
+                | b"heic"
+                | b"heix"
+                | b"heim"
+                | b"heis"
+                | b"hevc"
+                | b"hevx"
+                | b"mif1"
+                | b"msf1"
+        )
+    };
+    let compatible = compatible.as_chunks::<4>().0;
+    if !is_heif(major) && !compatible.iter().any(|brand| is_heif(brand)) {
+        return None;
+    }
+    iso_bmff_dimensions_at(bytes, ftyp_size, bytes.len(), 0)
+}
+
 fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     png_dimensions(bytes)
         .or_else(|| jpeg_dimensions(bytes))
         .or_else(|| gif_dimensions(bytes))
         .or_else(|| webp_dimensions(bytes))
+        .or_else(|| iso_bmff_dimensions(bytes))
 }
 
 /// `Some(true)` 是海报/方图，`Some(false)` 是明显横版截图，`None` 是读不出尺寸。

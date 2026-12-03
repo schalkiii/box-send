@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Fixed — AVIF/HEIC 首图宽高（2026-12-03）
+
+- **自动截图首图判断补 AVIF/HEIC（2026-12-03）**：自动截图保留源简介第一张图前会下载读宽高，以前只认 PNG/JPEG/GIF/WebP；AVIF/HEIC 读不出尺寸会走“保留”分支，横版截图可能占着海报位。现在 `iso_bmff_dimensions` 按 ISO BMFF 的 `ftyp` → `meta/iprp/ipco/ispe` 读真实宽高，只认 HEIF/AVIF 品牌，裸 `ispe` 不靠关键词猜，截断盒返回空。新增 AVIF、HEIC、`mif1` 和截断/裸 `ispe` 测试；全 workspace **818 条**测试、格式和 Clippy 通过。
+
 ### Changed — qB 双实例与 ban client 口径（2026-12-03）
 
 - **5.3.0 保留全量库，4.6.7 只做版本例外（2026-12-03）**：5.3.0 继续承担约 42,799 条种子（WebUI `127.0.0.1:9091`、BT `44091`）；4.6.7 只放 star-space 那 4 条“5.3.0 被 tracker 拒、4.6.7 可用”的种子（WebUI `127.0.0.1:9092`、BT `49823`）。4.6.7 原来的 41,005 条全量 `BT_backup` 改名保留为 `BT_backup.full-20261203-082527`，不复制回新库，避免 4 万条重复加载拖慢启动。配置细节见 `doc/OPERATIONS.md` 4.0.2。

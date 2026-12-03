@@ -3447,6 +3447,62 @@ fn poster_detection_reads_webp_dimensions() {
     );
 }
 
+fn iso_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + payload.len());
+    out.extend(((8 + payload.len()) as u32).to_be_bytes());
+    out.extend(kind);
+    out.extend(payload);
+    out
+}
+
+fn heif_with(width: u32, height: u32, brand: &[u8; 4]) -> Vec<u8> {
+    let mut ftyp = brand.to_vec();
+    ftyp.extend(0u32.to_be_bytes());
+    ftyp.extend(b"mif1");
+    let ftyp = iso_box(b"ftyp", &ftyp);
+
+    let mut ispe = vec![0u8; 4];
+    ispe.extend(width.to_be_bytes());
+    ispe.extend(height.to_be_bytes());
+    let ispe = iso_box(b"ispe", &ispe);
+    let ipco = iso_box(b"ipco", &ispe);
+    let iprp = iso_box(b"iprp", &ipco);
+    let mut meta = vec![0u8; 4];
+    meta.extend(iprp);
+    let meta = iso_box(b"meta", &meta);
+
+    let mut out = ftyp;
+    out.extend(meta);
+    out
+}
+
+#[test]
+fn poster_detection_reads_avif_and_heic_dimensions() {
+    // AVIF/HEIC 也走 ISO BMFF 的 ispe，不因读不出宽高把横版截图当海报。
+    assert_eq!(
+        image_looks_like_poster(&heif_with(800, 1200, b"avif")),
+        Some(true)
+    );
+    assert_eq!(
+        image_looks_like_poster(&heif_with(1600, 900, b"heic")),
+        Some(false)
+    );
+    assert_eq!(
+        image_looks_like_poster(&heif_with(600, 900, b"mif1")),
+        Some(true)
+    );
+
+    let mut truncated = heif_with(800, 1200, b"avif");
+    truncated.truncate(truncated.len() - 4);
+    assert_eq!(image_looks_like_poster(&truncated), None);
+
+    // 没有 ftyp 的裸 ispe 不能靠关键词猜尺寸。
+    assert_eq!(
+        image_looks_like_poster(b"xxxxispe\x00\x00\x00\x00\x03\x20\x04\xb0"),
+        None
+    );
+}
+
 #[test]
 fn upload_dump_gate_is_off_by_default_and_env_gated() {
     // 默认关闭：未设置 / 空串 / 0 / 无关值都不落盘
