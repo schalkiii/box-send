@@ -3849,8 +3849,33 @@ fn run_reseed_inner(
         })?,
     };
 
-    // 4.3 字节级改写：换 announce、删 announce-list、注入 info.source（素材字节不动）
-    let rewritten = torrent_rewrite::rewrite_for_target(&src_data, &target_announce, &tgt.site_id)?;
+    // 4.3 字节级改写：换 announce、删 announce-list、注入 info.source（素材字节不动）。
+    // 目标站有片数上限、源种超过上限时，按 8 MiB 重建 pieces；正常站仍原样保留源 pieces。
+    let source_tag = torrent_rewrite::source_tag_for_site(&tgt.site_id);
+    let rewritten = if let Some(limit) = torrent_rewrite::piece_limit_for_site(&tgt.site_id) {
+        let source_pieces = torrent_rewrite::v1_piece_count(&src_data)
+            .ok_or_else(|| anyhow!("源种缺 v1 pieces，无法判断是否超过站点片数上限"))?;
+        if source_pieces > limit {
+            let save_path = Path::new(&matched_member.1);
+            log(&format!(
+                "源种 {} 片，超过 {} 的 {} 片上限；不追加第二次 POST，按 8 MiB 重建后一次提交",
+                source_pieces, tgt.site_name, limit
+            ));
+            torrent_rewrite::rewrite_for_target_with_piece_rebuild(
+                &src_data,
+                &target_announce,
+                &source_tag,
+                save_path,
+                torrent_rewrite::REBUILD_PIECE_SIZE,
+                limit,
+                log,
+            )?
+        } else {
+            torrent_rewrite::rewrite_for_target(&src_data, &target_announce, &source_tag)?
+        }
+    } else {
+        torrent_rewrite::rewrite_for_target(&src_data, &target_announce, &source_tag)?
+    };
 
     // 4.4 上传前断言：新 hash 不在下载器；新旧 hash 不同；单 tracker
     let existing = qb.existing_hashes()?;

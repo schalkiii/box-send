@@ -482,7 +482,7 @@ sites/nexusphp/upload.rs  页面请求重试、限流/拦截页识别、站点�
 
 2026-11-28 下午低发种站点试跑：`ptzone` 的《绝世天劫》仍被 MediaInfo 不完整挡下；《伪装者》已补上“标题缺年份、`team_sel=0`”这两个缺口，真发 [194730](https://ptzone.xyz/details.php?id=194730)，详情页作者 `Schalkiii`、创建时间 `2026-11-28 13:59:41`。回包是 `existed=1`，旧逻辑拿没有年份的原始标题比对页面标题，误判成“站点已有”；现已把发后定位、自检和审阅统一到按站点标题比对，并补了回归测试。种子已挂回 qB、校验 100%，tracker 仍 `status=1`，覆盖记 `verifying`，不能写成“站点已看见做种”。
 
-`itzmx` 的《大侦探波洛合集》294GB / 155 文件，qB 16MB 分片导出的 `.torrent` 是 371,586 bytes，超过站点 266,240 bytes 上限；8MB/4MB/2MB 分片只会更大。要压进上限约需 32MB 分片并重新读取、哈希 294GB 文件，当前 `torrent_rewrite.rs` 不支持重新分片或拆种，所以这条记 `skipped`，不自动重发，后续选种先看 `.torrent` 大小、优先换小种。`hdfans` 的 Ghajini 已修好中文压制档，重试后实际新发 `288180`；同时确认此前 `288175` 也是新发，不是补挂。`iloli` 仍受二次元浓度门槛限制；`fenghuang`、`muxuege`、`qilin`、`tjupt` 本轮没有新的成功发种。
+`itzmx` 的《大侦探波洛合集》294GB / 155 文件，qB 16MB 分片导出的 `.torrent` 是 371,586 bytes，超过站点 266,240 bytes 上限；8MB/4MB/2MB 分片只会更大。要压进上限约需 32MB 分片并重新读取、哈希 294GB 文件。`torrent_rewrite.rs` 现在已支持“目标站片数超限时按 8 MiB 重建”（lajidui 实测），但 itzmx 卡的是 `.torrent` 文件字节上限，重分片不会解决，仍记 `skipped`，不自动重发，后续选种先看 `.torrent` 大小、优先换小种。`hdfans` 的 Ghajini 已修好中文压制档，重试后实际新发 `288180`；同时确认此前 `288175` 也是新发，不是补挂。`iloli` 仍受二次元浓度门槛限制；`fenghuang`、`muxuege`、`qilin`、`tjupt` 本轮没有新的成功发种。
 
 2026-11-28 晚回访又收口三条：city13 [88464](https://13city.org/details.php?id=88464)、[88256](https://13city.org/details.php?id=88256) 和 hdvideo [79086](https://hdvideo.top/details.php?id=79086) 页面已无审核标记，qB 分别上传 5.6GB / 1.4GB / 227MB，已改 `reseeded`。剩下 8 条 `verifying` 不是漏挂：直接请求 announce 分别回 `Banned Client`（hdvideo、ptzone、sbpt）和 `Anti-Cheater`（pthome），当前 qBittorrent 5.3.0 被站点禁用；换允许的客户端前不能写成已做种。cspt 259870 审核结束，qingwa 208692 / 208575 已按站规改完并记 `pending_review`，`review_rejected` 清零。
 
