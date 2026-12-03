@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Fixed — 上传缓存按天清理并串行化（2026-12-03）
+
+- **上传缓存不再无限长、并发不再重复传（2026-12-03）**：`screenshot-uploads.json` 从纯 `key → URL` 升到带 `uploaded_at` 的版本 2，旧文件读时自动迁移；旧格式没有每张图的时间，用文件修改时间近似，长期没动的缓存会过期。默认保留 30 天，`--upload-cache-days` 可改，`0` 表示不按时间清理。查缓存、上传、写缓存现在在同一把 `screenshot-uploads.json.lock` 里串行，两个进程同时看到未命中时，后一个会等前一个写完再判断，不再重复上传同一张图。进程在上传成功和写缓存之间崩溃仍可能留一张图床孤儿图，外部图床没有事务接口，这条边界不能假装消除。新增 3 条 Python 测试；Python **70 条**测试、Ruff 通过。
+
 ### Fixed — AVIF/HEIC 首图宽高（2026-12-03）
 
 - **自动截图首图判断补 AVIF/HEIC（2026-12-03）**：自动截图保留源简介第一张图前会下载读宽高，以前只认 PNG/JPEG/GIF/WebP；AVIF/HEIC 读不出尺寸会走“保留”分支，横版截图可能占着海报位。现在 `iso_bmff_dimensions` 按 ISO BMFF 的 `ftyp` → `meta/iprp/ipco/ispe` 读真实宽高，只认 HEIF/AVIF 品牌，裸 `ispe` 不靠关键词猜，截断盒返回空。新增 AVIF、HEIC、`mif1` 和截断/裸 `ispe` 测试；全 workspace **818 条**测试、格式和 Clippy 通过。

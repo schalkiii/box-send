@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -424,6 +426,78 @@ class UploadCacheTest(unittest.TestCase):
             bsend_media.save_upload_cache(cache_path, cache)
             self.assertEqual(bsend_media.load_upload_cache(cache_path), cache)
             self.assertEqual(bsend_media.load_upload_cache(root / "missing.json"), {})
+
+    def test_cache_tracks_upload_time_and_prunes_expired(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache_path = root / "screenshot-uploads.json"
+            now = 1_800_000_000.0
+            old = bsend_media.UploadCacheEntry(
+                "https://img3.pixhost.to/images/1/old.jpg",
+                now - 31 * 86400,
+            )
+            new = bsend_media.UploadCacheEntry(
+                "https://img3.pixhost.to/images/1/new.jpg",
+                now - 2 * 86400,
+            )
+            bsend_media.save_upload_cache(cache_path, {"old": old, "new": new}, now=now)
+            raw = json.loads(cache_path.read_text(encoding="utf-8"))
+            self.assertEqual(raw["version"], bsend_media.UPLOAD_CACHE_VERSION)
+            self.assertEqual(
+                bsend_media.load_upload_cache_entries(cache_path, now=now),
+                {"old": old, "new": new},
+            )
+            kept, removed = bsend_media.prune_upload_cache(
+                {"old": old, "new": new}, 30, now=now
+            )
+            self.assertEqual(kept, {"new": new})
+            self.assertEqual(removed, 1)
+
+    def test_legacy_cache_uses_file_mtime_instead_of_renewing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = root / "legacy.json"
+            legacy.write_text(
+                json.dumps({"pixhost:abc": "https://img3.pixhost.to/a.jpg"}),
+                encoding="utf-8",
+            )
+            now = 1_800_000_000.0
+            old = now - 31 * 86400
+            os.utime(legacy, (old, old))
+            entries = bsend_media.load_upload_cache_entries(legacy, now=now)
+            self.assertEqual(entries["pixhost:abc"].uploaded_at, old)
+            kept, removed = bsend_media.prune_upload_cache(entries, 30, now=now)
+            self.assertEqual(kept, {})
+            self.assertEqual(removed, 1)
+
+    def test_cache_lock_serializes_two_writers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / "screenshot-uploads.json"
+            started = threading.Event()
+            release = threading.Event()
+            order: list[str] = []
+
+            def holder() -> None:
+                with bsend_media.upload_cache_lock(
+                    cache_path, wait_secs=2, stale_secs=60
+                ):
+                    order.append("holder-in")
+                    started.set()
+                    release.wait(2)
+                    order.append("holder-out")
+
+            thread = threading.Thread(target=holder)
+            thread.start()
+            self.assertTrue(started.wait(2))
+            timer = threading.Timer(0.2, release.set)
+            timer.start()
+            with bsend_media.upload_cache_lock(
+                cache_path, wait_secs=2, stale_secs=60
+            ):
+                order.append("main-in")
+            thread.join(2)
+            timer.cancel()
+            self.assertEqual(order, ["holder-in", "holder-out", "main-in"])
 
     def test_corrupt_or_foreign_entries_are_not_trusted(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
