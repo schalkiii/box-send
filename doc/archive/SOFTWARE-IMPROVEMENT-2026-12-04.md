@@ -44,7 +44,7 @@
 - `bsend gatecheck --sites audiences`：`block`，同时出现 `G3 必填字段:简介图片全被剪掉（0 张可用）` 和 `G1 发布入口:站点明写当前账号只能进候选区……`。
 - `bsend autopost --dry-run --sites audiences --limit 1`：构造 17 字段、注入 3 张截图，最后仍被 `[block] G1 发布入口` 拦住，结束语“演练模式，未发布任何内容”。
 
-覆盖率提升情况：新增用例覆盖了“候选提示繁体/混排”“gatecheck 候选门禁”“导航下拉隔离”三个此前没有断言的路径；具体行覆盖率数字以 CI 下次 `coverage` job 的 artifact 为准。本地没有 `cargo llvm-cov`，不把测试条数冒充行覆盖率。
+覆盖率提升情况：新增用例覆盖了“候选提示繁体/混排”“gatecheck 候选门禁”“导航下拉隔离”三个此前没有断言的路径。代码提交 `7e66409` 的 Rust CI [47239341610](https://github.com/schalkiii/box-send/actions/runs/47239341610) 和 scripts CI [47239341606](https://github.com/schalkiii/box-send/actions/runs/47239341606) 均成功；Rust 工作流里的 `coverage` job 通过 77% 行覆盖率门槛，具体数字以 artifact 为准。本机没有 `cargo llvm-cov`，不把测试条数冒充行覆盖率。
 
 ## 5. 仍未覆盖
 
