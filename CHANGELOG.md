@@ -8,7 +8,7 @@
 
 - 解析源页时新增种子级转载权限判定：标题/副标题的 `[禁转]`、`[限转]`、`禁止转载` 等字样，详情表「禁止转载/禁转/限转 = 是」、NexusPHP「标签」行里的整词、pter 的 `tag_exclusive=yes` 标签链接，以及简介开头单独一行的声明，都会记成禁转或限转。
 - `G4 转载权限` 对禁转和限转都 Block；真实发种在目标站判重前就停下，禁转还会把内容索引的 `forbid_reseed` 置 true，后续自动发种不再尝试这条内容。站点页脚的“转载本站禁转资源…”和 PTSbao 的“带限转标签的种子…”是通用提示，不参与判定，避免把所有种子误拦。
-- 46 个自动发种站重新扫描规则/FAQ，44 个能读到页面；hdvideo、ptcafe、panda、pthome、ubits、tjupt、city13、nanyang、audiences 都写明带禁转标签或未允禁转的资源不能转载。扫描结果在 `%LOCALAPPDATA%\BoxSend\evidence\site-rules-scan-20261204.json`。
+- 46 个自动发种站重新扫描规则/FAQ，45 个能读到页面（hdbao 整站 500，暂时读不到）；hdvideo、ptcafe、panda、pthome、ubits、tjupt、city13、nanyang、audiences 都写明带禁转标签或未允禁转的资源不能转载。扫描结果在 `%LOCALAPPDATA%\BoxSend\evidence\site-rules-scan-20261204.json`，奥申补扫结果在同目录 `site-rules-scan-20261204-oshen.json`（规则和 FAQ 都没有禁转/限转条款）。
 - 新增 4 条回归测试（标签链接、详情行、标签行、真实 pter/monika 页面，以及门禁对禁转/限转/无标记的三态）。全量 Rust 测试 918 条，核心库 782 条。
 
 ### Fixed — 观众站合集门禁（2026-12-04）

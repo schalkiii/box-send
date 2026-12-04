@@ -24,7 +24,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 
 2026-11-27 新进白名单的是 agsvpt、panda、iloli、muxuege、fenghuang；gtk 当天复核后临时加入，等站点发布窗口，见 2.9。hdu、aling、xingtan、haoxue 复核后移出。望雪（haoxue）是单页应用，引擎的静态表单走不了，不进自动名单，发布只能走站点接口或浏览器。
 
-**2026-12-04 禁转规则重扫**：46 个自动发种站里 44 个能读到规则/FAQ 页面（hdbao 首页没有可读规则入口，oshen 首页请求超时），扫描结果在 `%LOCALAPPDATA%\BoxSend\evidence\site-rules-scan-20261204.json`。明确写“带禁转标签禁止转载 / 未允禁转需先取得许可”的站有 hdvideo、ptcafe、panda、pthome、ubits、tjupt、city13、nanyang、audiences；agsvpt、dubhe、iloli、kufei、lajidui、luckpt、muxuege、novahd、qingwa、railgun、xdy 的上传页有「禁转」标签，说明这些站把禁转当作种子级属性。完整逐站条款不在这里抄，判断口径以 `ARCHITECTURE.md` 的“源种禁转/限转门禁”为准。
+**2026-12-04 禁转规则重扫**：46 个自动发种站里 45 个能读到规则/FAQ 页面（hdbao 整站回 500，暂时读不到），扫描结果在 `%LOCALAPPDATA%\BoxSend\evidence\site-rules-scan-20261204.json`；奥申当时首页超时，单独补扫成功，证据在 `site-rules-scan-20261204-oshen.json`，规则和 FAQ 都没有禁转/限转条款。明确写“带禁转标签禁止转载 / 未允禁转需先取得许可”的站有 hdvideo、ptcafe、panda、pthome、ubits、tjupt、city13、nanyang、audiences；agsvpt、dubhe、iloli、kufei、lajidui、luckpt、muxuege、novahd、qingwa、railgun、xdy 的上传页有「禁转」标签，说明这些站把禁转当作种子级属性。完整逐站条款不在这里抄，判断口径以 `ARCHITECTURE.md` 的“源种禁转/限转门禁”为准。
 
 ## 2. 2026-11-22 夜间接入的 12 个站
 
