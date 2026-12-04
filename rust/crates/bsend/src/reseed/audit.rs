@@ -39,6 +39,8 @@ pub struct FormDrill {
     /// 硬缺口下拉（前缀级折叠；域无关与垂直站分类不算）
     pub core_select_gaps: Vec<String>,
     pub notes: Vec<String>,
+    /// 上传页是否明写当前账号只能进候选区（真发前要拦，不能当正式发布）
+    pub candidate_only: bool,
     /// 上传页是否带官方预审面板（LuckAudit）
     pub audit_panel: bool,
     /// 表单解析出的提交地址（绝对 URL）；构造失败时为 None
@@ -177,7 +179,7 @@ pub fn evaluate_publish_gates(
         .find(|(name, _)| name == "type")
         .map(|(_, label)| label.clone());
     let (poster_count, screenshot_count) = image_split_counts(prep);
-    crate::gates::evaluate(&crate::gates::GateInput {
+    let mut gates = crate::gates::evaluate(&crate::gates::GateInput {
         rules,
         name: &info.name,
         subtitle: &info.subtitle,
@@ -191,7 +193,17 @@ pub fn evaluate_publish_gates(
         poster_count,
         screenshot_count,
         audit_passed,
-    })
+    });
+    if drill.candidate_only {
+        gates.push(crate::gates::GateResult {
+            gate: "G1 发布入口",
+            verdict: crate::gates::Verdict::Block,
+            message:
+                "站点明写当前账号只能进候选区，自动发种不能把候选回包当正式发布；先人工确认候选流程"
+                    .into(),
+        });
+    }
+    gates
 }
 
 /// 演练分析（纯函数，单测友好）
@@ -201,6 +213,11 @@ pub(super) fn candidate_only_notice(page: &str) -> Option<&'static str> {
     if page.contains("进入候选区")
         || page.contains("候选区等待审核")
         || page.contains("不支持直接发布")
+        || page.contains("進入候選區")
+        || page.contains("候選區等待審核")
+        || page.contains("不支援直接發布")
+        || page.contains("不支援直接发布")
+        || page.contains("不支持直接發布")
     {
         Some("站点提示当前账号不能直接发布，提交会进入候选区等待审核；候选回包尚未验证，真发前先人工核对")
     } else {
@@ -281,7 +298,10 @@ pub(super) fn analyze_form(
                 .into(),
         );
     }
-    if let Some(note) = candidate_only_notice(form) {
+    if let Some(note) =
+        candidate_only_notice(form).or_else(|| candidate_only_notice(&prep.form_html))
+    {
+        d.candidate_only = true;
         d.notes.push(note.into());
     }
     d.audit_panel = pre_audit_supported(&prep.form_html);

@@ -12,6 +12,9 @@
 | `AUDIT-REPORT-2026-12-01.md` | 12-01 第一轮审计，A1–A8 | 被 r2 和 12-03 接续 |
 | `AUDIT-REPORT-2026-12-01-r2.md` | 12-01 第二轮审计，A1–A7 收口 | 被 12-03 接续 |
 | `AUDIT-REPORT-2026-12-03.md` | 12-03 审计，A1–A18，标签和肉丝接口 | 现役规则看 `../ARCHITECTURE.md`、`../SITES.md`、`../ROADMAP.md` |
+| `AUDIT-REPORT-2026-12-04.md` | 12-04 审计，A1–A7，候选区门禁、gatecheck 回归与架构文档缺漏 | 改进项看 `../ROADMAP.md`；机制看 `../ARCHITECTURE.md` |
+| `SOFTWARE-IMPROVEMENT-2026-12-04.md` | 12-04 测试分支，简繁候选词表、gatecheck 回归、下拉表单块隔离 | 当前测试看 `../TESTING.md` |
+| `NEAT-FREAK-2026-12-04.md` | 12-04 知识收尾，文档/规则/记忆同步和临时日志清场 | 只作证据 |
 | `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
 | `NEAT-FREAK-2026-11-28.md` | 11-28 文档和证据路径对账 | 只作证据 |
 | `NEAT-FREAK-2026-11-30.md` | 11-30 知识收尾 | 只作证据 |

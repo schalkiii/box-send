@@ -1914,6 +1914,7 @@ pub(super) fn compound_medium_token(tokens: &[String]) -> Option<String> {
 /// 这类小部件没有 `<select>`，必须一并读，否则字段全是 0、分类/质量门禁
 /// 还会误判成“已命中”（audiences 2026-12-04 现场）。
 pub(super) fn select_options(page: &str, field: &str) -> Vec<(String, String)> {
+    let page = upload_form_block(page).unwrap_or(page);
     let mut out = Vec::new();
     for block in select_blocks(page, field) {
         let mut rest = block;
@@ -1957,6 +1958,7 @@ pub(super) fn select_options(page: &str, field: &str) -> Vec<(String, String)> {
 /// `ui-dropdown` 小部件里 `name=field` 的选项区（hidden input 之后到 `</ul>`）。
 /// 只认带 `ui-dropdown-value` 的 hidden input，普通 hidden 不掺进来。
 pub(super) fn custom_dropdown_blocks<'a>(page: &'a str, field: &str) -> Vec<&'a str> {
+    let page = upload_form_block(page).unwrap_or(page);
     let lower = page.to_ascii_lowercase();
     let mut out = Vec::new();
     let mut i = 0;
@@ -1987,6 +1989,7 @@ pub(super) fn custom_dropdown_blocks<'a>(page: &'a str, field: &str) -> Vec<&'a 
 
 /// `ui-dropdown` 小部件里全部 hidden input 的 name（提交值字段）。
 pub(super) fn custom_dropdown_names(page: &str) -> Vec<String> {
+    let page = upload_form_block(page).unwrap_or(page);
     let lower = page.to_ascii_lowercase();
     let mut out = Vec::new();
     let mut i = 0;
