@@ -17,7 +17,7 @@
 | 文档 | `changed-and-verified` | `README.md`、`AGENTS.md`、`CHANGELOG.md`、`doc/TESTING.md`、`doc/ROADMAP.md` 统一 885；`doc/ARCHITECTURE.md`、`doc/OPERATIONS.md` 补候选审计桶和旧行纠正；`doc/SITES.md` 的 audiences 行补回“详情页 / hash”列；markdownlint 通过。 |
 | 规则 | `changed-and-verified` | `AGENTS.md` 只更新测试基线；候选状态、候选标记、`bsend audit` 待跟进规则与代码一致，没有新增死引用。 |
 | 记忆 | `unchanged` | `.workbuddy/memory/README.md` 已有候选状态和 Kimi 大 HTML 经验；本轮没有新的跨任务非显然经验需要写入。 |
-| 工作区 | `pending` | 代码和文档尚未提交；提交后核对远端 HEAD 和 CI。没有 worktree、临时库或未跟踪产物进入仓库。 |
+| 工作区 | `clean-and-pushed` | 功能提交 `3e675ee` 已推送到 `origin/master`；Rust run [47270483940](https://github.com/schalkiii/box-send/actions/runs/47270483940)、scripts run [47270483836](https://github.com/schalkiii/box-send/actions/runs/47270483836) 全绿；没有 worktree、临时库或未跟踪产物进入仓库。 |
 
 ## 改动 / 新建
 
@@ -38,6 +38,6 @@
 ## 遗留
 
 - `candidate_pending` 被站点批准后的真实自动挂回仍未验证，等 audiences 审核结果；不能用 mock 冒充。
-- 本机 `cargo llvm-cov` 不可用，覆盖率只看 CI。
-- 代码和文档尚未提交；提交后补远端 HEAD、CI run 链接到本报告。
+- 本机 `cargo llvm-cov` 不可用，覆盖率只看 CI：本次行覆盖 26761 / 33866 = **79.02%**，通过 77% 门槛。
+- 远端 HEAD `3e675ee`；Rust 四个 job（windows、覆盖率、ubuntu、MSRV 1.88）和 scripts 两个 job（markdown、syntax）都成功。真实候选审核通过后的自动挂回仍没有站点侧样本，这是外部等待项，不是代码未完成。
 - `auto-audit.jsonl` 里旧的 `posted_unresolved` 原始行仍保留，这是追加日志；`bsend audit` 和 `bsend stats` 已用纠正行压掉，不删除原始证据。
