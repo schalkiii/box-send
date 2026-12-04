@@ -22,6 +22,9 @@
 | `AUDIT-REPORT-2026-12-04-r4.md` | 12-04 r4 复审，候选审计桶、旧行纠正和真实候选批准缺口 | 已修项看 `CHANGELOG.md`；遗留看 `../ROADMAP.md` |
 | `SOFTWARE-IMPROVEMENT-2026-12-04-r4.md` | 12-04 r4 测试分支，候选审计桶、旧行纠正和 CLI 冒烟，885 条基线 | 当前测试看 `../TESTING.md` |
 | `NEAT-FREAK-2026-12-04-r4.md` | 12-04 r4 洁癖收尾，候选审计口径与 885 基线同步，未删除文件 | 只作证据 |
+| `AUDIT-REPORT-2026-12-04-r5.md` | 12-04 r5 复审，CLI 命令层覆盖缺口和 80% 目标，S1–S3 | 已修项看 `CHANGELOG.md`；当前测试看 `../TESTING.md` |
+| `SOFTWARE-IMPROVEMENT-2026-12-04-r5.md` | 12-04 r5 测试分支，补 `sites`/`stats`/`cookies` CLI 冒烟，888 条基线 | 当前测试看 `../TESTING.md` |
+| `NEAT-FREAK-2026-12-04-r5.md` | 12-04 r5 洁癖收尾，CLI 冒烟和 888 基线同步，未删除文件 | 只作证据 |
 | `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
 | `NEAT-FREAK-2026-11-28.md` | 11-28 文档和证据路径对账 | 只作证据 |
 | `NEAT-FREAK-2026-11-30.md` | 11-30 知识收尾 | 只作证据 |

@@ -316,3 +316,293 @@ fn gatecheck_runs_full_cli_against_a_fake_upload_page() {
     assert!(saved.contains(r#""G1 发布入口""#), "{saved}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sites_renders_json_markdown_and_human_tables() {
+    let dir = temp_path("sites-render");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    let config = dir.join("boxsend.json");
+    let config_text = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": "http://127.0.0.1:1"},
+        "sourceSites": [
+            {
+                "id": "alpha",
+                "name": "Alpha",
+                "url": "https://alpha.example/",
+                "framework": "NexusPHP",
+                "enabled": true,
+                "statusNote": "备注|竖线"
+            },
+            {
+                "id": "beta",
+                "name": "Beta",
+                "url": "https://beta.example/",
+                "framework": "NexusPHP",
+                "enabled": false
+            }
+        ],
+        "assist": {
+            "siteIDs": ["alpha", "beta"],
+            "pausedSites": ["beta"],
+            "reseedPausedSites": ["beta"]
+        }
+    });
+    std::fs::write(&config, config_text.to_string()).unwrap();
+    std::fs::write(
+        dir.join("formcheck.json"),
+        serde_json::json!({
+            "results": [
+                {"site": "alpha", "verdict": "fail", "error": "上传页打不开 | 超时"},
+                {"site": "beta", "verdict": "ok"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("pieces-cache.json"),
+        serde_json::json!({"capabilities": {"alpha": "ok", "beta": "fail"}}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("cookies.json"),
+        serde_json::json!({
+            "alpha.example": [{
+                "name": "c_secure_uid",
+                "value": "1",
+                "domain": "alpha.example",
+                "expirationDate": now + 86400.0
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "sites", "--json"])
+        .output()
+        .expect("run bsend sites --json");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    let rows: serde_json::Value = serde_json::from_str(&stdout).expect("sites --json 必须是 JSON");
+    let rows = rows.as_array().expect("sites --json 顶层是数组");
+    let alpha = rows
+        .iter()
+        .find(|r| r["site"] == "alpha")
+        .expect("alpha 行");
+    assert_eq!(alpha["enabled"], true);
+    assert_eq!(alpha["paused"], false);
+    assert_eq!(alpha["drill"], "fail");
+    assert_eq!(alpha["drillReason"], "上传页打不开 | 超时");
+    assert_eq!(alpha["pieces"], "ok");
+    assert_eq!(alpha["cookies"], 1);
+    assert_eq!(alpha["note"], "备注|竖线");
+    let beta = rows.iter().find(|r| r["site"] == "beta").expect("beta 行");
+    assert_eq!(beta["enabled"], false);
+    assert_eq!(beta["paused"], true);
+    assert_eq!(beta["reseedPaused"], true);
+    assert_eq!(beta["pieces"], "fail");
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "sites", "--md"])
+        .output()
+        .expect("run bsend sites --md");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    assert!(
+        stdout.contains("| 站点 | 名称 | 域名 | 框架 | 启用 | 全停 | 停转种 | 实测 | 实测原因 | pieces | cookie | 备注 |"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("备注/竖线"),
+        "Markdown 里必须把竖线转义：{stdout}"
+    );
+    assert!(stdout.contains("上传页打不开 / 超时"), "{stdout}");
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "sites"])
+        .output()
+        .expect("run bsend sites");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    assert!(stdout.contains("站点档案（2 个）"), "{stdout}");
+    assert!(stdout.contains("alpha"), "{stdout}");
+    assert!(stdout.contains("Alpha"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stats_excludes_candidate_pending_from_formal_posts() {
+    let dir = temp_path("stats-candidate");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("boxsend.json");
+    let config_text = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": "http://127.0.0.1:1"},
+        "sourceSites": [{
+            "id": "mock",
+            "name": "Mock",
+            "url": "https://mock.example/",
+            "framework": "NexusPHP",
+            "enabled": true
+        }],
+        "assist": {"siteIDs": ["mock"]}
+    });
+    std::fs::write(&config, config_text.to_string()).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let audit = [
+        format!(
+            r#"{{"at":{},"site":"mock","key":"m:formal","result":"posted","url":"https://mock.example/details.php?id=10"}}"#,
+            now - 20
+        ),
+        format!(
+            r#"{{"at":{},"site":"mock","key":"m:cand","result":"posted_unresolved","url":"https://mock.example/details.php?id=11"}}"#,
+            now - 10
+        ),
+        format!(
+            r#"{{"at":{},"site":"mock","key":"m:cand","result":"candidate_pending","url":"https://mock.example/offers.php?id=11"}}"#,
+            now
+        ),
+    ]
+    .join("\n");
+    std::fs::write(dir.join("auto-audit.jsonl"), audit).unwrap();
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "stats"])
+        .output()
+        .expect("run bsend stats");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    assert!(stdout.contains("1 个站点、去重后 1 条"), "{stdout}");
+    assert!(stdout.contains("details.php?id=10"), "{stdout}");
+    assert!(
+        !stdout.contains("offers.php?id=11"),
+        "候选不能算正式发种：{stdout}"
+    );
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "stats", "--json"])
+        .output()
+        .expect("run bsend stats --json");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    let rows: serde_json::Value = serde_json::from_str(&stdout).expect("stats --json 必须是 JSON");
+    let rows = rows.as_array().expect("stats --json 顶层是数组");
+    assert_eq!(rows.len(), 1, "{stdout}");
+    assert_eq!(rows[0]["site"], "mock");
+    assert_eq!(rows[0]["posted"], 1);
+    assert_eq!(rows[0]["lastUrl"], "https://mock.example/details.php?id=10");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cookies_reports_auth_expiry_and_missing_site() {
+    let dir = temp_path("cookies-report");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    let config = dir.join("boxsend.json");
+    let config_text = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": "http://127.0.0.1:1"},
+        "sourceSites": [
+            {
+                "id": "alpha",
+                "name": "Alpha",
+                "url": "https://alpha.example/",
+                "framework": "NexusPHP",
+                "enabled": true
+            },
+            {
+                "id": "beta",
+                "name": "Beta",
+                "url": "https://beta.example/",
+                "framework": "NexusPHP",
+                "enabled": true
+            }
+        ],
+        "assist": {"siteIDs": ["alpha", "beta"]}
+    });
+    std::fs::write(&config, config_text.to_string()).unwrap();
+    std::fs::write(
+        dir.join("cookies.json"),
+        serde_json::json!({
+            "alpha.example": [
+                {
+                    "name": "c_secure_uid",
+                    "value": "1",
+                    "domain": "alpha.example",
+                    "expirationDate": now + 86400.0
+                },
+                {
+                    "name": "c_secure_pass",
+                    "value": "x",
+                    "domain": "alpha.example",
+                    "expirationDate": now - 86400.0
+                }
+            ],
+            "extra.example": [{
+                "name": "token",
+                "value": "t",
+                "domain": "extra.example"
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "cookies"])
+        .output()
+        .expect("run bsend cookies");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    assert!(stdout.contains("alpha.example"), "{stdout}");
+    assert!(stdout.contains("有"), "{stdout}");
+    assert!(stdout.contains("已过期"), "{stdout}");
+    assert!(stdout.contains("beta.example"), "{stdout}");
+    assert!(
+        stdout.contains("参与站点 2 个，有 cookie 的 1 个"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("这些站没有 cookie"), "{stdout}");
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "cookies", "--all"])
+        .output()
+        .expect("run bsend cookies --all");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    assert!(stdout.contains("alpha.example"), "{stdout}");
+    assert!(stdout.contains("extra.example"), "{stdout}");
+    assert!(stdout.contains("会话级"), "{stdout}");
+    assert!(stdout.contains("--all：共 2 个域名"), "{stdout}");
+
+    let out = bsend()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "cookies",
+            "--from",
+            "nope",
+        ])
+        .output()
+        .expect("run bsend cookies --from nope");
+    assert!(!out.status.success(), "非法 --from 必须失败：{:?}", out);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("--from 只支持"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
