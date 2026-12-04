@@ -506,6 +506,84 @@ fn stats_excludes_candidate_pending_from_formal_posts() {
 }
 
 #[test]
+fn report_renders_one_index_entry_and_writes_json() {
+    let dir = temp_path("report-index");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("boxsend.json");
+    let config_text = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": "http://127.0.0.1:1"},
+        "sourceSites": [{
+            "id": "mock",
+            "name": "Mock",
+            "url": "https://mock.example/",
+            "framework": "NexusPHP",
+            "enabled": true
+        }],
+        "assist": {"siteIDs": ["mock"]}
+    });
+    std::fs::write(&config, config_text.to_string()).unwrap();
+    let empty = bsend()
+        .args(["--config", config.to_str().unwrap(), "report"])
+        .output()
+        .expect("run bsend report on empty index");
+    let empty_stdout = String::from_utf8_lossy(&empty.stdout);
+    assert!(empty.status.success(), "{:?}\n{empty_stdout}", empty);
+    assert!(empty_stdout.contains("索引是空的"), "{empty_stdout}");
+    assert!(empty_stdout.contains("bsend scan"), "{empty_stdout}");
+
+    let index = serde_json::json!({
+        "contents": {
+            "m:report": {
+                "name": "Report.Test",
+                "totalSize": 123,
+                "fileCount": 1,
+                "manifestDigest": "",
+                "torrents": {},
+                "trackerHosts": [],
+                "firstSeen": 0,
+                "goneSince": null,
+                "coverage": {
+                    "mock": {
+                        "status": "seeding",
+                        "at": 0,
+                        "url": "https://mock.example/details.php?id=20",
+                        "note": ""
+                    }
+                },
+                "source": null,
+                "forbidReseed": false
+            }
+        }
+    });
+    std::fs::write(dir.join("coverage.json"), index.to_string()).unwrap();
+    let json_path = dir.join("report.json");
+
+    let out = bsend()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "report",
+            "--top",
+            "5",
+            "--json",
+            json_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run bsend report");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    assert!(stdout.contains("覆盖报告"), "{stdout}");
+    assert!(stdout.contains("mock"), "{stdout}");
+    assert!(stdout.contains("qB覆盖率"), "{stdout}");
+    let saved = std::fs::read_to_string(&json_path).expect("report 必须写 JSON");
+    assert!(saved.contains(r#""siteId": "mock""#), "{saved}");
+    assert!(saved.contains(r#""contents": 1"#), "{saved}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn cookies_reports_auth_expiry_and_missing_site() {
     let dir = temp_path("cookies-report");
     let _ = std::fs::remove_dir_all(&dir);
