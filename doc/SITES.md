@@ -87,7 +87,6 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 
 **audiences 合集规则（2026-12-04 新增）**：站规 `rules.php` 第 767 行写明“只允许发布 Untouched 原盘，原盘 DIY/Remux/Encode/WEB-DL 不再允许发布合集，无论其是否为官方发行合集”；第 689–697 行允许整季电视剧/综艺/动漫和按套装售卖的高清电影合集，禁止“一个 IMDb 或豆瓣号下正片多个分辨率资源打包合集”。本次《大侦探波洛》`S01-S13 Collection 1080p Bluray x265 10bit` 是多季 Encode 合集，命中禁止条款。代码已在 `gates.rs` 增加 `collection_untouched_only` 门禁：观众站遇到合集且标题不是 Untouched 原盘/BDMV/ISO、或带 x264/x265/HEVC/REMUX/DIY/WEB-DL 痕迹时，`G4 合集规则` 直接 Block；单季、非合集不受影响。2026-12-04 已补单测和 `rules_for("audiences")` 配置测试。
 
-
 **audiences 当前方案（2026-12-04 更新）**：判重仍交给 Kimi WebBridge 接管的已登录浏览器，页面必须在前台，后台标签页 `visibilityState=hidden` 时 Turnstile 不生成 iframe，程序报“标签页在后台”，不盲发。上传侧已经不是“静态解析不到表单”：`ui-dropdown` 的 hidden input 和 `data-value` 选项已能读，`formcheck` 能给出 17 字段、8 个下拉和完整选档。剩下的是账号侧限制——User 等级提交会进候选区，普通发种仍被 `G1 发布入口` 拦住；`reseed --candidate --yes` 是受控候选入口。站点自带 `upload_preview.php` 只读预览已接进真实提交路径：2026-12-04 用 Poirot 草稿真实回放，预览返回 `ok=true`，唯一检查是“按当前规则，这个种子会进入候选区等待审核”。同一天已用 `--candidate --yes` 真提交一次，候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，页面写“候选种子 / 种子状态为候选”；随后管理员以“禁转合集”删除，覆盖记 `gone_from_site`，页面提示没有该 ID。该站只允许 Untouched 原盘合集，Encode/Remux/DIY/WEB-DL 合集禁发；`G4 合集规则` 已按这条硬拦。该站 MediaInfo 必须放在 `[mediainfo]` 标签里，通用 `[code]` 会被预览判错，程序已单独改写。
 
 ### 2.4 2026-11-25 调试期小批量回归
