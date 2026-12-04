@@ -83,9 +83,9 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | hdfans | 已确认并补挂 | 287791 就是同一条《伪装者》，qB `b1e600a6…` 校验 100% | http://hdfans.org/details.php?id=287791 | 覆盖记录已是 `reseeded`（11-23 23:49 转种成功），qB 里 11-23 23:49 就在上传，无需重发 |
 | tjupt | 已实发 25GB 单条；274GB 合集仍卡后端超时 | 652794 已确认做种（2026-11-29）；管理员把 `[其他]` 改成 `[德国]`，根因 `specificcat` 兜底已修 | https://www.tjupt.org/details.php?id=652794 | announce 地址按站点下载的种子定案为 `tracker-public.tjupt.org`（https、带 passkey，已写进 `overrides.announceURL`）。2026-11-25 真发《我们的父辈》25GB 成功，站上改写 hash/标题，按 pieces + 文件清单核对后挂回 qB，校验 100%；2026-11-29 详情页已无审核标记，同伴表看到当前账号在做种（3 个做种者），覆盖记 `reseeded`。剧集分类 `specificcat` 旧逻辑找不到站点标签就落“其他”，源页 `◎产　　地　德国` 没被用上；2026-12-01 已改为从简介产地/国家行取国家，再回退兜底。同内容的 274GB《波洛全季》合集上传 5 分钟仍回 HTTP 200、正文 0 字节，站点没有留下条目，重试仍会空回包；要发得先拆小或换内容。站上已有 `416154`（FLAC/DDP5.1）与 `236519`（同名 FRDS 合集、pieces 与本地不同），属实不同内容 |
 | qingwa | 分区：Poirot 不走普通上传；《伪装者》已发并挂回 | Poirot = 站点判定过大，记为待走候选入口；《伪装者》`208575` 校验 100% | https://qingwapt.com/details.php?id=208575 ｜ 构造 `c78e9cb2…`，站上 `d1eeec5c…` | Poirot 回包其实是 `torrent_too_large` 表单（自动 submit 到 `offers.php?add_offer=1`）：站点要求改走候选入口，不是未知回包；程序记 `pending_offers`（待走候选入口），不算失败、不自动重试，`bsend status` 单列“待跟进”等人工去候选页提交（2026-11-24 11:33 真跑复现一次，覆盖记录落 `pending_offers`、审计 result=`pending_offers`、`status` 显示“待走候选入口 1”）。同站《伪装者》发布后自动挂回被 hash 校验拒绝，改用 `bsend pull` 把站点种子下回来挂进 qB，成功 |
-| audiences | 表单已能静态构造；候选区已被门禁硬拦 | — | — | 2026-12-04 复核：上传页 `form#compose` 有 `takeupload.php`、`input type=file name=file`，静态字段 17 个；分类/媒介/编码/音频/分辨率是 `ui-dropdown` 小部件，已接进解析器，`formcheck` 显示 8 个下拉并选中“剧集/HDTV/H.264(AVC)/AAC/1080p”。判重仍要走 Kimi WebBridge 真实浏览器前台 Turnstile；当前账号 `Schalkiii`、UID 19325、等级 User，上传页明写“提交会进入候选区等待审核”。`gatecheck` 的 `G1 发布入口` 已直接 Block 候选页面，候选回包不会被误记成正式发种；未真发、未改自动发种白名单 |
+| audiences | 表单已能静态构造；候选区已被门禁硬拦 | — | — | 2026-12-04 复核：上传页 `form#compose` 有 `takeupload.php`、`input type=file name=file`，静态字段 17 个；分类/媒介/编码/音频/分辨率是 `ui-dropdown` 小部件，已接进解析器，`formcheck` 显示 8 个下拉并选中“剧集/HDTV/H.264(AVC)/AAC/1080p”。判重仍要走 Kimi WebBridge 真实浏览器前台 Turnstile；当前账号 `Schalkiii`、UID 19325、等级 User，上传页明写“提交会进入候选区等待审核”。`gatecheck` 的 `G1 发布入口` 已直接 Block 候选页面，候选回包不会被误记成正式发种。站点只读预览 `upload_preview.php` 已接进真实提交路径；Poirot 草稿真实回放只返回“会进入候选区等待审核”，没有正式提交。该站 MediaInfo 必须用 `[mediainfo]` 标签，程序单独修正。未真发、未改自动发种白名单 |
 
-**audiences 当前方案（2026-12-04 更新）**：判重仍交给 Kimi WebBridge 接管的已登录浏览器，页面必须在前台，后台标签页 `visibilityState=hidden` 时 Turnstile 不生成 iframe，程序报“标签页在后台”，不盲发。上传侧已经不是“静态解析不到表单”：`ui-dropdown` 的 hidden input 和 `data-value` 选项已能读，`formcheck` 能给出 17 字段、8 个下拉和完整选档。剩下的是账号侧限制——User 等级提交会进候选区，候选回包长什么样、该落哪个覆盖状态还没实测；`gatecheck` 已用 `G1 发布入口` 硬拦候选页面，候选回包不会被当成正式发种。要验证候选流程，只能人工在站点提交，或先改这段门禁再做一次受控真发。
+**audiences 当前方案（2026-12-04 更新）**：判重仍交给 Kimi WebBridge 接管的已登录浏览器，页面必须在前台，后台标签页 `visibilityState=hidden` 时 Turnstile 不生成 iframe，程序报“标签页在后台”，不盲发。上传侧已经不是“静态解析不到表单”：`ui-dropdown` 的 hidden input 和 `data-value` 选项已能读，`formcheck` 能给出 17 字段、8 个下拉和完整选档。剩下的是账号侧限制——User 等级提交会进候选区，`gatecheck` 已用 `G1 发布入口` 硬拦候选页面。站点自带 `upload_preview.php` 只读预览：2026-12-04 用 Poirot 草稿真实回放，预览返回 `ok=true`，唯一检查是“按当前规则，这个种子会进入候选区等待审核”，没有正式提交；证据在 `%LOCALAPPDATA%\BoxSend\evidence\audiences-preview-20261204.json`。该站 MediaInfo 必须放在 `[mediainfo]` 标签里，通用 `[code]` 会被预览判错，程序已单独改写。要验证候选正式回包，仍只能人工在站点提交，或先改这段门禁再做一次受控真发。
 
 ### 2.4 2026-11-25 调试期小批量回归
 
@@ -129,7 +129,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | tey | 已补 3 张截图，质量档没有 Bluray 选项 | https://carpt.net/details.php?id=532 | 不是 tey 图床坏；tey 623《伪装者》9 张图正常。carpt 532 简介 0 个 [img]、编辑页无 takeedit 表单，已用 `scripts/seed-images.py` 补 3 张 pixhost 截图，tey 预检“3 张 ≥ 3”通过；卡在 `medium_sel` 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Bluray，不能硬填 HDTV，未上传 |
 | tjupt | 274GB 合集仍超时；25GB 单条已发并确认做种 | https://www.tjupt.org/details.php?id=652794 | 652794 校验 100%，2026-11-29 页面无审核标记、同伴表看到当前账号在做种（3 个做种者），覆盖记 `reseeded`；管理员同日把主标题 `[其他]` 改成 `[德国]`，因为剧集分类 `specificcat` 旧逻辑落兜底“其他”，2026-12-01 已改为按简介产地行取国家并补回归测试。2026-11-26 补 1 海报 + 1 截图和 `[mediainfo]` 段后重新进待审（见 2.6）；274GB 合集本站没留下条目，不自动重试 |
 | itzmx | 大种 403 / 超 266,240 字节；11-26 再出 403 | https://pt.itzmx.com/details.php?id=13134 | 2026-11-26 Coraline 403、War 通用上传失败；403 是新现象，根因待查，选种先看种子文件大小 |
-| audiences | 表单已能静态构造；候选区已被门禁硬拦 | — | 2026-12-04 复核：上传页 `form#compose` 有 `takeupload.php` 和 `input type=file name=file`，17 个静态字段；分类/媒介/编码/音频/分辨率是 `ui-dropdown` 小部件，已接进解析器，`formcheck` 选中“剧集/HDTV/H.264(AVC)/AAC/1080p”。判重仍要走 Kimi WebBridge 真实浏览器前台 Turnstile；当前账号 User，页面明写提交会进候选区，`G1 发布入口` 已直接 Block 候选页面，候选回包未实测，未真发 |
+| audiences | 表单已能静态构造；候选区已被门禁硬拦 | — | 2026-12-04 复核：上传页 `form#compose` 有 `takeupload.php` 和 `input type=file name=file`，17 个静态字段；分类/媒介/编码/音频/分辨率是 `ui-dropdown` 小部件，已接进解析器，`formcheck` 选中“剧集/HDTV/H.264(AVC)/AAC/1080p”。判重仍要走 Kimi WebBridge 真实浏览器前台 Turnstile；当前账号 User，页面明写提交会进候选区，`G1 发布入口` 已直接 Block 候选页面。站点 `upload_preview.php` 只读预览已接进提交路径，Poirot 回放只返回候选区提示、没有正式提交；MediaInfo 必须用 `[mediainfo]` 标签，程序已单独修正；未真发 |
 
 ### 2.5 逐站适配经验与门禁（46 个自动发种站）
 
@@ -163,7 +163,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 - tey 的媒介下拉只有 WEB-DL / HDTV / DVDR / CD / Track，没有 Blu-ray；蓝光/Remux 不能硬填 HDTV。
 - itzmx 的 `.torrent` 文件上限 266,240 bytes，大合集会被业务错误框拒绝；选种先看种子文件大小。程序现在会在提交前按这个已知上限拦截，直接落 `pending_offers`（待走候选入口），不再把超限种子 POST 上去。
 - ubits 拒 imgbox，简介图要换 pixhost 等站允许的图床；不是网络故障。
-- audiences 的判重检索必须走 Kimi WebBridge 的真实浏览器；Cloudflare Turnstile 在后台标签页不会渲染，页面 `visibilityState=hidden` 时要先切前台。上传页的 `ui-dropdown` 已能解析，但 User 等级提交会进候选区；`G1 发布入口` 会硬拦候选页面，候选回包未验证前不会被记成正式发种。
+- audiences 的判重检索必须走 Kimi WebBridge 的真实浏览器；Cloudflare Turnstile 在后台标签页不会渲染，页面 `visibilityState=hidden` 时要先切前台。上传页的 `ui-dropdown` 已能解析，但 User 等级提交会进候选区；`G1 发布入口` 会硬拦候选页面。站点 `upload_preview.php` 只读预览已接进提交路径，2026-12-04 Poirot 回放只返回候选区提示、没有正式提交；MediaInfo 必须用 `[mediainfo]` 标签。
 - luckpt 有官方 LuckAudit 预审，预审不过不发；藏宝阁/优堡/太乙/麒麟/熊猫的图会被逐张审。
 - 有些站会把 `info.source` 或标题改写，导致站上 hash 与上传构造的 hash 不同；挂回前只核对 pieces 指纹和文件清单（忽略首段根目录名），对得上就放行，不看 hash、也不要求标题一字不差。`allows_target_hash_rewrite` 白名单只用于日志标注“已实测改写”，不是放行条件。
 
@@ -171,7 +171,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 
 | 站点 | 额外门禁 / 发前必查 | 适配经验（站点侧差异） |
 | --- | --- | --- |
-| audiences | 默认；判重必须走 Kimi WebBridge；User 等级提交进候选区，`G1 发布入口` 硬拦 | Cloudflare Turnstile 只在页面可见时生成 iframe；后台标签页要报“标签页在后台”，不盲发，也不把验证页当“站内没有”。分类/质量下拉是 `ui-dropdown` 小部件，隐藏 input + `data-value` 选项已能解析；候选回包未验证，门禁会直接拦住候选页面 |
+| audiences | 默认；判重必须走 Kimi WebBridge；User 等级提交进候选区，`G1 发布入口` 硬拦 | Cloudflare Turnstile 只在页面可见时生成 iframe；后台标签页要报“标签页在后台”，不盲发，也不把验证页当“站内没有”。分类/质量下拉是 `ui-dropdown` 小部件，隐藏 input + `data-value` 选项已能解析。只读预览 `upload_preview.php` 已接进正式提交前：error 或候选区提示直接停，预览自身失败只记警告；2026-12-04 Poirot 回放只返回候选区提示。MediaInfo 必须用 `[mediainfo]` 标签 |
 | baozi | 默认 | 常规 NexusPHP；tracker 别名已补，按 qB 覆盖真值核对 |
 | cangbao | 主标题禁中文；简介 BBCode；≥3 张可达图；链接 + MediaInfo | 死图先剪再计数；死图用 imgbox 重传，不要关图门禁。审核会在提交后再查一次图，2026-11-28 的《知否》《Quick Change》都是先因图拒绝、修图后同标题通过 |
 | dragonhd | 默认 | 上传表单没有“中字/国语/HDR10”复选框时，发布后人工补标签 |

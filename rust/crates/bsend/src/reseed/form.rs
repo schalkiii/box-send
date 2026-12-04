@@ -279,6 +279,33 @@ pub fn build_upload_fields(
     (fields, picked, notes)
 }
 
+/// audiences 的站规要求 MediaInfo 放在 `[mediainfo]` 代码内；通用内嵌块用的是
+/// `[code]`，预览端点会明确报“必须包含完整的 Mediainfo/BDInfo 信息，并放入
+/// [Mediainfo] 代码内”。只改这一个站的最终简介，其他站继续用 `[code]`。
+fn rewrite_audiences_mediainfo_tag(fields: &mut [Field]) {
+    let Some((_, descr)) = fields.iter_mut().find(|(name, _)| name == "descr") else {
+        return;
+    };
+    let Some(marker) = descr.rfind("[b]MediaInfo[/b]") else {
+        return;
+    };
+    let Some(open_rel) = descr[marker..].find("[code]") else {
+        return;
+    };
+    let open = marker + open_rel;
+    let Some(close_rel) = descr[open..].find("[/code]") else {
+        return;
+    };
+    let close = open + close_rel;
+    let mut next = String::with_capacity(descr.len() + 8);
+    next.push_str(&descr[..open]);
+    next.push_str("[mediainfo]");
+    next.push_str(&descr[open + "[code]".len()..close]);
+    next.push_str("[/mediainfo]");
+    next.push_str(&descr[close + "[/code]".len()..]);
+    *descr = next;
+}
+
 /// 站点专属的静态字段补齐。tjupt 的剧集分类在 `showcategorydetail.php?catid=402`
 /// 动态插入 `cname` / `ename` / `specificcat`，上传页静态 HTML 里没有这三个控件；
 /// 只提交通用字段会被 takeupload.php 以“上传失败！”拒绝。
@@ -294,6 +321,9 @@ pub fn build_upload_fields_for_site(
     site_info.name = title_for_site(info, site_id);
     site_info.mediainfo = super::bdinfo_for_site(&site_info.mediainfo, site_id);
     let (mut fields, picked, mut notes) = build_upload_fields(&site_info, page, tags_wanted);
+    if site_id == "audiences" {
+        rewrite_audiences_mediainfo_tag(&mut fields);
+    }
     if site_id == "qingwa" && is_bdinfo_block(&site_info.mediainfo) {
         // 青蛙站规：蓝光原盘/DIY 交 BDInfo 时，音频下拉要选 Other；具体音轨信息让审核看 BDInfo。
         if let Some((field, label)) =

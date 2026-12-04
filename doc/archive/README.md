@@ -13,8 +13,11 @@
 | `AUDIT-REPORT-2026-12-01-r2.md` | 12-01 第二轮审计，A1–A7 收口 | 被 12-03 接续 |
 | `AUDIT-REPORT-2026-12-03.md` | 12-03 审计，A1–A18，标签和肉丝接口 | 现役规则看 `../ARCHITECTURE.md`、`../SITES.md`、`../ROADMAP.md` |
 | `AUDIT-REPORT-2026-12-04.md` | 12-04 审计，A1–A7，候选区门禁、gatecheck 回归与架构文档缺漏 | 改进项看 `../ROADMAP.md`；机制看 `../ARCHITECTURE.md` |
+| `AUDIT-REPORT-2026-12-04-r2.md` | 12-04 复审 r2，只读预览、`[mediainfo]` 和测试补强，A1–A5 | 已关闭项看 `CHANGELOG.md`；遗留看 `../ROADMAP.md` |
 | `SOFTWARE-IMPROVEMENT-2026-12-04.md` | 12-04 测试分支，简繁候选词表、gatecheck 回归、下拉表单块隔离 | 当前测试看 `../TESTING.md` |
-| `NEAT-FREAK-2026-12-04.md` | 12-04 知识收尾，文档/规则/记忆同步和临时日志清场 | 只作证据 |
+| `SOFTWARE-IMPROVEMENT-2026-12-04-r2.md` | 12-04 复审 r2 测试分支，预览服务失败回归和测试基线 864 | 当前测试看 `../TESTING.md` |
+| `NEAT-FREAK-2026-12-04.md` | 12-04 知识收尾，文档/规则/记忆同步和临时日志清场 | 只作证据；顶部有越权清场的事后更正 |
+| `NEAT-FREAK-2026-12-04-r2.md` | 12-04 复审 r2 洁癖收尾，预览/文档/记忆同步，未删除任何文件 | 只作证据 |
 | `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
 | `NEAT-FREAK-2026-11-28.md` | 11-28 文档和证据路径对账 | 只作证据 |
 | `NEAT-FREAK-2026-11-30.md` | 11-30 知识收尾 | 只作证据 |

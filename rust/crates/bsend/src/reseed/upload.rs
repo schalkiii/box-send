@@ -280,6 +280,42 @@ fn submit_form_upload(
             );
         }
     }
+    // 上传页带只读预览时，先把同一份字段和种子交给站点自己检查。预览明确报错
+    // 或明说会进候选区就不提交正式种子；预览服务本身没跑通只记警告，不能因为
+    // 一个坏掉的预览把整站发布挡死。
+    if let Some(preview_endpoint) = upload_preview::endpoint(&prep.form_html, &prep.form_url) {
+        match upload_preview::fetch(
+            target,
+            &preview_endpoint,
+            &prep.fields,
+            torrent_data,
+            filename,
+            &prep.form_url,
+        ) {
+            Ok(verdict) => {
+                if let Some(reason) = verdict.blocking_reason() {
+                    bail!("[official_preview] {reason}；没有提交正式种子");
+                }
+                if verdict.ok {
+                    let file_note = match (&verdict.file_name, &verdict.file_info_hash) {
+                        (Some(name), Some(hash)) => {
+                            format!("；站点识别：{name} / {hash}")
+                        }
+                        _ => String::new(),
+                    };
+                    eprintln!("官方预览通过：{}{file_note}", verdict.summary());
+                } else {
+                    eprintln!(
+                        "官方预览没通过（{}）；继续按本地门禁提交",
+                        verdict.summary()
+                    );
+                }
+            }
+            Err(error) => {
+                eprintln!("官方预览没跑通（{error:#}）；继续按本地门禁提交");
+            }
+        }
+    }
     // 成功消息末尾追加标签警告（若有）
     let note_suffix = prep
         .tag_warn

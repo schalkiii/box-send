@@ -576,6 +576,36 @@ fn luckpt_defaults_team_to_other_and_flags_missing_tags() {
 }
 
 #[test]
+fn audiences_uses_mediainfo_bbcode_tag() {
+    let form = r#"<form action="takeupload.php" method="post">
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Agatha Christies Poirot S01-S13 Collection 1080p Bluray x265 10bit MNHD-FRDS".into(),
+        descr: "剧情简介".into(),
+        mediainfo: "General\nFormat : AVC\nDuration : 1h".into(),
+        ..Default::default()
+    };
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "audiences");
+    let descr = fields
+        .iter()
+        .find(|(name, _)| name == "descr")
+        .map(|(_, value)| value)
+        .unwrap();
+    assert!(descr.contains("[mediainfo]General"), "{descr}");
+    assert!(!descr.contains("[code]"), "{descr}");
+
+    let (luckpt, _, _) = build_upload_fields_for_site(&info, form, &[], "luckpt");
+    let luckpt_descr = luckpt
+        .iter()
+        .find(|(name, _)| name == "descr")
+        .map(|(_, value)| value)
+        .unwrap();
+    assert!(luckpt_descr.contains("[code]General"), "{luckpt_descr}");
+}
+
+#[test]
 fn lajidui_quality_fields_fill_region_container_and_team() {
     let form = r#"<form action="takeupload.php" method="post">
 <select name="source_sel[4]"><option value="0" selected>请选择一项</option><option value="7">大陆</option></select>
@@ -1000,6 +1030,111 @@ fn mock_prepared_upload(base: &str) -> PreparedUpload {
         screenshot_field: None,
         spa: None,
     }
+}
+
+#[test]
+fn official_preview_candidate_blocks_before_takeupload() {
+    let server = MockServer::start(|method, path| {
+        match (method, path) {
+        ("POST", "/upload_preview.php") => raw_http_response(
+            200,
+            r#"{"ok":true,"checks":[{"level":"info","text":"按当前规则，这个种子会进入候选区等待审核"}]}"#
+                .as_bytes(),
+        ),
+        ("POST", "/takeupload.php") => raw_http_response(200, b"posted"),
+        _ => raw_http_response(404, b"not found"),
+    }
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html = r#"<script src="js/upload-preview.js"></script>
+<button class="upload-preview-trigger">预览效果</button>"#
+        .into();
+
+    let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .expect_err("候选区预览必须在正式提交前拦住");
+    let message = format!("{error:#}");
+    assert!(message.contains("候选区"), "{message}");
+    assert_eq!(
+        server.post_count(),
+        1,
+        "只允许 POST 预览端点，不能提交正式种子"
+    );
+    assert!(
+        server.requests()[0].contains("POST /upload_preview.php"),
+        "{:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn official_preview_error_blocks_before_takeupload() {
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/upload_preview.php") => raw_http_response(
+            200,
+            r#"{"ok":true,"checks":[{"level":"error","text":"简介缺少完整的 Mediainfo"}]}"#
+                .as_bytes(),
+        ),
+        ("POST", "/takeupload.php") => raw_http_response(200, b"posted"),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html = r#"<script src="js/upload-preview.js"></script>"#.into();
+
+    let error = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .expect_err("预览 error 必须在正式提交前拦住");
+    assert!(format!("{error:#}").contains("官方预览报错"), "{error:#}");
+    assert_eq!(server.post_count(), 1, "只允许 POST 预览端点");
+}
+
+#[test]
+fn official_preview_service_failure_continues_to_takeupload() {
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/upload_preview.php") => raw_http_response(
+            200,
+            r#"{"ok":false,"message":"预览服务暂不可用"}"#.as_bytes(),
+        ),
+        ("POST", "/takeupload.php") => raw_http_response(200, b"posted"),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html = r#"<script src="js/upload-preview.js"></script>"#.into();
+
+    let result = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .expect("预览服务自身失败不能挡住发布");
+    assert!(result.uncertain, "未识别的 takeupload 回包应保持未确认");
+    assert_eq!(server.post_count(), 2, "预览失败后仍应提交正式种子");
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|request| request.contains("POST /takeupload.php")),
+        "{:?}",
+        server.requests()
+    );
 }
 
 #[test]

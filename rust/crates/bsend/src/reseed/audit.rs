@@ -219,7 +219,7 @@ pub(super) fn candidate_only_notice(page: &str) -> Option<&'static str> {
         || page.contains("不支援直接发布")
         || page.contains("不支持直接發布")
     {
-        Some("站点提示当前账号不能直接发布，提交会进入候选区等待审核；候选回包尚未验证，真发前先人工核对")
+        Some("站点提示当前账号不能直接发布，提交会进入候选区等待审核；自动发种不能把候选回包当正式发布，真发前先人工核对")
     } else {
         None
     }

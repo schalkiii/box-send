@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 857 条；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 864 条；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -96,4 +96,5 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **当前账号识别不能只认“欢迎回来”（2026-12-03）**：NexusPHP 页眉可能把账号放在 `<span id="userlink">` 或点赞区 `<span id="curuser">`，没有欢迎语；`page_current_user` 要认这两个容器。同伴表里“自己”可能没有主页链接，只剩第一列纯文本显示名；`parse_peerlist` 要按当前展示名精确匹配。南洋、麒麟、UBits 是现场。
 - **`existed` 可能是候选区条目，不是已发布种子（2026-12-03）**：pthome 285413 的“该种子已存在”实际是 `offers.php` 候选，不是正式种子；遇到 `existed` 先查 `offers.php?search=` 和 `details.php?id=`，候选也要下载目标种、核对 pieces 后挂回 qB，不能停在 `manual_check_pending`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。
 - **上传页明写只能进候选区时，发布门禁直接拦（2026-12-04）**：`analyze_form` 同时看表单内和整页，出现“进入候选区/候选区等待审核/不支持直接发布”及其繁体/简繁混排写法时记 `candidate_only`，`gatecheck` 和真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 直接 Block。候选回包不能记成正式发布，也不能因为 `autopost --dry-run` 通过就真发；要验证候选流程只能人工在站点提交，或先改这段门禁再做受控真发。
+- **上传页带只读预览时，正式 POST 前先让站点自己检查（2026-12-04）**：页面含 `upload-preview.js` 或 `.upload-preview-trigger` 时，`reseed/upload_preview.rs` 会把同一份字段和种子文件 POST 到 `upload_preview.php`（按钮 `data-preview-endpoint` 可覆盖），读 JSON `{ok, checks, file}`。预览在 `ok=true` 下明确 `level=error` 或明说“会进入候选区等待审核”就在正式提交前停，不能把候选回包当正式发种；预览服务自己没跑通（网络、非 JSON、HTTP 非 2xx 或 `ok=false`）只记警告，不挡发布。预览是只读端点，不算一次正式上传，也不能拿来替代 `existed` 判重。**audiences 的 MediaInfo 必须放 `[mediainfo]` 标签**，通用内嵌用的 `[code]` 会被预览端点判“必须放入 [Mediainfo] 代码内”；该站由 `rewrite_audiences_mediainfo_tag` 单独改写，其他站保持 `[code]`。
 - 详细规则见 `doc/ARCHITECTURE.md`；运行数据与巡检见 `doc/OPERATIONS.md`；站点清单见 `doc/SITES.md`；未完成项见 `doc/ROADMAP.md`；凭据风险见 `doc/PRIVACY.md`。按日期的审计、测试和收尾报告统一放 `doc/archive/`，只作当时证据；结论以现役文档和当前代码/运行态为准。
