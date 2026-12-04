@@ -9,7 +9,7 @@
 - 仓库 68 个 `.rs` 文件、约 63,210 行 Rust；48 个 `.md`、约 5,863 行文档。
 - 现役质量基线：Rust 全 workspace **894 条**、Python **83 条**；CI 行覆盖 **27,318 / 33,997 = 80.35%**；fmt、clippy、markdownlint 和两个 workflow 全绿。
 - 现役文档：`AGENTS.md:12` 写“当前 894 条”，`doc/ROADMAP.md:10` 写“Rust 全 workspace 894 条（核心库 763）”，`README.md:22` 写“Rust 全量测试 894 条”，`doc/TESTING.md:88` 写“共 894 条全绿”。
-- 历史存档：`doc/archive/AUDIT-REPORT-2026-11-27.md`、`AUDIT-REPORT-2026-11-27-r2.md`、`CHANGELOG-DETAIL-2026-12-04.md` 里仍有 2026-11-27 的 527 条和 GUI 13 条记录；`doc/archive/README.md` 的索引行直接写“527 条测试”“533 条测试”。
+- 历史存档：`doc/archive/AUDIT-REPORT-2026-11-27.md`、`AUDIT-REPORT-2026-11-27-r2.md`、`CHANGELOG-DETAIL-2026-12-04.md` 里仍有 2026-11-27 的旧测试数记录；`doc/archive/README.md` 的索引行直接写旧测试数和旧复审数。
 
 ## 2. 七维结论
 
@@ -28,12 +28,12 @@
 ### D1（中）历史存档的旧测试数会被误读成现役值
 
 - 位置：`doc/archive/AUDIT-REPORT-2026-11-27.md:59`、`:119`；`doc/archive/AUDIT-REPORT-2026-11-27-r2.md:54`；`doc/archive/CHANGELOG-DETAIL-2026-12-04.md:170`；`doc/archive/README.md:8-9`。
-- 问题描述：这些行分别写旧的 527 条当前口径、GUI 纯状态测试 13 条、527 条测试、533 条测试。它们本身是历史快照，但措辞没有“当时”，索引也没有指向现役 `TESTING.md`，全仓检索时无法区分现役值和历史值。
-- 影响范围：自动检查、接手人和审计 Agent 可能把 527 / 13 当成今天的基线，进而误判 `AGENTS.md` 和 `doc/ROADMAP.md` 没同步；不影响运行代码。
+- 问题描述：这些行分别写旧的当前口径、GUI 纯状态测试数、旧测试数和旧复审数。它们本身是历史快照，但措辞没有“当时”，索引也没有指向现役 `TESTING.md`，全仓检索时无法区分现役值和历史值。
+- 影响范围：自动检查、接手人和审计 Agent 可能把历史旧值当成今天的基线，进而误判 `AGENTS.md` 和 `doc/ROADMAP.md` 没同步；不影响运行代码。
 
 ## 4. 改进建议
 
-- 具体做法：把历史行改成“当时 527 条”“13 条状态测试（当时）”；索引行改成“当时测试基线（已过时）”并指向 `../TESTING.md`；在 `AGENTS.md`、`README.md`、`doc/ROADMAP.md`、`doc/TESTING.md` 的现役基线上补“2026-12-04 r9 核对”日期。
+- 具体做法：把历史行改成“当时 …”并补“（当时）”；索引行改成“当时测试基线（已过时）”并指向 `../TESTING.md`；在 `AGENTS.md`、`README.md`、`doc/ROADMAP.md`、`doc/TESTING.md` 的现役基线上补“2026-12-04 r9 核对”日期。
 - 修改涉及的文件：`doc/archive/AUDIT-REPORT-2026-11-27.md`、`doc/archive/AUDIT-REPORT-2026-11-27-r2.md`、`doc/archive/CHANGELOG-DETAIL-2026-12-04.md`、`doc/archive/README.md`、`AGENTS.md`、`README.md`、`doc/ROADMAP.md`、`doc/TESTING.md`。
 - 验证方式：`rg -n '旧口径关键词' doc/archive` 返回 0；`rg -n '894 条' AGENTS.md README.md doc/ROADMAP.md doc/TESTING.md` 四处都能命中；markdownlint 零错误；提交后工作区干净。
 
