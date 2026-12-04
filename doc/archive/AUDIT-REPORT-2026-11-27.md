@@ -56,7 +56,7 @@
 | D2 | `README.md:55`、`doc/SITES.md:8-9` | 写自动发种白名单 45 站；`SITES.md:15` 又写 46 站；配置实际 46 站 | 中 | 运维按 45 站核对会漏掉一个站 |
 | D3 | `doc/OPERATIONS.md:137` | 仍写“手动 `bsend reseed --yes` 只写 reseed-log，不写 auto-audit，日限额看不到” | 高 | 与 `1c666a7` 的新行为相反；按文档排查会误判手动发布不占额度 |
 | D4 | `doc/TESTING.md:89-92` | 初稿时仍写全 workspace 测试会卡在 GUI 链接，建议 `--exclude bsend-gui`；收尾已改成 `cargo test --workspace`，当期 513 条，补 GUI 后 523 条，补 CLI 参数测试后 527 条全绿 | 中 | 新环境按旧命令会少跑 GUI；也会误以为所有测试已覆盖 |
-| D5 | `doc/TEST-REPORT-2026-11-25.md:30-31` | 仍写 396/432 条基线，和当前 527 条不一致；没有记录本轮新增的手动审计、AC3、IMDb 侧栏和标题角标测试 | 中 | 测试报告不能作为当前质量证据 |
+| D5 | `doc/TEST-REPORT-2026-11-25.md:30-31` | 仍写 396/432 条基线，和当时 527 条不一致；没有记录本轮新增的手动审计、AC3、IMDb 侧栏和标题角标测试 | 中 | 测试报告不能作为当前质量证据 |
 | D6 | `doc/ARCHITECTURE.md:59,202,220,248` | 把“qB progress=1”直接等价为“已在做种”，没有区分 tracker 是否已联系站点 | 高 | 支撑了本轮 city13 的假阳性结论 |
 
 > 上表是 16:30 审计时的现场。D1–D5 已在同日 `7046f4d`/`a81b568` 的文档收尾里改掉（D4 最终按 workspace 全量跑）、D6 已在 `ARCHITECTURE.md` 改成“progress=1 只代表本地校验，tracker status=2 才是站点已回包”；保留原发现是为了对照审计过程。G1–G3 也已在 `ARCHITECTURE.md` 5.7 和 `OPERATIONS.md` 4.0/手动审计节补齐。
@@ -116,7 +116,7 @@
 
 - `cargo test --workspace` 527 条全绿，但这只是“现有断言通过”，不是覆盖率证明。
 - `cargo llvm-cov` 在 GNU 工具链因缺 `profiler_builtins` 失败；MSVC 方案还在装 `llvm-tools-preview`，本轮没有拿到数字。
-- GUI 已从 3 条增到 13 条纯状态测试，仍没有真实窗口/事件循环的自动化。
+- GUI 已从 3 条增到 13 条状态测试（当时），仍没有真实窗口/事件循环的自动化。
 - `scripts/` 只有语法检查，没有行为测试；`kimi.rs` 的可见性等待和 40 轮重试没有 mock 覆盖。
 
 ### 维度 6：测试严谨性
