@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 只读预览与 audiences 技术块（2026-12-04）
+
+- 上传页带 `upload-preview.js` 时，正式提交前先把同一份字段和种子文件交给站点的 `upload_preview.php` 只读预览：`ok=true` 下预览明确报 `error` 或明说“会进入候选区等待审核”就不提交正式种子；预览服务自己没跑通只记警告，不挡发布。新增 `reseed/upload_preview.rs` 和四条回归测试（候选区、error、端点解析、预览服务失败仍继续提交）。
+- `audiences` 的简介技术块改用 `[mediainfo]` 标签；通用内嵌用的 `[code]` 会被站点预览判“必须放入 [Mediainfo] 代码内”。只改 audiences，其他站保持 `[code]`，新增回归测试。
+- 在 audiences 真实上传页用只读预览端点回放 Poirot 草稿：预览返回 `ok=true`，唯一检查是“按当前规则，这个种子会进入候选区等待审核”，没有提交正式种子；证据在 `%LOCALAPPDATA%\BoxSend\evidence\audiences-preview-20261204.json`。
+- Rust 全量测试 864 条（核心库 743），Python 81 条。
+
 ### Changed — CI 手动触发（2026-12-04）
 
 - Rust 和 scripts 两条 GitHub Actions 工作流增加 `workflow_dispatch`；推送事件没有自动排上队时，可以在 Actions 页面或 `gh workflow run` 手动复跑，不必为空提交制造新事件。

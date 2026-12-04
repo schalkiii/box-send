@@ -51,6 +51,7 @@ pub(crate) mod spa;
 mod tags;
 mod title;
 mod upload;
+mod upload_preview;
 
 use audit::*;
 pub use audit::{

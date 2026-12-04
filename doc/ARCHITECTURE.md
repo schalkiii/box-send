@@ -168,6 +168,8 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 
 **`gatecheck` 与真实发种共用最终门禁（2026-12-04）**：`bsend gatecheck` 不再自己拼 `GateInput`，改为调用 `reseed::evaluate_publish_gates` 的窄封装 `gatecheck_gate_results`。候选区、图片门槛、官方预审这些结论必须和 `autopost` / 手动发种完全一致；改门禁时只改 `evaluate_publish_gates`，不要在 CLI 里复制第二套判断。
 
+**上传页只读预览（2026-12-04）**：页面带 `upload-preview.js` 或 `.upload-preview-trigger` 时，`reseed/upload_preview.rs` 在正式 `takeupload.php` 之前把同一份字段和种子文件 POST 到预览端点（按钮 `data-preview-endpoint` 可覆盖，默认 `upload_preview.php`），读取 JSON `{ok, checks, file}`。只有在 `ok=true` 时，预览 `level=error` 或文本命中候选区提示才直接停，不再提交正式种子；网络、非 JSON、HTTP 非 2xx 或 `ok=false` 只记警告，不挡发布。预览是站点自己的只读接口，不落库、不发布，也不算一次正式上传；它不能替代 `existed` 判重。audiences 的预览实测只返回“按当前规则，这个种子会进入候选区等待审核”，对应的 MediaInfo 必须放在 `[mediainfo]` 标签里，`rewrite_audiences_mediainfo_tag` 只改这一个站。
+
 **上传页标签逐项判据（2026-12-03）**：标签字段（`tags`、`tags[]`、`tags[4][]` 等）只由 `reseed/tags.rs` 决定。`plan_tags` 扫上传页所有 `tags...` 复选框，把每个文案归一后映射到 `TagKey`：能由标题、副标题、简介或 MediaInfo 推出的走 `Auto`；题材、声明、来源、无法核实的走 `Never` 并写理由；没有映射的进 `unknown`，`prepare_upload` 把它写进 `required_gaps`，提交前硬拦。`apply_tag_plan` 先清掉页面标签组里的旧值，再写本次 `check` 的项，防止旧的 `multiPicks.tags` 或上一次构造残留混进来。多标签组站点只勾当前分类的字段组：`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`；页面有多个组但站点没配当前组时全部落未知并阻断。`requiredTags` 是站点级显式必勾规则，允许按配置强制勾，但页面没有对应控件时同样记缺口。HDR 判据先剔除 `no-hdr`/`no-hdr-opt`/`no-hdr10`/`no-hdr10+`/`no-dhdr10` 这些否定声明；原盘只认 `BD25/BD50/BD66/BD100/BDMV/ISO/原盘` 或 MediaInfo 的 BDMV/Blu-ray Video，`Bluray x265` 是重编码，不能勾「原盘」。
 
 `SiteRules` 新增 `separateMediainfo`、`descrNoMediainfo`、`descrNoLinkedImages` 三项，只有财神默认打开。`GateInput.mediainfo_field` 记录 MediaInfo 落在哪个独立字段，空值或「内嵌简介」都算没有独立栏；`descr_has_mediainfo_block` 先扫最终简介里的 `[code]` / `[quote]` / `<pre>` / `<fieldset>` / `<code>` 块，再扫整段正文，命中 MediaInfo/BDInfo 特征就拦；`has_url_wrapped_image` 扫 `[url]…[img]` 和 `<a>…<img>`。`reseed::form::enforce_structural_rules` 在 `assemble_descr_by_order` 装配完最终简介后再查同样三条，写进 `required_gaps`；手动 `reseed` 在提交前中止，自动发种也走同一套 `GateInput`。对应用例 `gates::tests::cspt_structure_gates_block_mediainfo_in_descr_and_linked_images` 和 `reseed::tests::cspt_structure_gaps_cover_mediainfo_and_linked_images`。
@@ -380,6 +382,7 @@ Windows 计划任务只给命令示例，不自动创建。需要常驻时用任
 | `reseed/form.rs` | 上传表单解析、字段构造、分类/图片/区域/站点规则 |
 | `reseed/audit.rs` | 发布前检查、官方预审、审阅结论 |
 | `reseed/upload.rs` | 构造并提交上传、上传失败回包解析 |
+| `reseed/upload_preview.rs` | 站点自带只读预览端点：端点发现、JSON 解析、候选/错误阻断 |
 | `reseed/post.rs` | 发后定位、详情页核对、挂回结论 |
 | `reseed/tests.rs` | 上传、表单、标题、图片与发布门禁回归测试 |
 | `reseed/title.rs` | 标题角标裁剪与标题归一化 |
