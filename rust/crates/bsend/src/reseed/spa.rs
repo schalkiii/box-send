@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{anyhow, bail, Context, Result};
 
@@ -794,14 +795,30 @@ fn torrent_file_name(name: &str) -> String {
         })
         .take(120)
         .collect::<String>();
-    stem = stem.trim().to_string();
+    stem = stem.trim().trim_end_matches('.').trim_end().to_string();
     if stem.is_empty() {
         stem = "upload".to_string();
+    }
+    // Windows 把 CON、PRN、AUX、NUL、COM1–9、LPT1–9 当成设备名，
+    // 即使带扩展名也拒绝写入；首段命中时加下划线前缀。
+    let first = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    if WINDOWS_RESERVED_NAMES.contains(&first.as_str()) {
+        stem = format!("_{stem}");
     }
     format!("{stem}.torrent")
 }
 
+const WINDOWS_RESERVED_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
 fn spa_work_dir(dump_dir: Option<&Path>, filename: &str) -> PathBuf {
+    static NEXT_WORK_DIR: AtomicU64 = AtomicU64::new(0);
     let root = dump_dir
         .map(Path::to_path_buf)
         .unwrap_or_else(std::env::temp_dir);
@@ -813,10 +830,13 @@ fn spa_work_dir(dump_dir: Option<&Path>, filename: &str) -> PathBuf {
         .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
         .take(40)
         .collect::<String>();
+    let sequence = NEXT_WORK_DIR.fetch_add(1, Ordering::Relaxed);
     root.join("spa-uploads").join(format!(
-        "{}-{}",
+        "{}-{}-{}-{}",
         if stem.is_empty() { "upload" } else { &stem },
-        now_unix()
+        now_unix(),
+        std::process::id(),
+        sequence
     ))
 }
 
@@ -847,6 +867,30 @@ fn image_suffix(url: &str, mime: &str) -> &'static str {
     "jpg"
 }
 
+/// 从字段里找 `tt` + 5–13 位数字。不能只找第一个 `tt`：
+/// 完整 IMDb URL 的 `https` 里也有 `tt`，必须先跳过再继续找。
+fn imdb_id(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b't' && bytes[i + 1] == b't' {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            let digits = j - (i + 2);
+            if (5..=13).contains(&digits) {
+                return Some(lower[i..j].to_string());
+            }
+            i = if digits > 0 { j } else { i + 2 };
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
 fn external_id(prep: &PreparedUpload, names: &[&str], imdb: bool) -> Option<String> {
     for name in names {
         let value = field_value(prep, name);
@@ -855,15 +899,8 @@ fn external_id(prep: &PreparedUpload, names: &[&str], imdb: bool) -> Option<Stri
             continue;
         }
         if imdb {
-            let lower = value.to_ascii_lowercase();
-            if let Some(start) = lower.find("tt") {
-                let id: String = lower[start..]
-                    .chars()
-                    .take_while(|ch| ch.is_ascii_digit() || *ch == 't')
-                    .collect();
-                if id.len() > 2 {
-                    return Some(id);
-                }
+            if let Some(id) = imdb_id(value) {
+                return Some(id);
             }
         } else {
             let id: String = value
@@ -1192,6 +1229,13 @@ mod tests {
             ),
             None
         );
+        let url = prep(&[("imdb_url", "https://www.imdb.com/title/tt1234567/")]);
+        assert_eq!(
+            external_id(&url, &["imdb_url"], true),
+            Some("tt1234567".into())
+        );
+        let no_id = prep(&[("imdb_url", "https://example.com/title/")]);
+        assert_eq!(external_id(&no_id, &["imdb_url"], true), None);
     }
 
     #[test]
@@ -1203,6 +1247,9 @@ mod tests {
         assert_eq!(torrent_file_name(""), "upload.torrent");
         assert_eq!(torrent_file_name("   "), "upload.torrent");
         assert_eq!(torrent_file_name("测试.2024"), "测试.2024.torrent");
+        assert_eq!(torrent_file_name("CON"), "_CON.torrent");
+        assert_eq!(torrent_file_name("con.txt"), "_con.txt.torrent");
+        assert_eq!(torrent_file_name("Movie."), "Movie.torrent");
         let long = "a".repeat(130);
         assert_eq!(
             torrent_file_name(&long),
@@ -1221,6 +1268,11 @@ mod tests {
         let empty = spa_work_dir(Some(&root), "");
         let name = empty.file_name().unwrap().to_string_lossy();
         assert!(name.starts_with("upload-"), "got {name}");
+
+        let dirs: std::collections::HashSet<_> = (0..50)
+            .map(|_| spa_work_dir(Some(&root), "Same.Title.torrent"))
+            .collect();
+        assert_eq!(dirs.len(), 50);
     }
 
     #[test]
