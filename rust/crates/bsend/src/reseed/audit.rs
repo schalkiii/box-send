@@ -111,6 +111,7 @@ pub fn drill_release() -> ReleaseInfo {
         douban: Some("25823432".into()),
         tmdb: None,
         completed_hint: true,
+        repost: RepostPolicy::Allowed,
     }
 }
 
@@ -196,6 +197,8 @@ pub fn evaluate_publish_gates(
         poster_count,
         screenshot_count,
         audit_passed,
+        forbid_repost: info.repost == RepostPolicy::Forbidden,
+        limited_repost: info.repost == RepostPolicy::Limited,
     });
     if drill.candidate_only {
         gates.push(crate::gates::GateResult {

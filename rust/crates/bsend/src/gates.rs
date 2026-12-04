@@ -379,6 +379,10 @@ pub struct GateInput<'a> {
     pub screenshot_count: usize,
     /// 官方预审结论：None = 站点无预审；Some(false) = 未通过
     pub audit_passed: Option<bool>,
+    /// 源页种子级禁转声明（标题标签、详情行、发布者声明）
+    pub forbid_repost: bool,
+    /// 源页种子级限转声明（需先确认目标站在允许范围）
+    pub limited_repost: bool,
 }
 
 /// 跑全部门禁；返回逐条结果。全部 Pass 才算通过。
@@ -667,6 +671,23 @@ pub fn evaluate(input: &GateInput<'_>) -> Vec<GateResult> {
                 )
             },
         );
+    }
+
+    // G4 转载权限：源页种子级禁转/限转声明
+    if input.forbid_repost {
+        add(
+            "G4 转载权限",
+            false,
+            "源页标注禁转：该种子禁止转载，不能发到本站；后续自动发种不再尝试".into(),
+        );
+    } else if input.limited_repost {
+        add(
+            "G4 转载权限",
+            false,
+            "源页标注限转：需先确认本站是否在允许转载的范围内，未确认前不自动发".into(),
+        );
+    } else {
+        add("G4 转载权限", true, "源页没有种子级禁转/限转声明".into());
     }
 
     // G4 合集规则：只允许 Untouched 原盘合集（观众站）
@@ -958,6 +979,8 @@ mod tests {
             poster_count: 0,
             screenshot_count: 0,
             audit_passed: Some(true),
+            forbid_repost: false,
+            limited_repost: false,
         }
     }
 
@@ -969,6 +992,29 @@ mod tests {
         assert_eq!(rules.upload_timeout_sec(), 300);
         rules.upload_timeout_sec = Some(0);
         assert_eq!(rules.upload_timeout_sec(), 1);
+    }
+
+    #[test]
+    fn repost_gate_blocks_forbidden_and_limited_sources() {
+        let rules = SiteRules::default();
+        let mut input = base_input(&rules);
+        input.forbid_repost = true;
+        let out = evaluate(&input);
+        let gate = out.iter().find(|r| r.gate == "G4 转载权限").unwrap();
+        assert_eq!(gate.verdict, Verdict::Block, "{gate:?}");
+        assert!(gate.message.contains("禁转"), "{gate:?}");
+
+        let mut input = base_input(&rules);
+        input.limited_repost = true;
+        let out = evaluate(&input);
+        let gate = out.iter().find(|r| r.gate == "G4 转载权限").unwrap();
+        assert_eq!(gate.verdict, Verdict::Block, "{gate:?}");
+        assert!(gate.message.contains("限转"), "{gate:?}");
+
+        let input = base_input(&rules);
+        let out = evaluate(&input);
+        let gate = out.iter().find(|r| r.gate == "G4 转载权限").unwrap();
+        assert_eq!(gate.verdict, Verdict::Pass, "{gate:?}");
     }
 
     #[test]
