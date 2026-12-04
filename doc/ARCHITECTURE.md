@@ -120,7 +120,7 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 
 少数站点在 `takeupload.php` 阶段会自己改写种子元信息（1ptba 已逐字节确认是把 `info.source` 写成 `[1ptba.com] 1PTBA.COM`；cspt、dubhe、ptsbao、crabpt、hdbao、tey、oshen、ptfans、itzmx、railgun、lemonhd 实测也出现 hash 差异，pieces 和 `info.name` 未变，但具体改写字段没有逐字节核对），此时站上返回的 hash 和本地构造的 hash 必然不同。挂回时不要求 hash 相等，只核对两件事：pieces 指纹一致、文件清单一致（比较时忽略首段根目录名）；标题不一致也放行，因为站点会按自己的规范改 `info.name`。`allows_target_hash_rewrite` 白名单只用于日志标注“该站已实测改写”，不是放行条件；pieces 或文件清单对不上就拒绝挂回，宁可落人工。
 
-个别站另有上传文件本身的大小上限。`itzmx` 的 `takeupload.php` 只收不超过 `266,240 bytes` 的 `.torrent`，大合集/大剧包会在上传后被业务错误框拒绝；给这类站选种时先看源种导出的 `.torrent` 大小，不要只看内容体积。
+个别站另有上传文件本身的大小上限。`itzmx` 的 `takeupload.php` 只收不超过 `266,240 bytes` 的 `.torrent`，大合集/大剧包会被业务错误框拒绝。`reseed.rs` 在正常改写后会按 `torrent_size_limit_for_site` 检查 `.torrent` 长度；超限时由 `piece_size_for_torrent_size_limit` 按“总大小 ÷ 可容纳片数”反推分片（向上取 2 的幂），再走一次 `rewrite_for_target_with_piece_rebuild`，重建后仍超限就拒绝上传，不追加 POST。294GB 波洛合集预计 32 MiB 分片，站点是否接受 32 MiB 尚未实测。
 
 ### 5.4 目标站的 tracker 地址从哪来
 

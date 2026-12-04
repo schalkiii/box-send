@@ -1130,7 +1130,7 @@ impl ReviewMark {
 }
 
 /// 候选详情页的明写标记。候选页也会 `details.php?id=`，不能只看 URL。
-const CANDIDATE_PAGE_MARKS: &[&str] = &["候选种子", "种子状态为候选", "種子狀態為候選"];
+const CANDIDATE_PAGE_MARKS: &[&str] = &["候选种子", "种子状态为候选", "種子狀態為候選", "候选提示"];
 
 /// 「还没审完」的字样。必须先于「没通过」比对：`尚未通过审核` 里含 `未通过审核`，
 /// 顺序反了会把“还没审”判成“没通过”。都是实见样本：tey 的 `title="未审"`、
@@ -1390,6 +1390,17 @@ pub(crate) fn candidate_mark_in(html: &str) -> Option<&'static str> {
                 let has_status =
                     after.contains("种子状态为候选") || after.contains("種子狀態為候選");
                 if in_rowhead || has_status {
+                    return Some(mark);
+                }
+            } else if *mark == "候选提示" {
+                // 北洋园候选详情页没有「候选种子」行，而是在详情表里写
+                // `候选提示：发布者在当前分类下已发布的现存种子不足3个`。
+                // 只在 rowfollow 单元格里认，避免把评论引用或导航误判成候选。
+                let before = &html[floor_char(html, pos.saturating_sub(120))..pos];
+                let after = &html[pos..];
+                if before.to_ascii_lowercase().contains("rowfollow")
+                    && after.starts_with("候选提示：")
+                {
                     return Some(mark);
                 }
             } else {
@@ -2095,6 +2106,26 @@ mod tests {
             review_mark(html, "Poirot S01-S13"),
             Some((ReviewMark::Candidate, "候选种子".to_string()))
         );
+    }
+
+    #[test]
+    fn review_mark_tjupt_candidate_hint_row() {
+        // 北洋园候选详情页没有「候选种子」行，只有详情表里的「候选提示」。
+        let html = "<html><body><h1>The Fall 2006</h1>\
+<table><tr><td class=\"rowfollow\" style=\"vertical-align: top\"><br />候选提示：<br />\
+发布者在当前分类下已发布的现存种子不足3个。</td></tr></table>\
+</body></html>";
+        assert_eq!(
+            review_mark(html, "The Fall 2006"),
+            Some((ReviewMark::Candidate, "候选提示".to_string()))
+        );
+    }
+
+    #[test]
+    fn candidate_hint_outside_detail_cell_is_ignored() {
+        let html = "<html><body><h1>The Fall 2006</h1>\
+<div>评论：候选提示：这句话只是引用，不是详情表。</div></body></html>";
+        assert_eq!(review_mark(html, "The Fall 2006"), None);
     }
 
     #[test]
