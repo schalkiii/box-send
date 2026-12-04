@@ -943,7 +943,13 @@ mod tests {
             "接口拒绝（HTTP 409）：torrent already exists"
         ));
         assert!(looks_like_duplicate("接口拒绝（HTTP 400）：种子已存在"));
+        assert!(looks_like_duplicate(
+            "接口拒绝（HTTP 422）：duplicate torrent"
+        ));
         assert!(!looks_like_duplicate("接口拒绝（HTTP 401）：请先登录"));
+        assert!(!looks_like_duplicate(
+            "接口拒绝（HTTP 500）：torrent already exists"
+        ));
     }
 
     #[test]
@@ -951,6 +957,10 @@ mod tests {
         assert_eq!(
             http_status_from_message("接口拒绝（HTTP 400）：invalid_torrent_submission"),
             Some(400)
+        );
+        assert_eq!(
+            http_status_from_message("接口拒绝（HTTP 503）：服务暂不可用"),
+            Some(503)
         );
         assert_eq!(http_status_from_message("提交接口没通：连接超时"), None);
     }
@@ -1108,5 +1118,117 @@ mod tests {
         assert_eq!(image_suffix("https://img/a.PNG?x=1", "image/jpeg"), "jpg");
         assert_eq!(image_suffix("https://img/a", "image/webp"), "webp");
         assert_eq!(image_suffix("https://img/a", "text/html"), "jpg");
+    }
+
+    fn prep(fields: &[(&str, &str)]) -> PreparedUpload {
+        PreparedUpload {
+            action: String::new(),
+            form_url: String::new(),
+            fields: fields
+                .iter()
+                .map(|(name, value)| ((*name).into(), (*value).into()))
+                .collect(),
+            picked_tags: Vec::new(),
+            tag_warn: None,
+            select_notes: Vec::new(),
+            required_gaps: Vec::new(),
+            form_html: String::new(),
+            poster_field: None,
+            screenshot_field: None,
+            spa: None,
+        }
+    }
+
+    fn search_item(id: &str, name: &str, size_bytes: Option<i64>) -> SearchItem {
+        SearchItem {
+            id: id.into(),
+            name: name.into(),
+            subtitle: String::new(),
+            size_bytes,
+            category_id: None,
+        }
+    }
+
+    #[test]
+    fn search_hit_requires_matching_title_and_size() {
+        let expected = "Demo.2024.1080p.BluRay.x264-GRP";
+        let size = 100 * 1024 * 1024;
+        let items = vec![
+            search_item("wrong-title", "Other.2023.720p.WEB-DL.x264-GRP", Some(size)),
+            search_item("wrong-size", expected, Some(size * 2)),
+            search_item("missing-size", expected, None),
+        ];
+        let hit = pick_search_hit(&items, expected, Some(size)).unwrap();
+        assert_eq!(hit.id, "missing-size");
+        assert!(pick_search_hit(&items[..2], expected, Some(size)).is_none());
+    }
+
+    #[test]
+    fn external_id_takes_first_non_empty_and_strips_url() {
+        let p = prep(&[
+            ("imdbid", ""),
+            ("imdb_url", " tt0133093 "),
+            ("douban_id", ""),
+            ("douban_url", "https://movie.douban.com/subject/1292052/"),
+            ("tmdb_url", "https://www.themoviedb.org/movie/603"),
+        ]);
+        assert_eq!(
+            external_id(&p, &["imdbid", "imdb_url"], true),
+            Some("tt0133093".into())
+        );
+        assert_eq!(
+            external_id(&p, &["douban_id", "douban_url"], false),
+            Some("1292052".into())
+        );
+        assert_eq!(
+            external_id(&p, &["tmdb_id", "tmdb_url"], false),
+            Some("603".into())
+        );
+        assert_eq!(
+            external_id(
+                &prep(&[("imdbid", ""), ("douban_id", "")]),
+                &["imdbid"],
+                true
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn torrent_file_name_sanitizes_truncates_and_falls_back() {
+        assert_eq!(
+            torrent_file_name(r#"A/B\C:D*E?F"G<H>I|J"#),
+            "A_B_C_D_E_F_G_H_I_J.torrent"
+        );
+        assert_eq!(torrent_file_name(""), "upload.torrent");
+        assert_eq!(torrent_file_name("   "), "upload.torrent");
+        assert_eq!(torrent_file_name("测试.2024"), "测试.2024.torrent");
+        let long = "a".repeat(130);
+        assert_eq!(
+            torrent_file_name(&long),
+            format!("{}.torrent", "a".repeat(120))
+        );
+    }
+
+    #[test]
+    fn spa_work_dir_sanitizes_stem_and_keeps_fallback() {
+        let root = std::env::temp_dir().join("bsend-spa-work-dir-test");
+        let dir = spa_work_dir(Some(&root), "Demo 2024 x?.torrent");
+        assert!(dir.starts_with(root.join("spa-uploads")));
+        let name = dir.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("Demo2024x-"), "got {name}");
+
+        let empty = spa_work_dir(Some(&root), "");
+        let name = empty.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("upload-"), "got {name}");
+    }
+
+    #[test]
+    fn screenshot_urls_keeps_first_occurrence_order() {
+        let descr = "[img]https://img/1.jpg[/img]\n[img]https://img/2.jpg[/img]\n[img]https://img/1.jpg[/img]";
+        assert_eq!(
+            screenshot_urls(descr),
+            vec!["https://img/1.jpg", "https://img/2.jpg"]
+        );
     }
 }
