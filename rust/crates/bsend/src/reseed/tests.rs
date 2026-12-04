@@ -547,6 +547,31 @@ fn ubits_quality_fields_get_region_and_team_defaults() {
 }
 
 #[test]
+fn region_metadata_beats_title_alias_and_rating_mentions() {
+    // Armageddon 实测：别名“绝世天劫(港)”、分级“IIA(香港)”都在简介里，
+    // 但“◎产 地 美国”才是产地；地区档不能被香港字样抢先。
+    let form = r#"<form action="takeupload.php" method="post">
+<select name="source_sel[4]"><option value="0" selected>请选择一项</option>
+<option value="1">中国大陆</option><option value="2">中国香港</option>
+<option value="3">中国台湾</option><option value="4">欧美</option>
+<option value="5">日本</option><option value="6">韩国</option></select>
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Armageddon 1998 1080p BluRay AVC DTS-HD MA 5.1-CMCT".into(),
+        subtitle: "绝世天劫/世界末日(台)/绝世天劫(港)".into(),
+        descr: "◎译　　名　世界末日/绝世天劫(港)\n◎产　　地　美国\n◎MPAA评级　IIA(香港)".into(),
+        ..Default::default()
+    };
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "ubits");
+    assert!(
+        fields.contains(&("source_sel[4]".into(), "4".into())),
+        "美国片必须选欧美，不能选中国香港：{fields:?}"
+    );
+}
+
+#[test]
 fn luckpt_defaults_team_to_other_and_flags_missing_tags() {
     let form = r#"<form action="takeupload.php" method="post">
 <select name="team_sel[4]"><option value="0" selected>请选择一项</option><option value="5">Other</option></select>
@@ -1239,6 +1264,52 @@ fn candidate_submit_recognizes_candidate_detail_page() {
             .contains("details.php?id=753959"),
         "{up:?}"
     );
+}
+
+#[test]
+fn normal_submit_auto_candidate_is_not_treated_as_published() {
+    // ubits 这类站按候选积分自动把普通提交放进候选区，上传页不要求 waitcheck；
+    // 没走 --candidate 也必须认候选详情页，不能下载挂 qB 当正式发布。
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/takeupload.php") => {
+            redirect_http_response(303, "/details.php?id=888001&uploaded=1")
+        }
+        ("GET", "/details.php?id=888001&uploaded=1") => raw_http_response(
+            200,
+            "<html><body><td class=\"rowhead\">候选种子</td>\
+             <font>种子状态为候选</font></body></html>"
+                .as_bytes(),
+        ),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "ubits",
+        "UBits",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+
+    let up = submit_upload_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("普通提交遇到站点自动候选也必须返回结果");
+
+    assert!(up.candidate, "自动候选必须标记 candidate：{up:?}");
+    assert!(!up.duplicate && !up.uncertain, "{up:?}");
+    assert_eq!(
+        up.detail_url.as_deref(),
+        Some(format!("{}/details.php?id=888001&uploaded=1", server.base).as_str())
+    );
+    assert!(up.message.contains("候选区"), "{}", up.message);
+    assert!(up.message.contains("不是正式发布"), "{}", up.message);
 }
 
 #[test]

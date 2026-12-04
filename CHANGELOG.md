@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed — 长路径 MediaInfo、自动候选与地区下拉（2026-12-04）
+
+- MediaInfo.dll 在 Windows 上打不开超过 MAX_PATH 的代表文件：打开前给绝对路径加 `\\?\`、UNC 加 `\\?\UNC\`，相对路径和已有前缀不动；itzmx 的周星驰合集代表文件 267 字符，修复后同一草稿能生成 8324 字节 MediaInfo 并自动截 4 张图。
+- 普通上传不再把“站点按账号等级/候选积分自动放进候选区”误判成正式发布：回包出现候选页跳转、候选提示页或详情页“候选种子”结构时，统一返回 `candidate: true`、不下载、不挂 qB，等站点审核。UBits 这类不要求 `waitcheck` 的站也能兜住。
+- 地区下拉优先用简介里的“产地/国家/地区”元数据，不再被片名别名“绝世天劫(港)”和 MPAA 分级“IIA(香港)”带偏；UBits 的《绝世天劫》草案 `source_sel[4]` 从 2 中国香港修正为 4 欧美。
+- 新增 3 条回归测试（长路径前缀、自动候选、地区元数据），全量 Rust 测试 908 条；`cargo fmt`、`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 低发种站真实提交：藏宝阁《大侦探波洛》全集 https://cangbao.ge/details.php?id=44554 （未审，qB 校验 100%）；龙之家《金枝欲孽》4K https://www.dragonhd.xyz/details.php?id=49427 （页面正常，qB 校验 100%，tracker 尚未回包）。UBits《绝世天劫》因目标站规则明确黑名单 CMCT 放弃。
+
 ### Added — 候选提交受控入口与真实候选（2026-12-04）
 
 - `bsend reseed --candidate --yes` 现在可以走受控候选提交：候选模式要求上传页明写“只能进候选区”，并且确有 `waitcheck` 复选框；已有 `waitcheck=0` 时强制改成 `1`。提交成功后落 `candidate_pending`（候选待审），不下载、不挂 qB、不占正式发种额度；普通模式遇到只能进候选区的上传页仍由 `G1 发布入口` 拦住。
@@ -19,7 +27,7 @@
 - 肉丝 SPA 的 IMDb id 提取支持完整 IMDb URL（不再被 `https` 里的 `tt` 带偏）；临时种子文件名避开 Windows 保留名和结尾点；临时目录名加进程 id 和进程内序号，同标题同秒不会互相覆盖。`spa.rs` 行覆盖升到 63.0%，总行覆盖 80.35%。
 - 杏坛图床的纯函数边界补测：CSRF/登录页标签大小写与引号写法、`strategy_id` 的 hidden/select/禁用项/属性边界、回包相对地址与 `key` 兜底、文件名/MIME 兜底、简介字段优先级。测试总数不变（894 条，只扩展现有 9 条测试）；`imagebed.rs` 行覆盖从 51.9% 升到 66.2%，总行覆盖从 80.35% 升到 81.15%。
 - 标签判据补测：全部 `TagKey` 的 `rule_for`/`auto_reason`、`Never` 分支、`normalize_label` 的零宽/全角加号/站点附注、标签字段和站点字段组都有直接断言；新增 4 条测试，`tags.rs` 行覆盖从 55.5% 升到 76.1%，总行覆盖从 81.15% 升到 81.45%。
-- Rust 全量测试 898 条（核心库 767、`cli_smoke` 14），Python 83 条。
+- Rust 全量测试 908 条（核心库 775、`cli_smoke` 16），Python 83 条。
 
 ### Fixed — 只读预览与 audiences 技术块（2026-12-04）
 

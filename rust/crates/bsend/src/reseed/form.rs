@@ -2487,8 +2487,13 @@ pub(super) fn fill_selects(fields: &mut Vec<Field>, page: &str, info: &ReleaseIn
     let mut notes = Vec::new();
     let hay = format!("{} {}", info.name, info.subtitle);
     let audio_hay = format!("{} {}", hay, info.mediainfo);
-    // 地区线索常写在副标题/简介里（「国产剧」「中国大陆」），地区下拉单独带简介一起判
-    let region_hay = format!("{} {} {}", info.name, info.subtitle, info.descr);
+    let region_hay = match region_from_metadata(&info.descr) {
+        // 简介里的“产地/国家”是硬事实，优先于片名别名和 MPAA 分级里的地名。
+        // 例：美国片《绝世天劫》别名写“绝世天劫(港)”、分级写“IIA(香港)”，
+        // 不能因此把地区档填成中国香港。
+        Some(region) => region.to_string(),
+        None => format!("{} {} {}", info.name, info.subtitle, info.descr),
+    };
     // source_sel 在不同站分别是来源媒介或地区，域无关的下拉自动跳过不误报
     let cats: &[(&str, &[&str])] = &[
         ("source_sel", MEDIUM_KEYWORDS),
