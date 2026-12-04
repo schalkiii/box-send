@@ -11,7 +11,7 @@
 | 文档 | `changed-and-verified` | `README.md`、`AGENTS.md`、`CHANGELOG.md`、`doc/ARCHITECTURE.md`、`doc/SITES.md`、`doc/ROADMAP.md`、`doc/TESTING.md` 已同步 864/743、只读预览、`ok=true` 条件、audiences `[mediainfo]`；测试条数不再写 857/863。 |
 | 规则 | `changed-and-verified` | `AGENTS.md` 新增只读预览规则：`ok=true` 下 error/候选区才拦，预览服务失败只警告；audiences MediaInfo 用 `[mediainfo]`，只改这一站。 |
 | 记忆 | `changed-and-verified` | `.workbuddy/memory/README.md` 增加两条可复用经验：预览不替代 `existed` 判重；audiences 的 `[code]` 会被预览判错。 |
-| 工作区 | `verified-current` | `git status` 只有本轮预期改动和新增 `upload_preview.rs`；没有未跟踪的调试脚本、旧副本或临时日志进入仓库。`.pytest_cache`、`.ruff_cache` 是工具缓存，未动。 |
+| 工作区 | `verified-current` | 已提交并推送 `bf2d63d`，`git status --short --branch` 显示 `## master...origin/master`，工作区干净；提交内只有本轮预期改动和新增 `upload_preview.rs`，没有调试脚本、旧副本或临时日志进入仓库。`.pytest_cache`、`.ruff_cache` 是工具缓存，未动。 |
 
 ## 改动 / 新建
 
@@ -32,7 +32,7 @@
 
 ## 遗留
 
-- `pending`：本轮改动尚未提交/推送，CI 尚未产生新 run；提交后以 GitHub Actions 结果为准。
+- `done`：本轮改动已提交并推送 `bf2d63d`。GitHub Actions `rust` run [47250208009](https://github.com/schalkiii/box-send/actions/runs/47250208009) 成功：ubuntu、MSRV 1.88、windows、覆盖率四 job 全绿，覆盖率门槛 `--fail-under-lines 77` 通过；`scripts` run [47250207972](https://github.com/schalkiii/box-send/actions/runs/47250207972) 成功。
 - `pending`：audiences 正式候选回包仍未验证。只读预览已证明会进候选区；要拿候选详情页和覆盖状态，只能人工在站点提交，或先改 `G1 发布入口` 门禁再做受控真发。
 - `pending`：audiences 判重仍受 Kimi 浏览器标签页 `visibilityState=hidden` 影响，Turnstile 不渲染；需要在页面前台时再跑。
 - `pending`：`gatecheck` 完整 CLI 端到端仍缺；当前有共享门禁和候选区 CLI 回归，没有假站点跑完整 `cmd_gatecheck`。
