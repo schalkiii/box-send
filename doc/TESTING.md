@@ -81,7 +81,7 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 ## 5. 覆盖率的现状
 
-覆盖率已接入 CI（`.github/workflows/rust.yml` 的 `coverage` job）：Ubuntu + stable + `llvm-tools-preview` + `cargo-llvm-cov`，跑 `cargo llvm-cov --workspace --exclude bsend-gui --lcov --output-path lcov.info`，把 `lcov.info` 作为 artifact 上传，并用 `--fail-under-lines 77` 设硬门槛。最近一次记录的 CI 行覆盖率 80.35%，具体数字看最新 artifact，不在文档里追历史 run。
+覆盖率已接入 CI（`.github/workflows/rust.yml` 的 `coverage` job）：Ubuntu + stable + `llvm-tools-preview` + `cargo-llvm-cov`，跑 `cargo llvm-cov --workspace --exclude bsend-gui --lcov --output-path lcov.info`，把 `lcov.info` 作为 artifact 上传，并用 `--fail-under-lines 77` 设硬门槛。最近一次记录的 CI 行覆盖率 81.15%，具体数字看最新 artifact，不在文档里追历史 run。
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
@@ -100,6 +100,7 @@ CLI 32、`cli_smoke` 14、GUI 22）；Python **83 条**；`cargo fmt --all -- --
 - **候选区入口**：上传页（含表单外提示）明写“只进候选区/不支持直接发布”时，普通模式 `G1 发布入口` 直接 Block；`--candidate --yes` 只允许这种页面，普通上传页即使有 `waitcheck` 也会被 Block。候选模式只在页面确有 `waitcheck` 时提交，已有 `waitcheck=0` 会强制改成 `1`；候选回包跳 `details.php` 时按详情表 `rowhead` 的“候选种子”标记落 `candidate_pending`，不会误记成正式发布；回包没有任何候选证据时落“结果未确认”的 `candidate_pending`，不会掉进正式发布分支。覆盖候选门禁放行、普通页拒绝、缺 `waitcheck` 拒绝、`waitcheck=0` 覆盖、候选跳转 `offers.php`、候选提示页、候选详情页、无候选证据、`CandidatePending` 回访保持与放行后收尾；简体、繁体/简繁混排和普通页面不受影响。
 - **候选 CLI/GUI**：CLI 解析 `--candidate` 必须带 `--yes`、候选模式进入配置加载、`status` 输出候选待审分组、`audit` 输出候选待审并压掉旧的误判行；GUI 覆盖“候选待审”chip、结果文案矩阵和标签唯一性。真实候选提交走 CLI；GUI 当前只展示候选状态和结果，不提供候选提交按钮。站点侧另有“候选标记只认详情表 `rowhead` 里的‘候选种子’，或明写的‘种子状态为候选’”的反例测试，避免侧边栏/导航的泛字样把正式种误判成候选；`bsend stats` 和 `bsend audit` 各有一条“旧 posted 行被后补 candidate_pending 压掉”的统计口径测试。
 - **CLI 报表**：`sites` 的 JSON 字段、Markdown 表头/竖线转义、人读表头都有真实二进制断言；`stats` 用临时 `auto-audit.jsonl` 证明候选不进正式发种；`cookies` 覆盖已过期、鉴权字段、缺失站点和非法 `--from`；`report` 覆盖空索引提示、站点行和 JSON 落盘。这四组测试不连 qB、不请求外网。
+- **杏坛图床**：CSRF 标签大小写、登录页单双引号 action、`strategy_id` 的 hidden/select、禁用项、属性边界、回包相对地址/`key` 兜底/主机大小写、文件名与 MIME 兜底、简介字段优先级都有断言；`imagebed.rs` 行覆盖从 51.9% 升到 66.2%。
 - **只读预览**：页面带 `upload-preview.js` / `.upload-preview-trigger` 时，正式 POST 前调用 `upload_preview.php`；`ok=true` 下预览 `error` 或候选区提示在正式提交前拦，网络/非 JSON/HTTP 非 2xx/`ok=false` 只记警告。单测覆盖端点解析、候选区、error、普通警告；mock 站点测试断言候选/错误只 POST 预览端点、不碰 `takeupload.php`，预览服务自身失败时仍会提交正式种子。audiences 的 `[mediainfo]` 标签有单独回归。
 - **自定义下拉**：`ui-dropdown` 的 hidden input + `data-value` 能解析并回填；解析范围只在上传表单块内，导航栏的筛选下拉不会被算成提交字段。
 - **gatecheck 共享门禁**：CLI 直接复用 `evaluate_publish_gates`，新增回归测试证明候选区页面在 `gatecheck` 结果里同样出现 `G1 发布入口`，不会再出现“演练看不到、真发才拦”。
