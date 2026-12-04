@@ -37,6 +37,7 @@ VALID = {
     "reseed_draft",
     "skipped",
     "pending_offers",
+    "candidate_pending",
     "published_awaiting_review",
     "published_review_rejected",
     "gone_from_site",
@@ -62,6 +63,11 @@ def main() -> int:
         default="",
         help="重交时页面上那条旧退审文案的第一句；回访看到同一句就只当旧横幅",
     )
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="只打印将要写入的格子，不备份、不写回",
+    )
     args = ap.parse_args()
     key, site, status, note = args.key, args.site, args.status, args.note
     status = ALIASES.get(status, status)
@@ -81,7 +87,8 @@ def main() -> int:
         return 1
 
     bak = P.with_name(f"coverage.json.bak-{time.strftime('%Y%m%d-%H%M%S')}")
-    shutil.copy2(P, bak)
+    if not args.dry_run:
+        shutil.copy2(P, bak)
 
     cell["status"] = status
     cell["at"] = int(time.time())
@@ -102,6 +109,10 @@ def main() -> int:
         cell["url"] = url
     if verify_hash:
         cell["verifyHash"] = verify_hash
+    if args.dry_run:
+        print(f"[dry-run] 将写回：{key} / {site} -> {status}（未备份、未写盘）")
+        print(json.dumps(cell, ensure_ascii=False))
+        return 0
     P.write_text(
         json.dumps(data, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

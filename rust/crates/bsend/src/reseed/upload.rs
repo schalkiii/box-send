@@ -246,7 +246,7 @@ pub fn submit_upload(
     if prep.spa.is_some() {
         bail!("SPA 站点提交必须带配置，走 submit_upload_with_config");
     }
-    submit_form_upload(target, prep, torrent_data, filename, dump_dir)
+    submit_form_upload(target, prep, torrent_data, filename, dump_dir, false)
 }
 
 /// 带配置提交：SPA 站走接口，普通站仍走表单。
@@ -261,7 +261,34 @@ pub fn submit_upload_with_config(
     if let Some(spa) = prep.spa.as_ref() {
         return spa::submit_spa_upload(cfg, target, prep, spa, torrent_data, filename, dump_dir);
     }
-    submit_form_upload(target, prep, torrent_data, filename, dump_dir)
+    submit_form_upload(target, prep, torrent_data, filename, dump_dir, false)
+}
+
+/// 带配置的真实候选提交；SPA 站没有 `waitcheck` 语义，明确拒绝，不猜接口。
+pub fn submit_upload_candidate_with_config(
+    _cfg: &Config,
+    target: &NexusPhp,
+    prep: &PreparedUpload,
+    torrent_data: &[u8],
+    filename: &str,
+    dump_dir: Option<&Path>,
+) -> Result<UploadResult> {
+    if prep.spa.is_some() {
+        bail!("SPA 站点没有候选复选框，不能走 submit_upload_candidate_with_config");
+    }
+    submit_form_upload(target, prep, torrent_data, filename, dump_dir, true)
+}
+
+pub(super) fn candidate_fields(prep: &PreparedUpload) -> Result<Vec<(String, String)>> {
+    if !form::form_has(&prep.form_html, "waitcheck") {
+        bail!("[candidate] 上传页没有 waitcheck 复选框，不能走候选提交");
+    }
+    let mut fields = prep.fields.clone();
+    match fields.iter_mut().find(|(name, _)| name == "waitcheck") {
+        Some((_, value)) => *value = "1".to_string(),
+        None => fields.push(("waitcheck".to_string(), "1".to_string())),
+    }
+    Ok(fields)
 }
 
 fn submit_form_upload(
@@ -270,6 +297,7 @@ fn submit_form_upload(
     torrent_data: &[u8],
     filename: &str,
     dump_dir: Option<&Path>,
+    allow_candidate: bool,
 ) -> Result<UploadResult> {
     if let Some(limit) = known_torrent_limit(&target.site_id) {
         if torrent_data.len() > limit {
@@ -280,6 +308,14 @@ fn submit_form_upload(
             );
         }
     }
+    // 候选提交：站点用 `waitcheck=1` 复选框决定“发到候选区”。普通发种绝不替用户
+    // 勾选；只有显式候选入口才加，而且站点没有这个复选框时直接拒绝，避免把普通
+    // 发种误当候选、或把候选回包误当正式发布。
+    let fields = if allow_candidate {
+        candidate_fields(prep)?
+    } else {
+        prep.fields.clone()
+    };
     // 上传页带只读预览时，先把同一份字段和种子交给站点自己检查。预览明确报错
     // 或明说会进候选区就不提交正式种子；预览服务本身没跑通只记警告，不能因为
     // 一个坏掉的预览把整站发布挡死。
@@ -287,13 +323,18 @@ fn submit_form_upload(
         match upload_preview::fetch(
             target,
             &preview_endpoint,
-            &prep.fields,
+            &fields,
             torrent_data,
             filename,
             &prep.form_url,
         ) {
             Ok(verdict) => {
-                if let Some(reason) = verdict.blocking_reason() {
+                let blocking = if allow_candidate {
+                    verdict.blocking_reason_with_mode(true)
+                } else {
+                    verdict.blocking_reason()
+                };
+                if let Some(reason) = blocking {
                     bail!("[official_preview] {reason}；没有提交正式种子");
                 }
                 if verdict.ok {
@@ -324,7 +365,7 @@ fn submit_form_upload(
         .unwrap_or_default();
     let resp = match target.post_upload(
         &prep.action,
-        &prep.fields,
+        &fields,
         "file",
         filename,
         torrent_data,
@@ -345,25 +386,54 @@ fn submit_form_upload(
                 ),
                 duplicate: false,
                 uncertain: true,
+                candidate: false,
                 body: String::new(),
                 final_url: String::new(),
             });
         }
         Err(error) => return Err(anyhow!("上传未成功：{error:#}")),
     };
-    dump_upload_response(
-        dump_dir,
-        &target.site_id,
-        &resp,
-        &prep.action,
-        &prep.fields,
-        0,
-    );
+    dump_upload_response(dump_dir, &target.site_id, &resp, &prep.action, &fields, 0);
     let body = resp.body.clone();
     let final_url = resp.final_url.clone();
     if !(200..300).contains(&resp.status) {
         let error = extract_upload_error(&body, resp.status);
         return Err(anyhow!("上传未成功：{error}"));
+    }
+    // 候选提交的专门回包：NexusPHP 通常跳到 offers.php 或回包挂候选链接。
+    // 必须在「已存在 / 正式发布成功」之前判，否则候选页里的 details 链接会被
+    // 误当成正式发布，覆盖记录就会凭空多一条“已转种”。
+    if allow_candidate {
+        if let Some(marker) = candidate_marker(&final_url, &body) {
+            let offer_url = candidate_offer_url(&final_url, &body, &prep.action);
+            return Ok(UploadResult {
+                detail_url: offer_url.clone(),
+                download_url: None,
+                message: format!(
+                    "候选已提交（证据：{marker}；等站点审核，不是正式发布）{note_suffix}"
+                ),
+                duplicate: false,
+                uncertain: false,
+                candidate: true,
+                body,
+                final_url,
+            });
+        }
+        // 候选模式只认候选证据。站点没回候选页、也没写候选标记时，绝不能
+        // 掉进下面的“正式发布成功”分支：那会立刻下载并挂 qB，把候选当成
+        // 正式种。先按候选待审记下，回访再确认；宁可多一次人工核对，也不能
+        // 误挂一个还没批准的种子。
+        let offer_url = candidate_offer_url(&final_url, &body, &prep.action);
+        return Ok(UploadResult {
+            detail_url: offer_url,
+            download_url: None,
+            message: format!("候选提交结果未确认（回包没有候选证据，不能当正式发布）{note_suffix}"),
+            duplicate: false,
+            uncertain: true,
+            candidate: true,
+            body,
+            final_url,
+        });
     }
     // 「已存在」先判：站点常跳回已有种子详情页，先判成功会误报转种成功。
     // 只认结构性证据（existed=1 跳转 / errorbox），整页自由文本不能当重复，
@@ -378,6 +448,7 @@ fn submit_form_upload(
             ),
             duplicate: true,
             uncertain: false,
+            candidate: false,
             body,
             final_url,
         });
@@ -390,6 +461,7 @@ fn submit_form_upload(
             message: format!("发布成功（跳转详情页）{note_suffix}"),
             duplicate: false,
             uncertain: false,
+            candidate: false,
             body,
             final_url,
         });
@@ -405,6 +477,7 @@ fn submit_form_upload(
             message: format!("发布成功（回包正文详情链接）{note_suffix}"),
             duplicate: false,
             uncertain: false,
+            candidate: false,
             body,
             final_url,
         });
@@ -421,6 +494,7 @@ fn submit_form_upload(
             message: format!("上传回包未识别（{last_err}）；未确认发布，继续按名称+总大小站内核对"),
             duplicate: false,
             uncertain: true,
+            candidate: false,
             body,
             final_url,
         });
@@ -585,6 +659,76 @@ pub(super) fn exist_marker(final_url: &str, body: &str) -> Option<&'static str> 
         return Some(*m);
     }
     None
+}
+
+/// 候选提交回包的结构性证据。只认候选页跳转或候选提示页，
+/// 不拿上传页帮助文案里的“候选区”三个字当成功。
+pub(super) fn candidate_marker(final_url: &str, body: &str) -> Option<&'static str> {
+    let lower_url = final_url.to_ascii_lowercase();
+    if lower_url.contains("offers.php") || lower_url.contains("offer.php") {
+        return Some("跳转候选页");
+    }
+    if body.contains("multipart/form-data") || upload_form_block(body).is_some() {
+        return None;
+    }
+    // 详情页也走 `details.php`；候选证据必须和详情表里的“候选种子”或
+    // “种子状态为候选”一致，不能把导航/侧边栏里的“候选种子”字样当证据。
+    if crate::sites::nexusphp::candidate_mark_in(body).is_some() {
+        return Some("详情页标候选种子");
+    }
+    let has_candidate_word = body.contains("候选区") || body.contains("候選區");
+    let has_success_word = body.contains("已提交")
+        || body.contains("提交成功")
+        || body.contains("等待审核")
+        || body.contains("等待審核");
+    if has_candidate_word && has_success_word {
+        return Some("回包提示候选区");
+    }
+    None
+}
+
+/// 候选页地址：优先最终跳转，其次回包里的 offers.php / offer.php 链接。
+/// 找不到就返回 None，不自己拼一个没证据的地址。
+pub(super) fn candidate_offer_url(final_url: &str, body: &str, action: &str) -> Option<String> {
+    let lower_url = final_url.to_ascii_lowercase();
+    if lower_url.contains("offers.php") || lower_url.contains("offer.php") {
+        return Some(final_url.to_string());
+    }
+    // audiences 实测：候选回包跳的是 details.php，但页面标“候选种子”；
+    // 这个详情页仍是候选的证据页，审核通过前不能下载。
+    if lower_url.contains("details.php?id=") {
+        return Some(final_url.to_string());
+    }
+    for needle in ["offers.php?id=", "offer.php?id="] {
+        if let Some(raw) = href_around(body, needle) {
+            let cleaned = raw.replace("&amp;", "&");
+            if let Ok(base) = Url::parse(action) {
+                if let Ok(url) = base.join(&cleaned) {
+                    return Some(url.to_string());
+                }
+            }
+            if cleaned.starts_with("http") {
+                return Some(cleaned);
+            }
+        }
+    }
+    // 少数站不跳转，只在 200 回包正文里给详情页链接；候选详情页也算证据页。
+    sole_detail_url(body, final_url, action)
+}
+
+fn href_around(body: &str, needle: &str) -> Option<String> {
+    let lower = body.to_ascii_lowercase();
+    let pos = lower.find(needle)?;
+    let before = &lower[..pos];
+    let href = before.rfind("href=")?;
+    let rest = body[href + 5..].trim_start();
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let after = &rest[1..];
+    let end = after.find(quote)?;
+    Some(after[..end].trim().to_string())
 }
 
 /// 最终 URL / 响应体里的详情页链接（details.php?id=N）

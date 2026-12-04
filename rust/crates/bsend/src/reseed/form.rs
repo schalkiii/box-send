@@ -3110,6 +3110,8 @@ pub struct UploadResult {
     /// 不直接记失败、也不原样重投；交给发后定位按名称+总大小站内核对，
     /// 核对不到落 `posted_unresolved`。
     pub uncertain: bool,
+    /// 站点已收下候选（不是正式发布）：只用于 `waitcheck=1` 的受控候选提交
+    pub candidate: bool,
     /// 回包正文原文（发后定位只从中提取自带链接，不做检索）
     pub body: String,
     /// 最终跳转 URL（跟随重定向后）

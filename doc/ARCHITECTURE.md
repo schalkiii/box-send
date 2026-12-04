@@ -164,7 +164,9 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 
 站点规范里仍按站配 `titleNoCjk`（主标题出现汉字即拦）、`descrOrder`（按给定标题标记检查顺序）、`requireLinks` / `requireMediainfo`。熊猫高清配 `titleNoCjk=true`，图数由硬规则给 4 张，并要求 `【转载出处】→【制作说明】→【海报】→【简介】→【info】→【截图】`；配置文件里的 `requireImages` 一律被覆盖。图片全部失效时不要绕过门禁，先把原图/海报/截图重传到可用图床，再改简介。
 
-**候选区页面直接拦（2026-12-04）**：上传页明写“当前账号不能直接发布、提交会进入候选区 / 候选区等待审核”时，`FormDrill.candidate_only` 置位，`evaluate_publish_gates` 追加一条 `G1 发布入口` 的 `Block`，消息是“站点明写当前账号只能进候选区，自动发种不能把候选回包当正式发布；先人工确认候选流程”。识别范围同时覆盖上传表单块和整页，简体和繁体/简繁混排都要命中；只做门禁提示，不替站点勾 `waitcheck`，也不把候选回包记成正式发布。`candidate_only_notice` 只认明写措辞，普通上传页不会因为页面里有“候选”两个字就误拦。
+**候选区页面默认拦，显式候选模式才放行（2026-12-04）**：上传页明写“当前账号不能直接发布、提交会进入候选区 / 候选区等待审核”时，`FormDrill.candidate_only` 置位，`evaluate_publish_gates` 的 `allow_candidate=false` 下追加一条 `G1 发布入口` 的 `Block`，消息是“站点明写当前账号只能进候选区，自动发种不能把候选回包当正式发布；先人工确认候选流程”。识别范围同时覆盖上传表单块和整页，简体和繁体/简繁混排都要命中。`bsend reseed --candidate` 必须同时带 `--yes`，而且只允许 `candidate_only=true` 的页面；普通上传页即使有 `waitcheck` 也会被 `G1` Block，不能把一次正式发种强制降级成候选。`run_reseed_candidate` 只在页面确有 `waitcheck` 复选框时注入 `waitcheck=1`；字段里已有 `waitcheck=0` 也强制改成 `1`。成功后落 `CandidatePending`，不下载、不挂 qB、不占正式发种额度；普通发种路径仍被 `G1` 拦住。候选回包会跳 `details.php`，所以 `candidate_marker` 同时认 `offers.php`、候选提示页和详情页 `rowhead` 里的“候选种子 / 种子状态为候选 / 種子狀態為候選”，不能只看最终 URL，也不能拿导航里的同名字样当证据。候选模式没有识别到任何候选证据时，按“候选提交结果未确认”落 `CandidatePending`，绝不掉进正式发布分支；`candidate_only_notice` 只认明写措辞，普通上传页不会因为页面里有“候选”两个字就误拦。
+
+**候选状态也要回访（2026-12-04）**：`CandidatePending` 已算 `is_review_related`，`bsend followup` 会打开候选详情页；`review_mark` 先认页面上的候选标记并返回 `ReviewMark::Candidate`。候选标记在详情表里、位置在下载链接之后，所以不能只扫标题段；现在只认 `rowhead` 单元格里的“候选种子”，或页面明写的“种子状态为候选 / 種子狀態為候選”，导航里的“候选 (2)”和侧边栏泛字样不算。`decide` 看到候选仍在就 `Keep`，候选标记消失就 `Settle`，走和普通审核通过相同的下载、pieces 核对、挂回 qB 路径。这样候选页不会因为“没有审核标记”被误判成审核通过，也不会一直停在人工 `pull`。
 
 **`gatecheck` 与真实发种共用最终门禁（2026-12-04）**：`bsend gatecheck` 不再自己拼 `GateInput`，改为调用 `reseed::evaluate_publish_gates` 的窄封装 `gatecheck_gate_results`。候选区、图片门槛、官方预审这些结论必须和 `autopost` / 手动发种完全一致；改门禁时只改 `evaluate_publish_gates`，不要在 CLI 里复制第二套判断。
 
@@ -245,7 +247,7 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 历史欠账可以手工补：把站点详情页上的种子下回来、按 pieces 找到本地内容后挂进 qB，不重新上传；命令是 `bsend pull --site <站点id> --url <详情页>`（旧名 `reattach` 仍可用）。它只拉详情页、下载站点生成的 `.torrent`。**不接受本地构造种**，但 `--file` 允许提供已经从站点下载、自动下载被 Cloudflare 卡住时手工落盘的站点 `.torrent`；仍按 pieces 和文件清单核对。站点审核没通过时挂本地构造种只会得到一条永远没有 tracker 响应的废种。
 
-站点审核是另一条线：站点收下了种子但还没放行时，拿不到站点种子，上面的挂回流走不通。这时格子落三个专门状态之一——`PendingReview`（等站点审核）、`ReviewRejected`（站点明写审核不通过）、`GoneFromSite`（回访时详情页说没有这条）——都不算失败、不重发。页面标记由 `sites/nexusphp.rs` 的 `review_mark` 识别，只认明写的字样，且只在详情页“标题到下载链接”之间那一段找（免得把导航栏的“审核中心”算进来）：等审核（`title="未审"`、“尚未通过审核”等）→ 不通过（“审核不通过，原因：…”、`title="不通过"`）→ 通过（只认 `title="通过"`），明写的压过“请稍后再试”这类含糊说法。详情页说“没有该ID的种子”或 HTTP 404 时抛 `NoSuchTorrent`，和登录失效、限流区分开。收尾在 `review.rs`：`decide`（纯函数）看“页面现在怎么说 × 格子现在是什么”决定不改 / 改结论 / 收尾；`recheck_reviews` 负责打站点、写格子，审完的就走 `pull_with_data` 把站点种子挂进 qB（下载器里本来就在做种的只改格子）。自动发种每轮开头调一次，`bsend followup` 可手动跑；`--limit` 分批时按 `lastReviewCheck` 轮转，结论没变（仍在审、打不开、站点配置错误）也写回访时间，下一轮不会反复只看同一批；做种核验另用 `lastSeedCheck`，两个时间分开，审核回访不会冒充做种核验。`--dry-run` 不写任何时间。`--all` 才带上我们自己发出去的条目（已转种 / 做种待确认，或带详情页链接的“已在做种”；扫描按下载器 tracker 写的“已在做种”没有链接，那是站上别人的种子，不看）。覆盖扫描的“已在做种”标记不覆盖这三个状态——qB 里挂着该站 tracker，不代表站上还在审、没删这条（实测熊猫 141276：qB 还挂着，站上详情页已报没有这条）。人工改完种子重交时，`scripts/set-cell-status.py` 会把 `reviewFixedAt` 和 `reviewFixedReason`（旧退审文案第一句）写进格子；青蛙这类站的历史退审横幅不会立刻消失，回访看到同一句旧文案只留在 `published_awaiting_review`，站点换了新退审原因才按拒绝处理。老记录没有 `reviewFixedReason` 时按 24 小时宽限兜底。
+站点审核是另一条线：站点收下了种子但还没放行时，拿不到站点种子，上面的挂回流走不通。这时格子落四个专门状态之一——`CandidatePending`（候选待审，已提交候选但站点还没批）、`PendingReview`（等站点审核）、`ReviewRejected`（站点明写审核不通过）、`GoneFromSite`（回访时详情页说没有这条）——都不算失败、不重发。页面标记由 `sites/nexusphp.rs` 的 `review_mark` 识别，只认明写的字样；候选页先认 `rowhead` 里的“候选种子”或明写的“种子状态为候选”，其余标记只在详情页“标题到下载链接”之间那一段找（免得把导航栏的“审核中心”算进来）：等审核（`title="未审"`、“尚未通过审核”等）→ 不通过（“审核不通过，原因：…”、`title="不通过"`）→ 通过（只认 `title="通过"`），明写的压过“请稍后再试”这类含糊说法。详情页说“没有该ID的种子”或 HTTP 404 时抛 `NoSuchTorrent`，和登录失效、限流区分开。收尾在 `review.rs`：`decide`（纯函数）看“页面现在怎么说 × 格子现在是什么”决定不改 / 改结论 / 收尾；`recheck_reviews` 负责打站点、写格子，审完的就走 `pull_with_data` 把站点种子挂进 qB（下载器里本来就在做种的只改格子）。候选页还标候选就 `Keep`，候选标记消失才 `Settle`，不会把候选页当成审核通过。自动发种每轮开头调一次，`bsend followup` 可手动跑；`--limit` 分批时按 `lastReviewCheck` 轮转，结论没变（仍在审、打不开、站点配置错误）也写回访时间，下一轮不会反复只看同一批；做种核验另用 `lastSeedCheck`，两个时间分开，审核回访不会冒充做种核验。`--dry-run` 不写任何时间。`--all` 才带上我们自己发出去的条目（已转种 / 做种待确认，或带详情页链接的“已在做种”；扫描按下载器 tracker 写的“已在做种”没有链接，那是站上别人的种子，不看）。覆盖扫描的“已在做种”标记不覆盖这几个审核状态——qB 里挂着该站 tracker，不代表站上还在审、没删这条（实测熊猫 141276：qB 还挂着，站上详情页已报没有这条）。人工改完种子重交时，`scripts/set-cell-status.py` 会把 `reviewFixedAt` 和 `reviewFixedReason`（旧退审文案第一句）写进格子；青蛙这类站的历史退审横幅不会立刻消失，回访看到同一句旧文案只留在 `published_awaiting_review`，站点换了新退审原因才按拒绝处理。老记录没有 `reviewFixedReason` 时按 24 小时宽限兜底。
 
 挂回 qB 时沿用源内容的保存目录，并处理“多文件种子是否带根目录”的差异，否则 qB 会新建一个空目录，校验一直是 0%。这部分见 7.2。
 
@@ -339,7 +341,7 @@ qB 加多文件种子时，默认会放到 `<保存目录>/<种子根目录>/`�
 
 ## 8. 失败、冷却和限额
 
-自动发种默认不做冷却：被拦或失败后，下一轮直接重试，由人看审计（`auto-audit.jsonl`）决定要不要再跑。`assist.backoffHours` 不填或填 0 是默认；只有显式配了小时数才按“同一条内容 + 同一个站”在窗口内跳过，拦截和失败共用一个窗口，试运行同样受限。`pending_offers`（等候选入口）不算失败，不进冷却。
+自动发种默认不做冷却：被拦或失败后，下一轮直接重试，由人看审计（`auto-audit.jsonl`）决定要不要再跑。`assist.backoffHours` 不填或填 0 是默认；只有显式配了小时数才按“同一条内容 + 同一个站”在窗口内跳过，拦截和失败共用一个窗口，试运行同样受限。`pending_offers`（等候选入口）和 `candidate_pending`（候选待审）不算失败，不进冷却；`bsend audit` 单列“候选待审”，同站点同内容键出现候选纠正行时会压掉更早的正式发布误判。
 
 四类站侧阻塞也不算失败、不进冷却（2026-11-27 起）：`no_permission`（账号无发布权限）、`two_fa`（站点要求先过二次验证）、`challenge_gate`（被人机验证/区域时段拦截）、`spa_api`（上传界面是纯前端 SPA/JSON 接口，程序拿不到表单）。审计单列这四个分类，覆盖记录落 `skipped` 中性终态并在备注写“站侧阻塞 + 分类”，程序不自动重发；`bsend audit` 合计单列“站侧阻塞”行，不混进失败率。老的 `review_failed` / `failed` 路径不变，仍进冷却。
 

@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 865 条；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 885 条；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -77,7 +77,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **上传 POST 网络中断不重投（2026-11-28 起）**：第一次 POST 可能已经被站点收下，只是回包在链路上断了；原样重投会命中 `existed=1`，把刚发的新种误判成旧种。遇到超时/断连只交回“未确认”，由发后定位按名称+总大小站内核对：找到就下载目标种、核对 pieces 并挂回；找不到落 `posted_unresolved`，绝不靠重投去猜。缺必填项等明确拒绝也不重投；302/303 只能转 GET，307/308 禁止跟随，保证一次任务最多一次 multipart POST。hdfans 288175/288180 是现场：两条详情页作者都是 `Schalkiii`、目标种内嵌源文件名，旧版因重投误记成补挂，复核后按新发 `posted_verifying` 纠正。
 - **上传页的独立海报/截图字段不能省**：站上把海报、截图放在 `posterField` / `screenshotField` 时，程序要从最终简介按顺序抽图填进去；表单没有这个字段就不硬塞，简介没图时清空，不能只把图塞在简介里就算完成。ptlgs 是 `cover` + `screenshots`，站规要求海报加至少 3 张截图。
 - **面向人的文字一律说白话**：不用自造缩写或代号当术语。比如“把站点上的种子下回来挂进 qB”就写这句话，不要只丢一个命令名；命令名只出现在命令示例或“命令是 `bsend xxx`”这种明确指代里，正文先讲做什么，再给命令。日志、`status` / `audit` 输出、文档同样遵守。
-- **等站点侧动作要留成待跟进**：站点要求改走候选入口（如 `torrent_too_large` → `offers.php`）记 `pending_offers`（待走候选入口）；站上已发布但站点还没审完记 `published_awaiting_review`（等站点审核，旧名 `pending_review`）；站点明写审核不通过记 `published_review_rejected`（旧名 `review_rejected`）；回访时详情页说没有这条记 `gone_from_site`。都不算失败、不自动重发、不进失败冷却，但必须能在 `bsend status` / `bsend audit` 里看到；不要写成 `skipped` 一了百了。审核这三类由回访收尾（`bsend followup`；自动发种每轮开头也会跑一次）：页面不再有审核标记就把站点种子下回来挂进 qB。页面标记只认明写的字样，判定规则在 `sites/nexusphp.rs` 的 `review_mark_in`。
+- **等站点侧动作要留成待跟进**：站点要求改走候选入口（如 `torrent_too_large` → `offers.php`）记 `pending_offers`（待走候选入口）；已提交候选、站点还没批记 `candidate_pending`（候选待审）；站上已发布但站点还没审完记 `published_awaiting_review`（等站点审核，旧名 `pending_review`）；站点明写审核不通过记 `published_review_rejected`（旧名 `review_rejected`）；回访时详情页说没有这条记 `gone_from_site`。都不算失败、不自动重发、不进失败冷却，但必须能在 `bsend status` / `bsend audit` 里看到；不要写成 `skipped` 一了百了。这几类由回访收尾（`bsend followup`；自动发种每轮开头也会跑一次）：页面不再有审核/候选标记就把站点种子下回来挂进 qB。候选详情页也会跳 `details.php`，页面写“候选种子 / 种子状态为候选”时仍按候选待审，不能当正式发布；页面标记只认明写的字样，判定规则在 `sites/nexusphp.rs` 的 `review_mark_in` 和 `review_mark`。
 - 失败冷却默认关闭：`assist.backoffHours` 不填或填 0 时，被拦或失败的条目下一轮直接重试；只有显式配小时数才在窗口内跳过（拦截与失败共用同一个窗口，`--dry-run` 同样受限），依据写在 `auto-audit.jsonl`。
 - 待发条数从 qB 的实时缺口生成：`autopost` 读下载器种子列表，`--dry-run` 读索引里最后一次扫描结果。旧 `reseed_draft` 记录只作过渡期兼容。加白名单不会凭空产生待发条目。
 - 内容范围由 `assist.skipKeywords` 拦教育/成人，命中不占上传额度。
@@ -95,6 +95,6 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **HDR 要先看否定声明，原盘要认结构标记（2026-12-03）**：MediaInfo 的 x265 `Encoding settings` 会出现 `no-hdr`、`no-hdr-opt`、`no-hdr10`、`no-dhdr10`，这些是“没有 HDR”，不能因为字符串里有 `hdr` 就勾「HDR 真彩」。原盘只认 `BD25/BD50/BD66/BD100/BDMV/ISO/原盘` 或 MediaInfo 的 BDMV/Blu-ray Video，`Bluray x265` 是重编码，不能勾「原盘」。Poirot 1080p Blu-ray x265 是现场。
 - **当前账号识别不能只认“欢迎回来”（2026-12-03）**：NexusPHP 页眉可能把账号放在 `<span id="userlink">` 或点赞区 `<span id="curuser">`，没有欢迎语；`page_current_user` 要认这两个容器。同伴表里“自己”可能没有主页链接，只剩第一列纯文本显示名；`parse_peerlist` 要按当前展示名精确匹配。南洋、麒麟、UBits 是现场。
 - **`existed` 可能是候选区条目，不是已发布种子（2026-12-03）**：pthome 285413 的“该种子已存在”实际是 `offers.php` 候选，不是正式种子；遇到 `existed` 先查 `offers.php?search=` 和 `details.php?id=`，候选也要下载目标种、核对 pieces 后挂回 qB，不能停在 `manual_check_pending`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。
-- **上传页明写只能进候选区时，发布门禁直接拦（2026-12-04）**：`analyze_form` 同时看表单内和整页，出现“进入候选区/候选区等待审核/不支持直接发布”及其繁体/简繁混排写法时记 `candidate_only`，`gatecheck` 和真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 直接 Block。候选回包不能记成正式发布，也不能因为 `autopost --dry-run` 通过就真发；要验证候选流程只能人工在站点提交，或先改这段门禁再做受控真发。
+- **上传页明写只能进候选区时，发布门禁默认拦；只有显式 `--candidate` 才走受控候选提交（2026-12-04）**：`analyze_form` 同时看表单内和整页，出现“进入候选区/候选区等待审核/不支持直接发布”及其繁体/简繁混排写法时记 `candidate_only`，`gatecheck` 和普通真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 直接 Block。`bsend reseed --candidate` 必须同时带 `--yes`，并且只允许 `candidate_only=true` 的页面；普通页即使有 `waitcheck` 也不能强制降级。候选模式只在上传页确有 `waitcheck` 复选框时提交，已有 `waitcheck=0` 也强制改成 `1`；提交成功落 `candidate_pending`，不下载、不挂 qB、不占正式发种额度。候选回包跳 `details.php` 时还要看详情表 `rowhead` 是否写“候选种子”，不能只看 URL；没有候选证据就按“候选提交结果未确认”落候选待审，不能掉进正式发布分支。候选只能算候选待审，不能当正式发布。要验证候选流程优先走受控入口，不再让程序在普通模式里硬发。
 - **上传页带只读预览时，正式 POST 前先让站点自己检查（2026-12-04）**：页面含 `upload-preview.js` 或 `.upload-preview-trigger` 时，`reseed/upload_preview.rs` 会把同一份字段和种子文件 POST 到 `upload_preview.php`（按钮 `data-preview-endpoint` 可覆盖），读 JSON `{ok, checks, file}`。预览在 `ok=true` 下明确 `level=error` 或明说“会进入候选区等待审核”就在正式提交前停，不能把候选回包当正式发种；预览服务自己没跑通（网络、非 JSON、HTTP 非 2xx 或 `ok=false`）只记警告，不挡发布。预览是只读端点，不算一次正式上传，也不能拿来替代 `existed` 判重。**audiences 的 MediaInfo 必须放 `[mediainfo]` 标签**，通用内嵌用的 `[code]` 会被预览端点判“必须放入 [Mediainfo] 代码内”；该站由 `rewrite_audiences_mediainfo_tag` 单独改写，其他站保持 `[code]`。
 - 详细规则见 `doc/ARCHITECTURE.md`；运行数据与巡检见 `doc/OPERATIONS.md`；站点清单见 `doc/SITES.md`；未完成项见 `doc/ROADMAP.md`；凭据风险见 `doc/PRIVACY.md`。按日期的审计、测试和收尾报告统一放 `doc/archive/`，只作当时证据；结论以现役文档和当前代码/运行态为准。

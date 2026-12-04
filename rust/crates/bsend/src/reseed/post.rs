@@ -1144,6 +1144,12 @@ pub(super) fn review_hold_outcome(
             CoverageStatus::PendingReview,
             format!("站上已发布，等站点审核（站点原话：{why}）；审完前拿不到站点种子，没挂回 qB"),
         ),
+        ReviewMark::Candidate => (
+            CoverageStatus::CandidatePending,
+            format!(
+                "候选已提交，等站点审核（站点原话：{why}）；候选通过前拿不到站点种子，没挂回 qB"
+            ),
+        ),
         ReviewMark::Rejected => (
             CoverageStatus::ReviewRejected,
             format!("站点审核没过（{why}）；没挂回 qB。改简介或种子后在站上处理，程序不重发"),
@@ -1181,6 +1187,10 @@ pub(super) fn review_seeding_outcome(
         ReviewMark::Pending => (
             CoverageStatus::PendingReview,
             format!("站上已发布，种子已挂回 qB 做种；站点页面还标着“{why}”，等审核结果"),
+        ),
+        ReviewMark::Candidate => (
+            CoverageStatus::CandidatePending,
+            format!("候选已提交，种子已挂回 qB 做种；站点页面还标着“{why}”，等候选审核结果"),
         ),
         ReviewMark::Rejected => (
             CoverageStatus::ReviewRejected,

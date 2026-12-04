@@ -1016,6 +1016,28 @@ fn redirect_http_response(status: u16, location: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+fn test_config() -> Config {
+    Config {
+        config_path: std::path::PathBuf::from("boxsend.json"),
+        data_dir: None,
+        downloader: crate::config::DownloaderSettings {
+            url: "http://127.0.0.1".into(),
+            username: String::new(),
+            password: String::new(),
+            save_path: None,
+            category: None,
+            default_up_limit: 0,
+            site_up_limits: std::collections::HashMap::new(),
+        },
+        sites: Vec::new(),
+        coverage: crate::config::CoverageSettings::default(),
+        user_agent: "test".into(),
+        cookies: std::collections::HashMap::new(),
+        cookie_cloud: None,
+        skipped_sites: Vec::new(),
+    }
+}
+
 fn mock_prepared_upload(base: &str) -> PreparedUpload {
     PreparedUpload {
         action: format!("{base}/takeupload.php"),
@@ -1071,6 +1093,151 @@ fn official_preview_candidate_blocks_before_takeupload() {
         server.requests()[0].contains("POST /upload_preview.php"),
         "{:?}",
         server.requests()
+    );
+}
+
+#[test]
+fn candidate_submit_requires_waitcheck_checkbox() {
+    let server = MockServer::start(|_, _| raw_http_response(200, b"posted"));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+
+    let error = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect_err("没有 waitcheck 复选框不能走候选提交");
+    assert!(format!("{error:#}").contains("waitcheck"), "{error:#}");
+    assert_eq!(server.post_count(), 0, "缺候选复选框时不能发任何 POST");
+}
+
+#[test]
+fn candidate_submit_recognizes_offers_redirect() {
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/takeupload.php") => redirect_http_response(303, "/offers.php?id=77"),
+        ("GET", "/offers.php?id=77") => raw_http_response(200, b"<html>candidate</html>"),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html =
+        r#"<form id="compose"><input type="checkbox" name="waitcheck" value="1"></form>"#.into();
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("跳候选页必须算候选已提交");
+
+    assert!(up.candidate, "必须标记为候选提交：{up:?}");
+    assert!(!up.duplicate && !up.uncertain, "{up:?}");
+    assert_eq!(
+        up.detail_url.as_deref(),
+        Some(format!("{}/offers.php?id=77", server.base).as_str())
+    );
+    assert!(up.message.contains("候选已提交"), "{}", up.message);
+    assert!(up.message.contains("不是正式发布"), "{}", up.message);
+}
+
+#[test]
+fn candidate_submit_recognizes_candidate_notice_page() {
+    let body = "<html><body>种子已提交，正在候选区等待审核</body></html>";
+    let server = MockServer::start(move |_, _| raw_http_response(200, body.as_bytes()));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html =
+        r#"<form id="compose"><input type="checkbox" name="waitcheck" value="1"></form>"#.into();
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("候选提示页必须算候选已提交");
+
+    assert!(up.candidate, "必须标记为候选提交：{up:?}");
+    assert!(up.message.contains("回包提示候选区"), "{}", up.message);
+    assert!(up.detail_url.is_none(), "没有候选链接就不要编地址");
+}
+
+#[test]
+fn candidate_submit_recognizes_candidate_detail_page() {
+    // audiences 实测：候选提交最终跳 details.php?id=…&uploaded=1，
+    // 页面上写“候选种子 / 种子状态为候选”，不能因为 URL 是详情页就当正式发布。
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/takeupload.php") => {
+            redirect_http_response(303, "/details.php?id=753959&uploaded=1")
+        }
+        ("GET", "/details.php?id=753959&uploaded=1") => raw_http_response(
+            200,
+            "<html><body><td class=\"rowhead\">候选种子</td>\
+             <font>种子状态为候选</font></body></html>"
+                .as_bytes(),
+        ),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html =
+        r#"<form id="compose"><input type="checkbox" name="waitcheck" value="1"></form>"#.into();
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("候选详情页必须算候选已提交");
+
+    assert!(up.candidate, "必须标记为候选提交：{up:?}");
+    assert!(up.message.contains("详情页标候选种子"), "{}", up.message);
+    assert!(
+        up.detail_url
+            .as_deref()
+            .unwrap_or_default()
+            .contains("details.php?id=753959"),
+        "{up:?}"
     );
 }
 
@@ -1151,7 +1318,7 @@ fn publish_gates_block_low_image_floor_on_final_fields() {
         ("technical_info".into(), info.mediainfo.clone()),
     ];
 
-    let blocked = evaluate_publish_gates("qilin", "麒麟", &rules, &prep, &info, None);
+    let blocked = evaluate_publish_gates("qilin", "麒麟", &rules, &prep, &info, None, false);
     let image_gate = blocked
         .iter()
         .find(|gate| gate.gate == "G3 简介图片")
@@ -1159,7 +1326,7 @@ fn publish_gates_block_low_image_floor_on_final_fields() {
     assert_eq!(image_gate.verdict, crate::gates::Verdict::Block);
 
     prep.fields[1].1 = format!("{}[img]https://img.example/only.jpg[/img]", info.descr);
-    let allowed = evaluate_publish_gates("qilin", "麒麟", &rules, &prep, &info, None);
+    let allowed = evaluate_publish_gates("qilin", "麒麟", &rules, &prep, &info, None, false);
     let image_gate = allowed
         .iter()
         .find(|gate| gate.gate == "G3 简介图片")
@@ -2611,6 +2778,98 @@ fn candidate_only_notice_is_reported_without_guessing_waitcheck() {
 }
 
 #[test]
+fn candidate_fields_override_existing_waitcheck_zero() {
+    let mut prep = mock_prepared_upload("https://target.example");
+    prep.form_html = r#"<input type="checkbox" name="waitcheck" value="1">"#.into();
+    prep.fields = vec![("waitcheck".into(), "0".into())];
+    let fields = super::upload::candidate_fields(&prep).expect("有 waitcheck 复选框");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(name, _)| name == "waitcheck")
+            .map(|(_, value)| value.as_str()),
+        Some("1"),
+        "页面已有 waitcheck=0 时必须改成 1，不能只补缺失字段"
+    );
+}
+
+#[test]
+fn candidate_submit_does_not_treat_formal_page_as_published() {
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/takeupload.php") => redirect_http_response(303, "/details.php?id=9&uploaded=1"),
+        ("GET", "/details.php?id=9&uploaded=1") => raw_http_response(
+            200,
+            "<html><body><a href=\"download.php?id=9\">download</a>\
+              <div>发布成功</div></body></html>"
+                .as_bytes(),
+        ),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html =
+        r#"<form id="compose"><input type="checkbox" name="waitcheck" value="1"></form>"#.into();
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("候选模式必须返回结果，不能退回正式发布");
+
+    assert!(up.candidate, "候选模式必须标记 candidate：{up:?}");
+    assert!(up.uncertain, "没有候选证据时必须标未确认：{up:?}");
+    assert!(up.message.contains("不能当正式发布"), "{}", up.message);
+}
+
+#[test]
+fn candidate_submit_finds_detail_link_in_body() {
+    let body = "<html><body><a href=\"/details.php?id=55\">候选详情</a>\
+                <td class=\"rowhead\">候选种子</td></body></html>";
+    let server = MockServer::start(move |method, path| match (method, path) {
+        ("POST", "/takeupload.php") => raw_http_response(200, body.as_bytes()),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_html =
+        r#"<form id="compose"><input type="checkbox" name="waitcheck" value="1"></form>"#.into();
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("候选正文里的详情链接也要能定位");
+
+    assert!(up.candidate, "{up:?}");
+    assert_eq!(
+        up.detail_url.as_deref(),
+        Some(format!("{}/details.php?id=55", server.base).as_str())
+    );
+}
+
+#[test]
 fn candidate_only_page_blocks_publish_gate() {
     let info = drill_release();
     let rules = crate::gates::SiteRules::default();
@@ -2622,13 +2881,45 @@ fn candidate_only_page_blocks_publish_gate() {
     ];
     // 提示通常在上传表单外；只扫 form 块会漏，必须能回退到整页。
     prep.form_html = r#"<html><body><p>您的等级还不支持直接发布，本次发种会进入候选区等待审核</p><form id="compose" action="takeupload.php"><input type="file" name="file"><textarea name="descr"></textarea></form></body></html>"#.into();
-    let gates = evaluate_publish_gates("audiences", "观众", &rules, &prep, &info, None);
+    let gates = evaluate_publish_gates("audiences", "观众", &rules, &prep, &info, None, false);
     let gate = gates
         .iter()
         .find(|gate| gate.gate == "G1 发布入口")
         .expect("候选区页面必须出现发布入口门禁");
     assert_eq!(gate.verdict, crate::gates::Verdict::Block, "{gate:?}");
     assert!(gate.message.contains("候选区"), "{gate:?}");
+
+    let allowed = evaluate_publish_gates("audiences", "观众", &rules, &prep, &info, None, true);
+    let gate = allowed
+        .iter()
+        .find(|gate| gate.gate == "G1 发布入口")
+        .expect("候选提交也要保留发布入口门禁");
+    assert_eq!(gate.verdict, crate::gates::Verdict::Pass, "{gate:?}");
+    assert!(gate.message.contains("候选待审"), "{gate:?}");
+}
+
+#[test]
+fn candidate_mode_requires_site_to_say_candidate_only() {
+    let info = drill_release();
+    let rules = crate::gates::SiteRules::default();
+    let mut prep = mock_prepared_upload("https://target.example");
+    prep.fields = vec![
+        ("name".into(), info.name.clone()),
+        ("descr".into(), info.descr.clone()),
+        ("technical_info".into(), info.mediainfo.clone()),
+    ];
+    prep.form_html =
+        r#"<form id="compose" action="takeupload.php"><input type="file" name="file"><textarea name="descr"></textarea></form>"#
+            .into();
+    let gates = evaluate_publish_gates("mock", "Mock", &rules, &prep, &info, None, true);
+    assert!(
+        gates.iter().any(|gate| {
+            gate.gate == "G1 发布入口"
+                && gate.verdict == crate::gates::Verdict::Block
+                && gate.message.contains("明写")
+        }),
+        "普通上传页不能被 --candidate 强制降级成候选：{gates:?}"
+    );
 }
 
 #[test]

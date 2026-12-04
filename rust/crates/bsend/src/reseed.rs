@@ -2474,6 +2474,8 @@ impl ReseedOutcome {
                 // 站点要人走候选入口：既不是失败（不进失败冷却），也不是“已结束”，
                 // 单独一个审计词，周报里能数出来。
                 CoverageStatus::PendingOffers => "pending_offers",
+                // 候选已提交、等站点审核：不是正式发布，也不计发布额度
+                CoverageStatus::CandidatePending => "candidate_pending",
                 // 站上已发布但要先过站点审核：等回访收尾，不是失败
                 CoverageStatus::PendingReview => "pending_review",
                 // 站点明写审核不通过：要人改种子/简介，程序不重发
@@ -2524,6 +2526,10 @@ impl ReseedOutcome {
             ReseedOutcome::PostedVerifying(url) => format!(
                 "已发布，种子已加入下载器，校验还没跑完（不能算已在做种，下一轮接着收尾）：{url}"
             ),
+            ReseedOutcome::Duplicate(d) if d.status == CoverageStatus::CandidatePending => {
+                let url = d.url.as_deref().unwrap_or("（回包没给候选页地址）");
+                format!("候选已提交，等站点审核：{url}（不是正式发布，未挂 qB）")
+            }
             ReseedOutcome::Duplicate(d) => format!("转种结束（{}）：{}", d.status.label(), d.note),
         }
     }
@@ -3305,7 +3311,21 @@ pub fn run_reseed(
     log: &mut dyn FnMut(&str),
     throttle: Option<&SiteThrottle>,
 ) -> Result<ReseedOutcome> {
-    run_reseed_impl(cfg, qb, req, index, log, throttle, None)
+    run_reseed_impl(cfg, qb, req, index, log, throttle, None, false)
+}
+
+/// 真实候选提交：只给站点明写“只能进候选区”的受控入口用。
+/// 和正式发种共用同一套字段、门禁和审计，但提交时明确带 `waitcheck=1`，
+/// 回包只认候选结果，绝不把候选当正式发布、也不挂 qB。
+pub fn run_reseed_candidate(
+    cfg: &Config,
+    qb: &QBittorrent,
+    req: &ReseedRequest,
+    index: &mut ContentIndex,
+    log: &mut dyn FnMut(&str),
+    throttle: Option<&SiteThrottle>,
+) -> Result<ReseedOutcome> {
+    run_reseed_impl(cfg, qb, req, index, log, throttle, None, true)
 }
 
 /// 审阅展示与自动发种事件共用：按配置规则检查最终提交字段。
@@ -3327,6 +3347,7 @@ pub fn review_gate_results(
         &review.prepared,
         &review.info,
         review.audit.as_ref().map(|audit| audit.passed),
+        false,
     )
 }
 
@@ -3341,7 +3362,7 @@ pub fn run_reseed_reviewed(
     throttle: Option<&SiteThrottle>,
     review: ReviewReport,
 ) -> Result<ReseedOutcome> {
-    run_reseed_impl(cfg, qb, req, index, log, throttle, Some(review))
+    run_reseed_impl(cfg, qb, req, index, log, throttle, Some(review), false)
 }
 
 /// 把站点上已发布的种子下回来挂进 qB（命令 `bsend pull`）：站上已经发布，qB 里还没有这个站的目标种。
@@ -3476,6 +3497,7 @@ fn candidate_keys_by_shape(
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)] // 主流程参数已经固定；候选模式只多一个显式开关
 fn run_reseed_impl(
     cfg: &Config,
     qb: &QBittorrent,
@@ -3484,13 +3506,15 @@ fn run_reseed_impl(
     log: &mut dyn FnMut(&str),
     throttle: Option<&SiteThrottle>,
     review: Option<ReviewReport>,
+    allow_candidate: bool,
 ) -> Result<ReseedOutcome> {
     let started = now_unix();
-    let result = run_reseed_inner(cfg, qb, req, index, log, throttle, review);
+    let result = run_reseed_inner(cfg, qb, req, index, log, throttle, review, allow_candidate);
     append_reseed_log(cfg, req, started, &result, index);
     result
 }
 
+#[allow(clippy::too_many_arguments)] // 与 run_reseed_impl 同一组参数，拆结构体只会把调用点搅乱
 fn run_reseed_inner(
     cfg: &Config,
     qb: &QBittorrent,
@@ -3499,6 +3523,7 @@ fn run_reseed_inner(
     log: &mut dyn FnMut(&str),
     throttle: Option<&SiteThrottle>,
     review: Option<ReviewReport>,
+    allow_candidate: bool,
 ) -> Result<ReseedOutcome> {
     // 真实发种总闸：缺省关闭，任何调用方（CLI --yes / autopost / GUI）都过这里。
     crate::config::ensure_publish_enabled(cfg)?;
@@ -3821,6 +3846,7 @@ fn run_reseed_inner(
         &prep,
         &info,
         audit_passed,
+        allow_candidate,
     );
     if !crate::gates::all_passed(&gate_results) {
         for gate in &gate_results {
@@ -3950,14 +3976,25 @@ fn run_reseed_inner(
     if !throttle.acquire(&tgt.site_id, BudgetKind::Upload) {
         bail!("上传预算用完（assist.roundBudget / uploadBudget），拒绝继续上传");
     }
-    let up = match submit_upload_with_config(
-        cfg,
-        &tgt,
-        &prep,
-        &rewritten.data,
-        &filename,
-        cfg.data_dir.as_deref(),
-    ) {
+    let up = match if allow_candidate {
+        submit_upload_candidate_with_config(
+            cfg,
+            &tgt,
+            &prep,
+            &rewritten.data,
+            &filename,
+            cfg.data_dir.as_deref(),
+        )
+    } else {
+        submit_upload_with_config(
+            cfg,
+            &tgt,
+            &prep,
+            &rewritten.data,
+            &filename,
+            cfg.data_dir.as_deref(),
+        )
+    } {
         Ok(u) => u,
         // 站点嫌种子太大时不会报错，而是回一个自动跳 offers.php 的表单
         // （`id='torrent_too_large'`、`add_offer=1`）：这不是可重试的失败，
@@ -3988,6 +4025,43 @@ fn run_reseed_inner(
     log(&format!("上传结果：{}", up.message));
     if up.uncertain {
         log("上传结果未确认：不直接判失败、不重投，先按名称+总大小站内核对是否已经收下");
+    }
+
+    // 候选提交是站点侧真实收到的结果，但不是正式发布：不下载站点种子、不挂 qB、
+    // 不计发布额度，只落 CandidatePending 等站点审核。回包里的候选页地址留作
+    // 后续回访线索；没有地址也保留记录，不能凭空写“已发布”。
+    if up.candidate {
+        let note = if up.uncertain {
+            match up.detail_url.as_deref() {
+                Some(url) => format!(
+                    "候选提交结果未确认，先按候选待审记录：{url}（回包没有候选证据；不是正式发布，未挂 qB；回访再确认）"
+                ),
+                None => "候选提交结果未确认，先按候选待审记录（回包没有候选证据，也没给候选页地址；不是正式发布，未挂 qB；回访再确认）".into(),
+            }
+        } else {
+            match up.detail_url.as_deref() {
+                Some(url) => format!(
+                    "候选已提交，等站点审核：{url}（不是正式发布，未挂 qB；审核通过后 followup 会自动挂回 qB）"
+                ),
+                None => "候选已提交，等站点审核（回包没给候选页地址；不是正式发布，未挂 qB；审核通过后 followup 会自动挂回 qB）".into(),
+            }
+        };
+        write_cell(
+            index,
+            &req.content_key,
+            &req.target_site,
+            CoverageStatus::CandidatePending,
+            up.detail_url.clone(),
+            &note,
+        );
+        index.save()?;
+        log(&note);
+        return Ok(ReseedOutcome::Duplicate(DuplicateOutcome {
+            mounted: false,
+            status: CoverageStatus::CandidatePending,
+            url: up.detail_url,
+            note,
+        }));
     }
 
     // 站点回包带 duplicate 标志时，回包链接可能只是 existed 跳转（不可信），

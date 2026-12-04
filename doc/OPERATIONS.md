@@ -63,10 +63,11 @@ status / at / url / note / verifyHash
 - 想让某站某条内容重新处理：删掉该站那条记录即可。
 - 不要写 `status: "missing"`。表示“没有”的枚举值是 `miss`。
 - 状态值使用下划线写法：
-  `seeding / assisted / reseeded / published_checking_seed / manual_check_pending / rejected / miss / wait_source / failed / reseed_draft / other_version / same_hash_skip / skipped / pending_offers / published_awaiting_review / published_review_rejected / gone_from_site`。
+  `seeding / assisted / reseeded / published_checking_seed / manual_check_pending / rejected / miss / wait_source / failed / reseed_draft / other_version / same_hash_skip / skipped / pending_offers / candidate_pending / published_awaiting_review / published_review_rejected / gone_from_site`。
   旧名 `verifying`、`review_pending`、`pending_review`、`review_rejected` 仍能读，但新写入一律用上面的名字。注意：`auto-audit.jsonl` 里的 `result` 词（如 `pending_review` / `review_rejected`）是发种结果标签，不是覆盖 `status`；覆盖状态只看上面的新名字。
 - `skipped` 是内容黑名单的终态，第二轮不会再排队；`note` 里会写命中了哪个关键词。站侧阻塞（账号无发布权限、要过 2FA、被人机验证拦截、上传界面是纯前端）也落 `skipped` 这个中性终态，`note` 写明"站侧阻塞"和对应分类；这类不是发错了，程序不自动重发，要人工处理后删掉该站记录才会重新排队。
 - `pending_offers`（待走候选入口）用在站点要求改走候选页（NexusPHP 的 `offers.php`）时，例如判定种子超过体积上限。这类不是“完事”，也不该当失败反复重试：记录留着给人跟进，`bsend status` 单列“待跟进”，下一轮不会自动重新排队。
+- `candidate_pending`（候选待审）用在已经通过受控候选入口提交、站点把它放进候选区时。它不算正式发布、不挂 qB、不占正式发种额度；`bsend followup` 会继续看候选详情页，页面还标“候选种子”就继续等，标记消失后按同一条收尾路径把站点种子挂回 qB。候选页也会跳 `details.php`，不能只看 URL 判断正式发布。
 - 站点审核的三类：`published_awaiting_review`（等站点审核，站上已发布但站点还没放行、拿不到站点种子）、`published_review_rejected`（站点明写审核不通过，`note` 里是站点给的原因）、`gone_from_site`（回访时详情页说没有这条）。都不算失败、不重发、不进失败冷却；由回访收尾（见第 6 节的 `bsend followup`），`bsend status` 的“待跟进”里逐条点名。想人工了结其中一条：删掉该站那条记录即可。旧名 `pending_review / review_rejected` 仍能读。
 - 审核被拒的标记认两种写法：详情页标题旁标 `(禁止)` / `（禁止）`，或明写“审核不通过”，一律判审核被拒、落 `published_review_rejected`，不能再记成“已在做种”。例外是刚改完重交、格子里存了 `reviewFixedReason` 的：页面还挂着同一条旧退审文案时先留在 `published_awaiting_review`，等站点换新结论；详见 `ARCHITECTURE.md` 5.8 前的审核回访说明。
 - 覆盖记录里的 `url` 必须是目标站自己的详情页链接：写入前程序校验域名，把源站链接写进目标站格子会被拒绝写入并报“链接与站点不符”；草稿阶段存源种链接不受影响。2026-11-26 纠正一条留痕：内容键 `m:5826983b00126e58` 的 agsvpt 格子原来写成 `seeding` + `https://cyanbug.net/details.php?id=5586`（状态错、链接是源站），已改为目标站链接并补标签 52 和 4 张图；2026-11-29 页面已无禁止/审核标记、确认做种，覆盖 `reseeded`。同批内容键 `m:0996dd966965cbb1` 的 tjupt 格子保持 `published_awaiting_review`，`note` 改成“2026-11-26 已补海报+截图和 `[mediainfo]`、重新进待审、还差中文名拆分”。
@@ -91,8 +92,9 @@ status / at / url / note / verifyHash
 | `wait_source` | 没有任何可用成员种子，导不出源文件 |
 | `manual_check_pending` | 站上命中了，但清单或 hash 对不上，等人核对。旧名 `review_pending` |
 | `pending_offers` | 站点要求改走候选入口（`offers.php`），程序不自动重试；等人工去候选页提交，`status` 里单列“待跟进” |
+| `candidate_pending` | 已通过受控候选入口提交，站点还在候选区审核；不算正式发布、不挂 qB，`followup` 继续看候选页，批准后自动挂回 |
 
-`bsend status` 把“等站点侧动作”的记录单列成“待跟进（等站点侧动作，程序不自动重试）”，共五类：待走候选入口（`pending_offers`）、等站点审核（`published_awaiting_review`）、站点审核没过（`published_review_rejected`）、站上已找不到（`gone_from_site`）、站上已发但 qB 未挂回（note 以 `posted_unresolved` 或 `existed_unresolved` 开头）。等候选的条目会点名列出（最多 10 条，附站点当时给的原因），超过 10 条提示去 `bsend audit --days 1` 看明细。这几类都不能拿普通 `manual_check_pending` 的处置方式去重发。
+`bsend status` 把“等站点侧动作”的记录单列成“待跟进（等站点侧动作，程序不自动重试）”，共六类：待走候选入口（`pending_offers`）、候选待审（`candidate_pending`）、等站点审核（`published_awaiting_review`）、站点审核没过（`published_review_rejected`）、站上已找不到（`gone_from_site`）、站上已发但 qB 未挂回（note 以 `posted_unresolved` 或 `existed_unresolved` 开头）。等候选的条目会点名列出（最多 10 条，附站点当时给的原因），超过 10 条提示去 `bsend audit --days 1` 看明细。候选待审也会点名列出详情页，不会因为不自动重试就从视野里消失。这几类都不能拿普通 `manual_check_pending` 的处置方式去重发。
 
 ## 3. 覆盖率怎么读
 
@@ -123,7 +125,7 @@ at / site / key / result / url? / error? / note? / gates? / manual?
 
 `result` 常见值：
 
-`posted / posted_verifying / blocked / failed / review_failed / skipped_duplicate / other_version / existed_pending / posted_unresolved / pending_offers / pending_review / review_rejected / same_hash_skipped / no_permission / two_fa / challenge_gate / spa_api`
+`posted / posted_verifying / blocked / failed / review_failed / skipped_duplicate / other_version / existed_pending / posted_unresolved / candidate_pending / pending_offers / pending_review / review_rejected / same_hash_skipped / no_permission / two_fa / challenge_gate / spa_api`
 
 用途：
 
@@ -131,7 +133,7 @@ at / site / key / result / url? / error? / note? / gates? / manual?
 - **失败冷却**：默认关闭（`assist.backoffHours` 不填或填 0）。同一内容 + 同一站点被拦或失败后，下一轮直接重试，由人看审计再决定要不要再跑；只有显式配了小时数（例如 6）才会在窗口内跳过，且拦截和失败共用这一个窗口。`pending_offers` 不进冷却，因为它不是失败；
 - **站侧阻塞四类不进冷却、不算失败**：`no_permission`（账号无发布权限）、`two_fa`（站点要求先过二次验证）、`challenge_gate`（被人机验证/区域时段拦截）、`spa_api`（上传界面是纯前端 SPA/JSON 接口，程序拿不到表单）。这四类是站点侧条件，不是我们发错了：审计单列这四个分类，不进失败冷却，覆盖记录落 `skipped` 中性终态、不落 `failed`，程序不自动重发。`bsend audit` 合计里有一行"站侧阻塞"单独列出这四类条数，不混进失败率；
 - **聚合查看**：`bsend audit --days N [--site X] [--json]`，主表按六类汇总：
-  `posted / blocked / failed / duplicate / other_version / other`，另外报告格式坏掉的行数。待跟进单列，不混进六类：`pending_offers`、`pending_review`、`review_rejected`、`posted_unresolved`。
+  `posted / blocked / failed / duplicate / other_version / other`，另外报告格式坏掉的行数。待跟进单列，不混进六类：`candidate_pending`、`pending_offers`、`pending_review`、`review_rejected`、`posted_unresolved`。同一站点 + 同一内容键出现过 `candidate_pending` 时，更早的 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved` 行会被压掉，避免把候选继续算成正式发布或待补挂。
 
 `reseed-log.jsonl` 每行记录一次动作：
 
@@ -344,7 +346,7 @@ cargo build --release -p bsend-cli
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" autopost --loop-mode --interval-secs 1800
 ```
 
-`bsend stats` 只读数据目录里的 `auto-audit.jsonl` 和 `reseed-log.jsonl`，不连站点、不改覆盖记录。口径是“按站点 + 内容键去重”：只算 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved`；`existed_pending`（站上本来就有）、`skipped_duplicate`、`same_hash_skipped`、`other_version`、`blocked`、`failed`、`review_rejected` 都不算新发种，URL 带 `existed=1` 的历史记录也不算。最后时间取该站成功记录里最大的 `at`，按北京时间显示；最后一条种是该条记录的详情页。GUI 的「发种统计」Tab 用同一份数据，不改统计口径。
+`bsend stats` 只读数据目录里的 `auto-audit.jsonl` 和 `reseed-log.jsonl`，不连站点、不改覆盖记录。口径是“按站点 + 内容键去重”：只算 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved`；`existed_pending`（站上本来就有）、`skipped_duplicate`、`same_hash_skipped`、`other_version`、`blocked`、`failed`、`review_rejected` 都不算新发种，URL 带 `existed=1` 的历史记录也不算。同一站点 + 内容键只要出现过 `candidate_pending`，整条按候选算，不占正式发种数；这样修复前被误记成 `posted_unresolved` 的候选会被后补的纠正行压掉。最后时间取该站成功记录里最大的 `at`，按北京时间显示；最后一条种是该条记录的详情页。GUI 的「发种统计」Tab 用同一份数据，不改统计口径。
 
 收件箱巡检用 `bsend inbox`：
 

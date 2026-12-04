@@ -113,6 +113,10 @@ impl UploadTrace {
         if outcome.audit_result() == "posted_unresolved" {
             return true;
         }
+        // 候选提交不是正式发布，候选也没占用站点正式发种额度
+        if outcome.audit_result() == "candidate_pending" {
+            return false;
+        }
         match outcome {
             reseed::ReseedOutcome::Posted(_) | reseed::ReseedOutcome::PostedVerifying(_) => true,
             reseed::ReseedOutcome::Duplicate(_) => {
@@ -1126,10 +1130,23 @@ mod tests {
         assert!(trace.consumed_quota(&pending), "本次新上传后的待审核要计数");
         trace.observe("existed 条目已定位：旧种");
         assert!(!trace.consumed_quota(&pending), "existed 分支不是本次发布");
+
+        let candidate = reseed::ReseedOutcome::Duplicate(reseed::DuplicateOutcome {
+            mounted: false,
+            status: CoverageStatus::CandidatePending,
+            url: None,
+            note: "候选已提交".into(),
+        });
+        let mut candidate_trace = UploadTrace::default();
+        candidate_trace.observe("上传结果：候选已提交（等站点审核）");
+        assert!(
+            !candidate_trace.consumed_quota(&candidate),
+            "候选不是正式发布，不占站点发种额度"
+        );
     }
 
     #[test]
-    fn upload_trace_counts_every_duplicate_after_upload_except_existed_branch() {
+    fn upload_trace_counts_formal_duplicate_after_upload_except_existed_branch() {
         for status in [
             CoverageStatus::Seeding,
             CoverageStatus::Assisted,
@@ -1776,6 +1793,10 @@ mod tests {
         assert_eq!(outcome(S::OtherVersion).audit_result(), "other_version");
         assert_eq!(outcome(S::SameHashSkip).audit_result(), "same_hash_skipped");
         assert_eq!(outcome(S::PendingOffers).audit_result(), "pending_offers");
+        assert_eq!(
+            outcome(S::CandidatePending).audit_result(),
+            "candidate_pending"
+        );
         assert_eq!(outcome(S::PendingReview).audit_result(), "pending_review");
         assert_eq!(outcome(S::ReviewRejected).audit_result(), "review_rejected");
         assert_eq!(outcome(S::GoneFromSite).audit_result(), "gone_from_site");

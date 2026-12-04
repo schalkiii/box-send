@@ -197,6 +197,8 @@ impl CoverageReport {
                             | CoverageStatus::OtherVersion
                             // 站点要人走候选入口：再排一次只会再被同一规则挡住
                             | CoverageStatus::PendingOffers
+                            // 候选已提交：等站点审核，重投会得到重复候选
+                            | CoverageStatus::CandidatePending
                             // 等站点审核 / 审核没过 / 站上已找不到：种子在站上（或曾经在），
                             // 再排一次就是重复上传；等回访收尾，由人决定要不要重发。
                             | CoverageStatus::PendingReview
@@ -574,6 +576,8 @@ pub struct SiteAuditCounts {
     pub review_rejected: usize,
     /// 站上已发布、但下载/挂回 qB 失败（`posted_unresolved`）：待人工补挂，不是失败
     pub posted_unresolved: usize,
+    /// 候选已提交、等站点审核（`candidate_pending`）：不是正式发布
+    pub candidate_pending: usize,
     /// 站侧阻塞四类（不是失败，不进冷却）：无发布权限 / 要过 2FA / 人机验证 / 纯前端界面
     pub no_permission: usize,
     pub two_fa: usize,
@@ -610,6 +614,8 @@ pub struct AuditTotals {
     pub review_rejected: usize,
     /// 站上已发布、但 qB 没挂回（`posted_unresolved`）
     pub posted_unresolved: usize,
+    /// 候选已提交、等站点审核（`candidate_pending`）
+    pub candidate_pending: usize,
     /// 站侧阻塞四类（不是失败，不进冷却）：无发布权限 / 要过 2FA / 人机验证 / 纯前端界面
     pub no_permission: usize,
     pub two_fa: usize,
@@ -639,6 +645,7 @@ pub struct AuditReport {
 /// - `other_version` → 其他版本（单列，不计入重复）
 /// - `pending_offers` → 待走候选入口（等人工提交候选）
 /// - `pending_review` / `review_rejected` → 等站点审核 / 审核不通过（等回访或人工处理）
+/// - `candidate_pending` → 候选待审（不是正式发布）
 /// - `posted_unresolved` → 站上已发、qB 没挂回（等人工补挂）
 /// - `no_permission` / `two_fa` / `challenge_gate` / `spa_api` → 站侧阻塞（站点侧条件，
 ///   不是失败、不进冷却；合计里单列一行，不混进失败率）
@@ -653,6 +660,7 @@ fn audit_bucket(result: &str) -> &'static str {
         "pending_offers" => "pending_offers",
         "pending_review" => "pending_review",
         "review_rejected" => "review_rejected",
+        "candidate_pending" => "candidate_pending",
         "posted_unresolved" => "posted_unresolved",
         "no_permission" | "two_fa" | "challenge_gate" | "spa_api" => "site_blocked",
         _ => "other",
@@ -692,6 +700,7 @@ pub fn audit_daily(text: &str, now: i64, days: usize, site: Option<&str>) -> Aud
     let mut by_day: BTreeMap<i64, AuditDay> = BTreeMap::new();
     let mut totals = AuditTotals::default();
 
+    let mut rows: Vec<(serde_json::Value, String, i64, String)> = Vec::new();
     for line in text.lines() {
         if line.trim().is_empty() {
             continue;
@@ -703,7 +712,7 @@ pub fn audit_daily(text: &str, now: i64, days: usize, site: Option<&str>) -> Aud
                 continue;
             }
         };
-        let Some(result) = v.get("result").and_then(|r| r.as_str()) else {
+        let Some(result) = v.get("result").and_then(|r| r.as_str()).map(str::to_string) else {
             totals.malformed += 1;
             continue;
         };
@@ -711,20 +720,42 @@ pub fn audit_daily(text: &str, now: i64, days: usize, site: Option<&str>) -> Aud
             totals.malformed += 1;
             continue;
         };
-        let Some(site_id) = v.get("site").and_then(|s| s.as_str()) else {
+        let Some(site_id) = v.get("site").and_then(|s| s.as_str()).map(str::to_string) else {
             totals.malformed += 1;
             continue;
         };
+        rows.push((v, result, at, site_id));
+    }
+
+    // 修复前的候选回包曾被记成 posted / posted_unresolved。同一站点 + 同一内容键
+    // 只要出现过 candidate_pending，就把更早的“正式发布”行压掉，避免周报继续
+    // 把候选算成已发或待补挂。候选行本身单独计数。
+    let candidate_keys: HashSet<(String, String)> = rows
+        .iter()
+        .filter(|(_, result, _, _)| result == "candidate_pending")
+        .map(|(v, _, _, site)| (site.to_ascii_lowercase(), crate::poststats::row_identity(v)))
+        .collect();
+
+    for (v, result, at, site_id) in &rows {
         if let Some(filter) = site {
-            if site_id != filter {
+            if site_id.as_str() != filter {
                 continue;
             }
         }
-        let day_idx = beijing_day_index(at);
+        if matches!(
+            result.as_str(),
+            "posted" | "posted_verifying" | "pending_review" | "posted_unresolved"
+        ) && candidate_keys.contains(&(
+            site_id.to_ascii_lowercase(),
+            crate::poststats::row_identity(v),
+        )) {
+            continue;
+        }
+        let day_idx = beijing_day_index(*at);
         if day_idx < min_idx {
             continue;
         }
-        let bucket = audit_bucket(result);
+        let bucket = audit_bucket(result.as_str());
         let day = by_day.entry(day_idx).or_insert_with(|| AuditDay {
             date: day_index_to_date(day_idx),
             by_site: BTreeMap::new(),
@@ -739,8 +770,9 @@ pub fn audit_daily(text: &str, now: i64, days: usize, site: Option<&str>) -> Aud
             "pending_offers" => counts.pending_offers += 1,
             "pending_review" => counts.pending_review += 1,
             "review_rejected" => counts.review_rejected += 1,
+            "candidate_pending" => counts.candidate_pending += 1,
             "posted_unresolved" => counts.posted_unresolved += 1,
-            "site_blocked" => match result {
+            "site_blocked" => match result.as_str() {
                 "no_permission" => counts.no_permission += 1,
                 "two_fa" => counts.two_fa += 1,
                 "challenge_gate" => counts.challenge_gate += 1,
@@ -749,8 +781,8 @@ pub fn audit_daily(text: &str, now: i64, days: usize, site: Option<&str>) -> Aud
             },
             _ => counts.other += 1,
         }
-        if at > counts.last_at {
-            counts.last_at = at;
+        if *at > counts.last_at {
+            counts.last_at = *at;
         }
         match bucket {
             "posted" => totals.posted += 1,
@@ -761,8 +793,9 @@ pub fn audit_daily(text: &str, now: i64, days: usize, site: Option<&str>) -> Aud
             "pending_offers" => totals.pending_offers += 1,
             "pending_review" => totals.pending_review += 1,
             "review_rejected" => totals.review_rejected += 1,
+            "candidate_pending" => totals.candidate_pending += 1,
             "posted_unresolved" => totals.posted_unresolved += 1,
-            "site_blocked" => match result {
+            "site_blocked" => match result.as_str() {
                 "no_permission" => totals.no_permission += 1,
                 "two_fa" => totals.two_fa += 1,
                 "challenge_gate" => totals.challenge_gate += 1,
@@ -1149,6 +1182,10 @@ mod tests {
         format!(r#"{{"at":{at},"site":"{s}","key":"m:x","result":"{result}"}}"#)
     }
 
+    fn audit_line_key(at: i64, s: &str, key: &str, result: &str) -> String {
+        format!(r#"{{"at":{at},"site":"{s}","key":"{key}","result":"{result}"}}"#)
+    }
+
     #[test]
     fn audit_day_boundary_uses_beijing_midnight() {
         // `now` is some instant; today_start mirrors parse_audit's Beijing boundary.
@@ -1193,6 +1230,35 @@ mod tests {
         assert_eq!(r.totals.other, 1);
         assert_eq!(r.totals.records, 1);
         assert_eq!(r.days[0].by_site["sbpt"].other, 1);
+    }
+
+    #[test]
+    fn audit_candidate_pending_has_own_bucket_not_other() {
+        let now = 1_763_890_000;
+        let text = audit_line_key(now, "audiences", "m:cand", "candidate_pending");
+        let r = audit_daily(&text, now, 7, None);
+        assert_eq!(r.totals.candidate_pending, 1);
+        assert_eq!(r.totals.other, 0, "候选不能混进“其他”");
+        assert_eq!(r.days[0].by_site["audiences"].candidate_pending, 1);
+        assert_eq!(r.totals.records, 1);
+    }
+
+    #[test]
+    fn audit_candidate_correction_suppresses_earlier_posted_rows() {
+        let now = 1_763_890_000;
+        let text = [
+            audit_line_key(now - 10, "audiences", "m:cand", "posted_unresolved"),
+            audit_line_key(now - 5, "audiences", "m:cand", "posted"),
+            audit_line_key(now, "audiences", "m:cand", "candidate_pending"),
+            audit_line_key(now, "audiences", "m:real", "posted"),
+        ]
+        .join("\n");
+        let r = audit_daily(&text, now, 7, None);
+        let c = &r.days[0].by_site["audiences"];
+        assert_eq!(c.candidate_pending, 1);
+        assert_eq!(c.posted, 1, "另一条内容仍要算发布");
+        assert_eq!(c.posted_unresolved, 0, "候选纠正要压掉旧的误判");
+        assert_eq!(r.totals.records, 2, "被纠正的旧行不再计数");
     }
 
     #[test]

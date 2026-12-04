@@ -163,6 +163,8 @@ pub fn analyze_prepared(
 }
 
 /// 手动发布、GUI 确认和自动发种共用同一份最终字段门禁。
+/// `allow_candidate` 只在用户明确要求“真实候选提交”时置 true：站点明写只能进
+/// 候选区时放行，不再把候选入口当硬阻断；其他调用方保持 false。
 pub fn evaluate_publish_gates(
     site_id: &str,
     site_name: &str,
@@ -170,6 +172,7 @@ pub fn evaluate_publish_gates(
     prep: &PreparedUpload,
     info: &ReleaseInfo,
     audit_passed: Option<bool>,
+    allow_candidate: bool,
 ) -> Vec<crate::gates::GateResult> {
     let drill = analyze_prepared(site_id, site_name, prep, info);
     let core = drill.core_gaps();
@@ -197,10 +200,27 @@ pub fn evaluate_publish_gates(
     if drill.candidate_only {
         gates.push(crate::gates::GateResult {
             gate: "G1 发布入口",
-            verdict: crate::gates::Verdict::Block,
-            message:
+            verdict: if allow_candidate {
+                crate::gates::Verdict::Pass
+            } else {
+                crate::gates::Verdict::Block
+            },
+            message: if allow_candidate {
+                "已按用户要求进入候选提交流程；本次只能算候选待审，不能当正式发布".into()
+            } else {
                 "站点明写当前账号只能进候选区，自动发种不能把候选回包当正式发布；先人工确认候选流程"
-                    .into(),
+                    .into()
+            },
+        });
+    } else if allow_candidate {
+        // `--candidate` 不是“随便找个有 waitcheck 的站强制进候选”。站点必须
+        // 明写只能进候选区；否则普通发布页上的候选复选框可能只是可选项，
+        // 替用户勾上会把一次正式发种降级成候选，属于误操作。
+        gates.push(crate::gates::GateResult {
+            gate: "G1 发布入口",
+            verdict: crate::gates::Verdict::Block,
+            message: "候选提交只允许站点明写“只能进候选区”的上传页；当前页面没有这个明写提示"
+                .into(),
         });
     }
     gates
