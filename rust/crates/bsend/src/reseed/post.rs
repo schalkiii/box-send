@@ -1347,3 +1347,271 @@ pub(super) fn verify_posted_html(html: &str, info: &ReleaseInfo, site_id: &str) 
     }
     warns
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gates::{GateResult, Verdict};
+
+    fn prepared() -> PreparedUpload {
+        PreparedUpload {
+            action: "https://x.example/takeupload.php".into(),
+            form_url: "https://x.example/upload.php".into(),
+            fields: vec![("name".into(), "T".into())],
+            picked_tags: Vec::new(),
+            tag_warn: None,
+            select_notes: Vec::new(),
+            required_gaps: Vec::new(),
+            form_html: String::new(),
+            poster_field: None,
+            screenshot_field: None,
+            spa: None,
+        }
+    }
+
+    fn base_review() -> ReviewReport {
+        ReviewReport {
+            info: ReleaseInfo::default(),
+            preflight: Preflight::default(),
+            prepared: prepared(),
+            audit: None,
+            audit_note: None,
+            carry: None,
+        }
+    }
+
+    fn failed_audit(details: Vec<AuditDetail>) -> AuditVerdict {
+        AuditVerdict {
+            passed: false,
+            status: "预审核未通过".into(),
+            total_score: 70,
+            error_count: details.len() as i64,
+            warning_count: 0,
+            suspicious_count: 0,
+            details,
+            suggestions: vec!["补技术信息".into()],
+        }
+    }
+
+    #[test]
+    fn review_json_redacts_secrets_and_reports_gaps() {
+        let mut r = base_review();
+        r.preflight.errors = vec!["本地阻断".into()];
+        r.preflight.warnings = vec!["本地警告".into()];
+        r.preflight.fixes = vec!["自动补标题".into()];
+        r.prepared.fields = vec![
+            ("name".into(), "T".into()),
+            ("descr".into(), "很长的简介内容".repeat(4)),
+            ("passkey".into(), "SECRET".into()),
+        ];
+        r.prepared.tag_warn = Some("标签提醒".into());
+        r.prepared.select_notes = vec!["分类留空等人工选".into()];
+        r.prepared.required_gaps = vec!["必填缺失：简介".into()];
+        r.audit_note = Some("接口超时".into());
+
+        let v = r.to_json(4);
+        assert_eq!(v["ready"], false);
+        let blockers: Vec<&str> = v["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(blockers.contains(&"本地阻断"), "{blockers:?}");
+        assert!(blockers.contains(&"必填缺失：简介"), "{blockers:?}");
+        let warnings: Vec<&str> = v["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(warnings.contains(&"本地警告"), "{warnings:?}");
+        assert!(warnings.contains(&"标签提醒"), "{warnings:?}");
+        assert!(warnings.contains(&"选档：分类留空等人工选"), "{warnings:?}");
+        assert!(
+            warnings.contains(&"官方预审接口异常：接口超时"),
+            "{warnings:?}"
+        );
+        let fields = v["fields"].as_array().unwrap();
+        let passkey = fields
+            .iter()
+            .find(|f| f["name"] == "passkey")
+            .expect("passkey 字段");
+        assert_eq!(passkey["redacted"], true);
+        assert_eq!(passkey["value"], "<已隐藏 len=6>");
+        let descr = fields.iter().find(|f| f["name"] == "descr").unwrap();
+        assert!(descr["value"].as_str().unwrap().contains("…（共 "));
+
+        let text = r.render(4);
+        assert!(text.contains("阻断：本地阻断"), "{text}");
+        assert!(text.contains("警告：标签提醒"), "{text}");
+        assert!(text.contains("选档提示：分类留空等人工选"), "{text}");
+        assert!(text.contains("阻断：必填缺失：简介"), "{text}");
+        assert!(
+            text.contains("官方预审（LuckAudit）：没跑通（接口超时）"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn review_json_includes_failed_audit_and_clears_when_passed() {
+        let mut r = base_review();
+        r.audit = Some(failed_audit(Vec::new()));
+        let blockers = r.blockers();
+        assert_eq!(blockers.len(), 1);
+        assert!(
+            blockers[0].starts_with("官方预审未通过（预审核未通过，总分 70/100）："),
+            "{blockers:?}"
+        );
+        let v = r.to_json(0);
+        assert_eq!(v["audit"]["passed"], false);
+        assert_eq!(v["audit"]["score"], 70);
+        assert_eq!(v["audit"]["details"].as_array().unwrap().len(), 0);
+
+        r.audit = Some(AuditVerdict {
+            passed: true,
+            status: "通过".into(),
+            total_score: 100,
+            error_count: 0,
+            warning_count: 0,
+            suspicious_count: 0,
+            details: Vec::new(),
+            suggestions: Vec::new(),
+        });
+        assert!(r.blockers().is_empty());
+        assert_eq!(r.to_json(0)["ready"], true);
+    }
+
+    #[test]
+    fn preflight_renders_duplicate_gates_and_other_versions() {
+        let mut review = base_review();
+        review.prepared.required_gaps.clear();
+        let report = PreflightReport {
+            review,
+            gates: vec![
+                GateResult {
+                    gate: "G1 发布入口",
+                    verdict: Verdict::Block,
+                    message: "只能进入候选区".into(),
+                },
+                GateResult {
+                    gate: "G2 分类",
+                    verdict: Verdict::Pass,
+                    message: "唯一命中".into(),
+                },
+            ],
+            duplicate: TargetDuplicateScan {
+                checked: true,
+                hit: Some(TargetDuplicateHit {
+                    detail_url: "https://x.example/details.php?id=1".into(),
+                    title: "Same.Title".into(),
+                    via: "imdb",
+                    note: Some("制作组不同".into()),
+                }),
+                other_versions: vec![TargetDuplicateHit {
+                    detail_url: "https://x.example/details.php?id=2".into(),
+                    title: "Same.Title.Other".into(),
+                    via: "name",
+                    note: None,
+                }],
+                other_versions_checked: false,
+                other_versions_note: Some("只翻了第一页".into()),
+                error: None,
+            },
+        };
+        assert!(!report.ready());
+        let blockers = report.blockers();
+        assert!(
+            blockers
+                .iter()
+                .any(|b| b.contains("目标站已有条目「Same.Title」") && b.contains("制作组不同")),
+            "{blockers:?}"
+        );
+        assert!(
+            blockers
+                .iter()
+                .any(|b| b.contains("G1 发布入口") && b.contains("只能进入候选区")),
+            "{blockers:?}"
+        );
+        let text = report.render(10);
+        assert!(text.contains("目标站判重：命中「Same.Title」"), "{text}");
+        assert!(
+            !text.contains("目标站另有同片其他版本"),
+            "已有命中时不再列其他版本：{text}"
+        );
+        assert!(text.contains("发布门禁："), "{text}");
+        assert!(text.contains("G1 发布入口 block：只能进入候选区"), "{text}");
+        assert!(text.contains("人工仍需核对："), "{text}");
+        let v = report.to_json(10);
+        assert_eq!(v["ready"], false);
+        assert_eq!(v["targetDuplicate"]["hit"]["via"], "imdb");
+        assert_eq!(
+            v["targetDuplicate"]["otherVersions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(v["manualChecks"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn preflight_reports_unchecked_other_versions_as_warning() {
+        let report = PreflightReport {
+            review: base_review(),
+            gates: Vec::new(),
+            duplicate: TargetDuplicateScan {
+                checked: true,
+                hit: None,
+                other_versions: vec![TargetDuplicateHit {
+                    detail_url: "https://x.example/details.php?id=2".into(),
+                    title: "Same.Title.Other".into(),
+                    via: "name",
+                    note: Some("制作组不同".into()),
+                }],
+                other_versions_checked: false,
+                other_versions_note: Some("接口只返回第一页".into()),
+                error: None,
+            },
+        };
+        assert!(report.ready(), "没有命中时不能被“未核对完”误判为不可发");
+        let text = report.render(10);
+        assert!(text.contains("目标站判重：没有命中"), "{text}");
+        assert!(text.contains("目标站另有同片其他版本 1 条"), "{text}");
+        assert!(
+            text.contains("同片其他版本：未核对完（接口只返回第一页）"),
+            "{text}"
+        );
+        let v = report.to_json(10);
+        let warnings: Vec<&str> = v["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            warnings.contains(&"同片其他版本未核对：接口只返回第一页"),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn preflight_checked_without_hit_is_ready() {
+        let report = PreflightReport {
+            review: base_review(),
+            gates: Vec::new(),
+            duplicate: TargetDuplicateScan {
+                checked: true,
+                hit: None,
+                other_versions: Vec::new(),
+                other_versions_checked: true,
+                other_versions_note: None,
+                error: None,
+            },
+        };
+        assert!(report.ready());
+        assert!(report.blockers().is_empty());
+        assert_eq!(report.to_json(0)["ready"], true);
+        assert!(report.render(0).contains("目标站判重：没有命中"));
+    }
+}
