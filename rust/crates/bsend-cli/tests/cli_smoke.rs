@@ -101,6 +101,174 @@ fn serve_empty_qb() -> (String, std::thread::JoinHandle<()>) {
 }
 
 #[test]
+fn remaining_commands_reach_their_handlers_and_fail_cleanly() {
+    let dir = temp_path("remaining-commands");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("boxsend.json");
+    let config_text = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": "http://127.0.0.1:1", "username": "u", "password": "p"},
+        "sourceSites": [{
+            "id": "nx",
+            "name": "NX",
+            "url": "https://nx.example/",
+            "framework": "NexusPHP",
+            "enabled": true
+        }],
+        "assist": {"siteIDs": ["nx"]}
+    });
+    std::fs::write(&config, config_text.to_string()).unwrap();
+
+    let run = |args: &[&str]| {
+        bsend()
+            .arg("--config")
+            .arg(&config)
+            .args(args)
+            .output()
+            .expect("run bsend")
+    };
+
+    // 审阅/只读检查不连 qB，空索引直接给“没有可发条目”。
+    let reseed = run(&["reseed"]);
+    assert!(reseed.status.success(), "{:?}", reseed);
+    let text = String::from_utf8_lossy(&reseed.stdout);
+    assert!(text.contains("没有可发条目"), "{text}");
+
+    let preflight = run(&["preflight", "--json"]);
+    assert!(preflight.status.success(), "{:?}", preflight);
+    let text = String::from_utf8_lossy(&preflight.stdout);
+    assert!(text.contains(r#""drafts": []"#), "{text}");
+
+    // 这些命令先连下载器；端口 1 必失败，但分派和错误出口都要走到。
+    for args in [
+        vec![
+            "pull",
+            "--site",
+            "nx",
+            "--url",
+            "https://nx.example/details.php?id=1",
+        ],
+        vec!["followup", "--dry-run", "--sites", "nope"],
+    ] {
+        let out = run(&args);
+        assert!(!out.status.success(), "{args:?} 不该成功：{:?}", out);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("连不上下载器"), "{args:?} → {err}");
+    }
+
+    // 演练不连下载器，空白名单直接给出“没有转种草稿”。
+    let autopost = run(&["autopost", "--dry-run", "--limit", "0", "--sites", "nope"]);
+    assert!(autopost.status.success(), "{:?}", autopost);
+    let text = String::from_utf8_lossy(&autopost.stdout);
+    assert!(text.contains("演练不连下载器"), "{text}");
+
+    // upload-api 在读简介时就该失败，不碰网络。
+    let upload_api = run(&[
+        "upload-api",
+        "--site",
+        "nx",
+        "--torrent",
+        "missing.torrent",
+        "--title",
+        "t",
+        "--subtitle",
+        "s",
+        "--description-file",
+        "missing.txt",
+        "--media-info-file",
+        "missing.nfo",
+    ]);
+    assert!(!upload_api.status.success(), "{:?}", upload_api);
+    let err = String::from_utf8_lossy(&upload_api.stderr);
+    assert!(err.contains("读取简介失败"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cookies_restore_cli_recovers_backup_and_quarantines_corrupt_file() {
+    let dir = temp_path("cookies-restore");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("boxsend.json");
+    std::fs::write(
+        &config,
+        serde_json::json!({
+            "dataDir": dir.to_string_lossy(),
+            "downloader": {"url": "http://127.0.0.1:1"},
+            "sourceSites": [{
+                "id": "nx",
+                "name": "NX",
+                "url": "https://nx.example/",
+                "framework": "NexusPHP",
+                "enabled": true
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let cookies = dir.join("cookies.json");
+    std::fs::write(&cookies, "{not json").unwrap();
+    std::fs::write(
+        cookies.with_extension("json.bak"),
+        r#"{"nx.example":[{"name":"c_secure_uid","value":"1"}]}"#,
+    )
+    .unwrap();
+
+    let out = bsend()
+        .args(["--config", config.to_str().unwrap(), "cookies", "--restore"])
+        .output()
+        .expect("run bsend cookies --restore");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}\n{stdout}", out);
+    assert!(stdout.contains("已从 cookies.json.bak 恢复"), "{stdout}");
+    assert!(stdout.contains("原来的损坏文件保留为"), "{stdout}");
+    let restored = std::fs::read_to_string(&cookies).unwrap();
+    assert!(restored.contains("c_secure_uid"), "{restored}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cookiecloud_without_settings_warns_and_falls_back_to_local() {
+    let dir = temp_path("cookiecloud-fallback");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("boxsend.json");
+    std::fs::write(
+        &config,
+        serde_json::json!({
+            "dataDir": dir.to_string_lossy(),
+            "downloader": {"url": "http://127.0.0.1:1"},
+            "sourceSites": [{
+                "id": "nx",
+                "name": "NX",
+                "url": "https://nx.example/",
+                "framework": "NexusPHP",
+                "enabled": true
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let out = bsend()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "--cookiecloud",
+            "stats",
+        ])
+        .output()
+        .expect("run bsend --cookiecloud stats");
+    assert!(out.status.success(), "{:?}", out);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("CookieCloud 拉取失败"), "{err}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("发种统计"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn version_prints_and_exits_zero() {
     let out = bsend().arg("--version").output().expect("run bsend");
     assert!(out.status.success(), "{:?}", out);
