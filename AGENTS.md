@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 911 条（2026-12-04 r16 核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 914 条（2026-12-04 合集门禁后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -51,6 +51,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **同 `info hash` 不等于已经给目标站做种，也不等于没做种**：qB 不允许同一个 `info hash` 存两份，遇到同 hash 时不能只看日志里的 `same_hash_skip`；必须查 qB 这条种子的 tracker 和 progress。`progress=1` 只代表本地校验完成；还要看目标站 tracker 的 qB 状态：`status=2` 才是 tracker 已回包，`status=1` 是还没联系上，`status=4` 是 tracker 报错。只有“只挂目标站 tracker + progress=1 + tracker status=2”才能记“站点已看见做种”；tracker 没回包只能写“已挂回、待站点确认”（2026-11-27 city13 88464 在 17:20 站点页 0 做种者时是反例；17:50 站点页出现自己 1 个做种者、上传 70.08 MB，才按人工证据改成 `reseeded`，tracker 仍 status=4）。只挂别站 tracker、没有 tracker，或 progress<1 都不能记“已做种”，也不能给原种补挂，更不能 add 第二条。**发后挂回返回 `SameHashSkip` 时不是发布成功**：审计要落 `same_hash_skipped`、note 写“当前没做种，待人工处理”，不能包成 `posted`；2026-11-22 熊猫 10265 就是旧版把这条报成 posted 的现场。
 - **判重口径统一叫 `info hash` 和 pieces 指纹**：`info hash` 是整个 `info` 字典的 SHA1；`pieces` 是每个分片 SHA1 串；pieces 指纹（代码 `pieces_hash`）是对 `pieces` 整串再算的 SHA1，不是单个分片，也不是 `info hash`。分片长度不同会让 pieces 指纹不同，即使文件内容一样。
 - **audiences 的站内检索固定走 Kimi WebBridge**：用用户已登录的真实浏览器打开种子列表页、等 Cloudflare Turnstile token，再同源 `fetch` 搜索 URL；IMDb 区判重也走这个入口，不退回无头 HTTP，也不把“人机验证”页面当成“站内没有”。token 为空时明确报需要人工点一次验证；如果页面 `visibilityState=hidden`（窗口最小化或不在前台），Turnstile 不会渲染 iframe，要明确报“标签页在后台”并提示切到前台，不能硬等或盲发。详见 `doc/ARCHITECTURE.md` 5.5.2。
+- **观众站只允许 Untouched 原盘合集（2026-12-04）**：audiences 的 `rules.php` 写明“只允许发布 Untouched 原盘，原盘 DIY/Remux/Encode/WEB-DL 不再允许发布合集，无论其是否为官方发行合集”；整季电视剧/综艺/动漫和按套装售卖的高清电影合集可以发。`《大侦探波洛》S01-S13 Collection 1080p Bluray x265 10bit` 是多季 Encode 合集，2026-12-04 被管理员按“禁转合集”删除，覆盖记 `gone_from_site`。`gates.rs` 的 `collection_untouched_only` 已对 audiences 默认打开，合集且标题不是 Untouched 原盘/BDMV/ISO、或带 x264/x265/HEVC/REMUX/DIY/WEB-DL 痕迹时，`G4 合集规则` 直接 Block；单季和非合集不受影响。
 - **一个种子只挂一个站点**：禁止 `addTrackers`，禁止把多个站的 announce 合并。上传种子时写目标站专属 `info.source`，让新 info hash 和源种子不同；发布后从目标站下载 `.torrent`，作为独立种子挂回 qB。
 - **hdwing 这类 Cloudflare 站点按站点 UA + 系统 curl**：默认全局 UA 会被判 `cf-turnstile`，但正常页面本身也带 Turnstile 小组件，不能把 `cf-turnstile` 当挑战页。站点在 `overrides.userAgent` 配 Windows Chrome UA、`overrides.useCurl:true` 后，搜索/详情页/种子下载都走系统 curl；`reseed::adapter_for` 和 `sites::build_adapters` 两条构造路径都要透传，只改一条会出现“预演通、转种不通”。hdwing 详情页大小写在 `<li>` 中间，解析不能退回相关种子表格。
 - **片数超限只对 lajidui 按 8 MiB 重建**：`lajidui` 上传页上限 24,576 片，源种超过时由 `torrent_rewrite::rewrite_for_target_with_piece_rebuild` 重读 qB 保存目录、重算 pieces；2026-12-03 已用《迷失》8 MiB / 13,864 片实测通过（[86634](https://pt.lajidui.top/details.php?id=86634)）。正常站和正常片数仍原样保留源 pieces；muxuege 没实测，不能类推启用。
