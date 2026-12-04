@@ -4146,6 +4146,44 @@ fn run_reseed_inner(
         torrent_rewrite::rewrite_for_target(&src_data, &target_announce, &source_tag)?
     };
 
+    // 4.3b 站点按 `.torrent` 文件大小设限时（itzmx 只收 ≤266,240 字节），
+    // 正常改写仍超限就按“总大小 ÷ 可容纳片数”反推分片，只重建一次。
+    // 不能在 POST 被拒后再重投；这里提前把种子压到上限内。
+    let mut rewritten = rewritten;
+    if let Some(limit) = torrent_rewrite::torrent_size_limit_for_site(&tgt.site_id) {
+        if rewritten.data.len() > limit {
+            let rebuild_size = torrent_rewrite::piece_size_for_torrent_size_limit(
+                &src_data,
+                rewritten.data.len(),
+                limit,
+            )?;
+            let save_path = Path::new(&matched_member.1);
+            log(&format!(
+                "目标站 .torrent 上限 {} 字节，当前 {} 字节；按 {} MiB 重建分片后一次提交",
+                limit,
+                rewritten.data.len(),
+                rebuild_size / (1024 * 1024)
+            ));
+            rewritten = torrent_rewrite::rewrite_for_target_with_piece_rebuild(
+                &src_data,
+                &target_announce,
+                &source_tag,
+                save_path,
+                rebuild_size,
+                100_000,
+                log,
+            )?;
+            anyhow::ensure!(
+                rewritten.data.len() <= limit,
+                "按 {} MiB 重建后 .torrent 仍有 {} 字节，超过 {} 的 {} 字节上限；拒绝上传",
+                rebuild_size / (1024 * 1024),
+                rewritten.data.len(),
+                tgt.site_name,
+                limit
+            );
+        }
+    }
+
     // 4.4 上传前断言：新 hash 不在下载器；新旧 hash 不同；单 tracker
     let existing = qb.existing_hashes()?;
     if existing.contains(&rewritten.new_hash) {

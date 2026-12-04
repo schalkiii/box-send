@@ -62,7 +62,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 | tey | 可发（限非蓝光） | 已发布 1 条并挂回，qB 校验 100% | https://pt.tey.cc/details.php?id=623 ｜ `c9570904…` | 表单 `medium_sel[4]` 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray；蓝光源会被选档门禁拦住，HDTV/WEB-DL 正常。qB 里 5 条老种全走 `tracker.tey.cc`，已补 announce 别名；站上改写 hash，已加入白名单；新种状态“未审”，2026-11-24 回访仍标 `title="未审"`，覆盖记录已落 `pending_review`（等站点审核），由回访跟进 |
 | oshen | 可发 | 已发布 1 条并挂回，qB 校验 100% | http://www.oshen.win/details.php?id=57082 ｜ `22e3dd63…` | 两次失败后第三次恢复：判重搜索正常、上传成功；回包没给详情链接，落 `posted_unresolved`，按详情页补挂成功；站上 hash 与构造不同（构造 `0f73ae73…`，站上 `22e3dd63…`），已加入白名单；表单没有“完结”标签，发布后需人工补 |
 | ptfans | 2026-11-26 受限（类目/源站超时） | 2026-11-23 已发布 1 条并挂回，qB 校验 100% | https://ptfans.cc/details.php?id=11111 ｜ `fdf27b29…` | 此前上传页和 IMDb 判重都超时；2026-11-23 恢复后一次通过。站上已有 720p 其他版本 6095，按策略继续发布；上传同样改写 hash（构造 `4fd4392f…`，站上 `fdf27b29…`），已加入白名单；表单无“完结”标签，人工补。2026-11-26：Coraline 被归到 H 漫/动漫区、源详情页超时；配置 note 仍写 `publishEnabled false` |
-| itzmx | 可发（限小种） | 已发布 1 条并挂回，qB 校验 100% | https://pt.itzmx.com/details.php?id=13134 ｜ `88e3103b…` | 站点 torrent 文件上限 `266,240 bytes`，大合集/大剧包普遍超限；改用 `ubits` 源的《Liar Game》小种（源种 96,934 bytes）一次通过。上传后 hash 被站点改写（构造 `7744200c…`，站上 `88e3103b…`），已加入白名单；详情页没找到“中字/完结”标签，发布后手动补。2026-11-28 波洛合集 294GB / 155 文件，源种 371,586 bytes，超上限；不自动重做 32MB 分片，候选记 `skipped`，选种先看 `.torrent` 大小 |
+| itzmx | 可发（限小种） | 已发布 1 条并挂回，qB 校验 100% | https://pt.itzmx.com/details.php?id=13134 ｜ `88e3103b…` | 站点 torrent 文件上限 `266,240 bytes`，大合集/大剧包普遍超限；改用 `ubits` 源的《Liar Game》小种（源种 96,934 bytes）一次通过。上传后 hash 被站点改写（构造 `7744200c…`，站上 `88e3103b…`），已加入白名单；详情页没找到“中字/完结”标签，发布后手动补。2026-11-28 波洛合集 294GB / 155 文件，源种 371,586 bytes，超上限；2026-12-05 已加 `.torrent` 大小上限路径：正常改写超限时按“总大小 ÷ 可容纳片数”反推分片（预计 32 MiB）重建一次，重建后仍超限就拒绝上传；294GB 实发尚未验证 |
 
 ### 2.2 2026-11-23 继续实发：railgun、lemonhd
 
@@ -165,7 +165,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 **站点侧限制（程序不绕过，也不该硬填）**
 
 - tey 的媒介下拉只有 WEB-DL / HDTV / DVDR / CD / Track，没有 Blu-ray；蓝光/Remux 不能硬填 HDTV。
-- itzmx 的 `.torrent` 文件上限 266,240 bytes，大合集会被业务错误框拒绝；选种先看种子文件大小。程序现在会在提交前按这个已知上限拦截，直接落 `pending_offers`（待走候选入口），不再把超限种子 POST 上去。
+- itzmx 的 `.torrent` 文件上限 266,240 bytes，大合集会被业务错误框拒绝；选种先看种子文件大小。程序现在会在提交前按这个已知上限检查：正常改写超限时按“总大小 ÷ 可容纳片数”反推分片重建一次（294GB 波洛预计 32 MiB），仍超限就拒绝上传；2026-12-05 已加代码和单测，294GB 实发尚未验证。
 - ubits 拒 imgbox，简介图要换 pixhost 等站允许的图床；不是网络故障。
 - audiences 的判重检索必须走 Kimi WebBridge 的真实浏览器；Cloudflare Turnstile 在后台标签页不会渲染，页面 `visibilityState=hidden` 时要先切前台。上传页的 `ui-dropdown` 已能解析，但 User 等级提交会进候选区；普通模式 `G1 发布入口` 会硬拦，`reseed --candidate --yes` 是受控候选入口，检查 `waitcheck` 后提交并落 `candidate_pending`。2026-12-04 已真实提交 Poirot 候选 https://audiences.me/details.php?id=753959 ，随后被管理员以“禁转合集”删除，覆盖 `gone_from_site`。站规只允许 Untouched 原盘合集，Encode/Remux/DIY/WEB-DL 合集禁发；`G4 合集规则` 已硬拦。MediaInfo 必须用 `[mediainfo]` 标签。
 - luckpt 有官方 LuckAudit 预审，预审不过不发；藏宝阁/优堡/太乙/麒麟/熊猫的图会被逐张审。
@@ -459,7 +459,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 真发回包是 `existed=1`，旧逻辑拿没有年份的原始标题去比对页面标题，误判成“站点已有、标题不符”。实际详情页 [194730](https://ptzone.xyz/details.php?id=194730) 标题就是带年份的提交标题，作者 `Schalkiii`、创建时间 `2026-11-28 13:59:41`，是本次新发。发后定位、`verify_posted_html` 和审阅标题比对现已统一走 `title_for_site`，并补了“页面标题带年份也算一致”的单测。站点种子已用 `bsend pull` 下回 qB，校验 100%，只挂 ptzone tracker，tracker 仍 `status=1`；覆盖记录是 `verifying`，不能写成“站点已看见做种”。
 
-**itzmx《大侦探波洛合集》**：内容 `Agatha.Christies.Poirot.S01-S13.Collection.Bluray.1080p.x265.10bit.MNHD-FRDS`，294,270,271,759 bytes、155 个文件；qB 里 16MB 分片导出的 `.torrent` 是 371,586 bytes，超过站点 `266,240 bytes` 上限。8MB/4MB/2MB 分片只会更大（722,394 / 1,423,983 / 2,827,244 bytes）。要压进上限，约需 32MB 分片并重新读取、哈希 294GB 文件；当前 `torrent_rewrite.rs` 只做单 tracker 字节级改写，保留 `info.pieces` 和分片长度，不支持重新分片或拆种。因此这一版**不自动重做 294GB 分片**，该候选按站点规则记 `skipped`（不是 `failed`，不重投），后续选种先看 `.torrent` 是否小于 266,240 bytes，优先换小种。站点提示本身允许“更大区块重制/拆种”，但那是人工重制流程，不是本项目当前的自动路径。
+**itzmx《大侦探波洛合集》**：内容 `Agatha.Christies.Poirot.S01-S13.Collection.Bluray.1080p.x265.10bit.MNHD-FRDS`，294,270,271,759 bytes、155 个文件；qB 里 16MB 分片导出的 `.torrent` 是 371,586 bytes，超过站点 `266,240 bytes` 上限。8MB/4MB/2MB 分片只会更大（722,394 / 1,423,983 / 2,827,244 bytes）。2026-12-05 已加自动路径：正常改写后超过站点 `.torrent` 上限时，按“总大小 ÷ 可容纳片数”反推分片，向上取 2 的幂（这条预计 32 MiB），重新读取并哈希后重建一次；重建后仍超限就拒绝上传，不再 POST。代码在 `torrent_rewrite.rs` 的 `piece_size_for_torrent_size_limit` 和 `reseed.rs` 的 4.3b，已有单测；294GB 实发和站点是否接受 32 MiB 分片尚未实测。
 
 ### 2.14 2026-11-28 晚遗留收口：审核拒绝清零、城市/高清视界审核结束、tracker 拒绝客户端
 
@@ -709,7 +709,8 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | --- | --- | --- | --- |
 | muxuege | [60659](https://pt.muxuege.org/details.php?id=60659)《怪宴 Murder by Death》 | 已发布，等审核 | 标题 `Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome`，26.2GB；4 张 pixhost 图；标签「高码率、DIY、1080p」；分类电影、媒介 Blu-ray、编码 H264、音频 DTS、制作组 Other；目标 hash `10bef80c…`，构造 `99553178…`，站点改写标题/hash，pieces 和文件清单一致 |
 | tey | [628](https://pt.tey.cc/details.php?id=628)《坠入 The Fall》 | 已发布，等审核 | 标题 `The Fall 2006 2160p WEB-DL H265 AAC-HHWEB`，2.91GB；5 张 pixhost 图（1 海报 + 4 截图）；分类电影、WEB-DL、H.265、AAC、4K；目标 hash `17f759ab…`，构造 `fdf68504…`，站点改写标题/hash |
-| tjupt | [654512](https://www.tjupt.org/details.php?id=654512)《坠入 The Fall》 | 已发布，待审核 | 标题同上，11 个字段；`cname=坠落`、`ename=The Fall 2006 2160p WEB-DL H265 AAC-HHWEB`、`district=美国`；5 张图；目标 hash `05b58ef9…`，构造 `07429053…`。真发前发现旧逻辑把 `[quote]` 里的 `ARDTU工具自动发布` 当 `cname`，已修：先取副标题名称段，再只认 `◎译名/◎中文名/◎片名` 行，补 2 条回归 |
+| tey | [630](https://pt.tey.cc/details.php?id=630)《诈欺游戏 Liar Game S01》 | 2026-12-05 已发布，等审核/做种确认 | 标题 `Liar Game S01 2007 2160p WEB-DL H.264 AAC-ADWeb`，37.31GB；7 张图；媒介 WEB-DL（该站没有 Blu-ray 档）、H.264、4K、AAC；标签「完结、中字」；目标 hash `ddd7f7bb…`，构造 `034a1015…`，站点改写标题/hash，pieces 和文件清单一致；已加入 qB 校验 100%，tracker 未回包 |
+| tjupt | [654512](https://www.tjupt.org/details.php?id=654512)《坠入 The Fall》 | 候选待审（2026-12-05 纠正） | 标题同上，11 个字段；`cname=坠落`、`ename=The Fall 2006 2160p WEB-DL H265 AAC-HHWEB`、`district=美国`；5 张图；目标 hash `05b58ef9…`，构造 `07429053…`。真发前发现旧逻辑把 `[quote]` 里的 `ARDTU工具自动发布` 当 `cname`，已修：先取副标题名称段，再只认 `◎译名/◎中文名/◎片名` 行，补 2 条回归。2026-12-05 只读核对：条目在 `offers.php` 候选列表，详情表写「候选提示：发布者在当前分类下已发布的现存种子不足3个」，是候选待审，不是正式发布；覆盖记录已从 `published_awaiting_review` 改成 `candidate_pending`，程序新增 `候选提示` 识别 |
 | itzmx | [13159](https://pt.itzmx.com/details.php?id=13159)《坠入 The Fall》 | 已发布，tracker 未回包 | 标题同上，10 个字段、5 张图；分类电影、2160p；源种 15KB，低于站点 `266,240 bytes` 上限；目标 hash `6ed40fef…`，构造 `883f3f02…`；已加入 qB、校验 100%，做种待确认 |
 | hdfans | [288564](http://hdfans.org/details.php?id=288564)《暗花 The Longest Nite》 | 已发布，等审核 | 标题 `The Longest Nite 1998 720p DVDRip x264 DD 2.0 2Audios-CMCT`，1.61GB；1 张海报 + 3 张截图；分类电影、720P 压制、x264、DDP、HK、CMCT；标签国语/粤语/中字；上传回包“未跳转详情页”按名称+总大小找到 288564，目标 hash `b894e2e2…`，构造 `909cf226…`，pieces 和文件清单一致 |
 
@@ -909,7 +910,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 源站故障/过载 | aling、hdu | aling 首页/登录页/上传页全 HTTP 500（`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站报错，不是 WAF）；hdu 四个页面都回 200 但都是 253–264 字节「服务器负载过高，正在重试，请稍后...」刷新壳，页面上的 `[EASY-UPLOAD]` 是本机浏览器扩展注入，不是站点组件 | 待恢复后复测，不伪造字段 |
 | 代理可达、等发布窗口 | gtk | 配该站 `overrides.proxy` 后走代理链路可达；波洛合集站内真重复不重发，知否字段补齐但 User 等级限周六 12:00–周日 23:59 发布，等窗口；站内已有 5 个其他版本知否，有判重风险 | 已临时加进 `autoReseedSites`，窗口内再发，见 2.9 |
 | 特定种子/入口被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换该入口允许的客户端前只记 `published_awaiting_review`/`published_checking_seed` |
-| 缺媒介档 | tey | 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 或 Encode；两条 Blu-ray 草稿被 G2 阻断 | 不硬选 WEB-DL，换站内真有对应媒介的内容再发 |
+| 缺媒介档 | tey | 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 或 Encode；两条 Blu-ray 草稿被 G2 阻断 | 不硬选 WEB-DL，换站内真有对应媒介的内容再发；2026-12-05 已改发 WEB-DL《Liar Game》，站内 630，等审核/做种确认 |
 | 上传被站点限制 | muxuege、lajidui | 大合集上传回 `Too many pieces`；lajidui 已加 8 MiB 重建兜底，《迷失 S01-S06》13,864 片上传成功 | lajidui 走新兜底；muxuege 仍换同站小体积内容，不反复重试大种子 |
 | 上传 POST 403 | xingyunge | 上传页 GET 200、`takeupload.php` POST 403；站内搜索确认未建种 | 先记 `failed`，后续复测是否 WAF/频率限制；不改表单硬闯 |
 

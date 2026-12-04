@@ -19,8 +19,8 @@ use sha1::{Digest as _, Sha1};
 
 use crate::bencode;
 
-/// 目标站嫌片数过多时使用的重建分片大小（8 MiB）。只在源种片数超过站点上限时启用；
-/// 正常转种仍原样保留源种 pieces，不能无条件重算。
+/// 目标站嫌片数过多或 `.torrent` 文件过大时使用的重建分片大小（8 MiB）。
+/// 只在源种超过站点片数上限时按它兜底；按文件大小设限的站会另算分片大小。
 pub const REBUILD_PIECE_SIZE: u64 = 8 * 1024 * 1024;
 
 /// 已知的站点片数上限。只有实测过、且知道具体数字的站才放进来；
@@ -39,6 +39,15 @@ pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
 pub fn piece_size_limit_for_site(site_id: &str) -> Option<u64> {
     match site_id {
         "rousi" => Some(16 * 1024 * 1024),
+        _ => None,
+    }
+}
+
+/// 已知的站点 `.torrent` 文件大小上限。itzmx 的 `takeupload.php` 只收不超过
+/// 266,240 字节的种子；源种 16 MiB 分片导出 371,586 字节会被直接拒绝。
+pub fn torrent_size_limit_for_site(site_id: &str) -> Option<usize> {
+    match site_id {
+        "itzmx" => Some(266_240),
         _ => None,
     }
 }
@@ -77,6 +86,60 @@ pub fn v1_piece_length(data: &[u8]) -> Option<u64> {
     bencode::info_int(data, "piece length")
         .filter(|value| *value > 0)
         .map(|value| value as u64)
+}
+
+/// 按 `.torrent` 文件大小上限反推需要多大的分片。
+///
+/// `rewritten_len` 是正常改写后种子的实际字节数；`limit` 是站点允许的最大字节数。
+/// 先扣掉 pieces 以外的固定开销，再按“总大小 ÷ 可容纳片数”算出最小分片，向上取到
+/// 2 的幂，并保证比源分片大一档。只用于 itzmx 这类按文件大小设限的站，不能拿来
+/// 猜片数上限。
+pub fn piece_size_for_torrent_size_limit(
+    src: &[u8],
+    rewritten_len: usize,
+    limit: usize,
+) -> Result<u64> {
+    anyhow::ensure!(limit > 0, "站点 .torrent 大小上限不能为 0");
+    let source_pieces = v1_piece_count(src).context("源种缺 v1 pieces，无法计算分片上限")?;
+    let source_piece_len =
+        v1_piece_length(src).context("源种缺 v1 piece length，无法计算分片上限")?;
+    let files = bencode::file_list(src);
+    let total_size = if let Some(files) = files {
+        let mut total = 0u64;
+        for (_, length) in files {
+            let n =
+                u64::try_from(length).with_context(|| format!("源种文件长度不是正数：{length}"))?;
+            total = total.checked_add(n).context("源种总大小溢出")?;
+        }
+        total
+    } else {
+        let n = bencode::info_int(src, "length").context("源种缺 length，无法计算总大小")?;
+        u64::try_from(n).context("源种 length 不是正数")?
+    };
+    anyhow::ensure!(total_size > 0, "源种总大小为 0，无法计算分片大小");
+
+    // rewritten_len 里已经包含当前 pieces 的字节和长度前缀；扣掉它们就是固定开销。
+    let pieces_bytes = source_pieces.checked_mul(20).context("源种分片数溢出")?;
+    let overhead = rewritten_len.saturating_sub(pieces_bytes + 8);
+    let budget = limit
+        .checked_sub(overhead + 128)
+        .context("站点 .torrent 上限扣掉固定开销后没有剩余空间，无法靠加大分片解决")?;
+    let max_pieces = budget / 20;
+    anyhow::ensure!(
+        max_pieces > 0,
+        "站点 .torrent 上限只够放固定开销，无法靠加大分片解决"
+    );
+
+    let needed = total_size.div_ceil(max_pieces as u64);
+    let mut piece_size = 16 * 1024u64;
+    while piece_size < needed {
+        piece_size = piece_size.checked_mul(2).context("计算分片大小时溢出")?;
+    }
+    // 和源分片一样大不会让 .torrent 变小；至少大一档。
+    let doubled = source_piece_len
+        .checked_mul(2)
+        .context("源分片大小翻倍时溢出")?;
+    Ok(piece_size.max(doubled))
 }
 
 /// 改写结果。
@@ -663,6 +726,39 @@ mod tests {
         out
     }
 
+    /// 构造多片源种，用来验证按 `.torrent` 大小上限反推分片。
+    fn many_piece_torrent(pieces: usize, piece_len: i64) -> Vec<u8> {
+        let mut info = Vec::new();
+        t_str(&mut info, "files");
+        info.push(b'l');
+        info.push(b'd');
+        t_str(&mut info, "length");
+        t_int(&mut info, pieces as i64 * piece_len);
+        t_str(&mut info, "path");
+        info.push(b'l');
+        t_str(&mut info, "a.mkv");
+        info.push(b'e');
+        info.push(b'e');
+        info.push(b'e');
+        t_str(&mut info, "name");
+        t_str(&mut info, "Pack");
+        t_str(&mut info, "piece length");
+        t_int(&mut info, piece_len);
+        t_str(&mut info, "pieces");
+        t_str(&mut info, &"p".repeat(pieces * 20));
+
+        let mut out = Vec::new();
+        out.push(b'd');
+        t_str(&mut out, "announce");
+        t_str(&mut out, "https://src.example/announce?passkey=AAA");
+        t_str(&mut out, "info");
+        out.push(b'd');
+        out.extend_from_slice(&info);
+        out.push(b'e');
+        out.push(b'e');
+        out
+    }
+
     fn temp_tree(files: &[(&str, &[u8])]) -> PathBuf {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -764,6 +860,20 @@ mod tests {
         assert_eq!(&pieces[..20], Sha1::digest(b"aaaaaaaa").as_slice());
         assert_eq!(&pieces[20..], Sha1::digest(b"aabbbbbb").as_slice());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn torrent_size_limit_picks_larger_piece_size() {
+        let src = many_piece_torrent(2000, 16 * 1024);
+        let rewritten = rewrite_for_target(&src, "https://tgt.example/announce", "itzmx").unwrap();
+        // 比原始 .torrent 小 5 KB，必须靠加大分片才放得下。
+        let limit = rewritten.data.len() - 5 * 1024;
+        let piece_size =
+            piece_size_for_torrent_size_limit(&src, rewritten.data.len(), limit).unwrap();
+        assert!(piece_size.is_power_of_two(), "{piece_size}");
+        assert!(piece_size > 16 * 1024, "{piece_size}");
+        assert_eq!(torrent_size_limit_for_site("itzmx"), Some(266_240));
+        assert_eq!(torrent_size_limit_for_site("tey"), None);
     }
 
     #[test]
