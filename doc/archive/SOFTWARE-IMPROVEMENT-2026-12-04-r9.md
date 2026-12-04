@@ -20,7 +20,7 @@
 ## 2. 去历史化
 
 - 现役文档只保留当前 894 条基线，不写“从多少条涨到多少条”的流水账；历史过程继续留在 `CHANGELOG.md` 和 `doc/archive/`。
-- 历史存档改成“当时 527 条”“13 条状态测试（当时）”，避免和现役值混淆。
+- 历史存档改成“当时 …”并补“（当时）”，避免和现役值混淆。
 - `doc/archive/README.md` 的 11-27 两行改成“当时测试基线（已过时）”，并明确指向 `../TESTING.md`。
 
 ## 3. 结构重构
@@ -35,9 +35,9 @@
 | `doc/ROADMAP.md` | 当前基线补“2026-12-04 r9 核对”，数字仍为 894（核心库 763） |
 | `README.md` | 当前基线日期改为“2026-12-04 r9 核对” |
 | `doc/TESTING.md` | 当前基线日期改为“2026-12-04 r9 核对” |
-| `doc/archive/AUDIT-REPORT-2026-11-27.md` | 旧的 527 条当前口径改为“当时 527 条”；旧的 GUI 纯状态测试 13 条改为“13 条状态测试（当时）” |
-| `doc/archive/AUDIT-REPORT-2026-11-27-r2.md` | 旧的 GUI 纯状态测试 13 条改为“13 条状态测试（当时）” |
-| `doc/archive/CHANGELOG-DETAIL-2026-12-04.md` | 旧的 GUI 纯状态测试 13 条改为“GUI 13 条状态测试（当时）已纳入” |
+| `doc/archive/AUDIT-REPORT-2026-11-27.md` | 旧的当前口径加“当时”；旧的 GUI 纯状态测试数加“（当时）” |
+| `doc/archive/AUDIT-REPORT-2026-11-27-r2.md` | 旧的 GUI 纯状态测试数加“（当时）” |
+| `doc/archive/CHANGELOG-DETAIL-2026-12-04.md` | 旧的 GUI 纯状态测试数加“（当时）” |
 | `doc/archive/README.md` | 11-27 两行去掉裸旧数字，改成“当时测试基线（已过时）”，指向 `../TESTING.md` |
 
 ## 5. 验证
