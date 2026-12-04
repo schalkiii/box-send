@@ -31,6 +31,7 @@
 | `AUDIT-REPORT-2026-12-04-r7.md` | 12-04 r7 复审，肉丝 SPA 外部 id、Windows 保留名和临时目录碰撞，S1–S3 | 已修项看 `CHANGELOG.md`；当前测试看 `../TESTING.md` |
 | `SOFTWARE-IMPROVEMENT-2026-12-04-r7.md` | 12-04 r7 缺陷修复，先写失败测试再修 SPA 外部 id/临时文件，894 条基线 | 当前测试看 `../TESTING.md` |
 | `NEAT-FREAK-2026-12-04-r7.md` | 12-04 r7 洁癖收尾，SPA 加固与 894 基线同步，未删除文件 | 只作证据 |
+| `AUDIT-REPORT-2026-12-04-r8.md` | 12-04 r8 复审，r7 修复后无新问题，记录 golden 状态和候选外部等待 | 当前结论看 `../ROADMAP.md`、`../TESTING.md` |
 | `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
 | `NEAT-FREAK-2026-11-28.md` | 11-28 文档和证据路径对账 | 只作证据 |
 | `NEAT-FREAK-2026-11-30.md` | 11-30 知识收尾 | 只作证据 |
