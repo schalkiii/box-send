@@ -25,6 +25,9 @@
 | `AUDIT-REPORT-2026-12-04-r5.md` | 12-04 r5 复审，CLI 命令层覆盖缺口和 80% 目标，S1–S3 | 已修项看 `CHANGELOG.md`；当前测试看 `../TESTING.md` |
 | `SOFTWARE-IMPROVEMENT-2026-12-04-r5.md` | 12-04 r5 测试分支，补 `sites`/`stats`/`cookies`/`report` CLI 冒烟，889 条基线 | 当前测试看 `../TESTING.md` |
 | `NEAT-FREAK-2026-12-04-r5.md` | 12-04 r5 洁癖收尾，CLI 冒烟和 889 基线同步，未删除文件 | 只作证据 |
+| `AUDIT-REPORT-2026-12-04-r6.md` | 12-04 r6 复审，肉丝 SPA 纯函数覆盖缺口和外部 id/临时文件加固建议，S1–S3 | 已修项看 `CHANGELOG.md`；当前测试看 `../TESTING.md` |
+| `SOFTWARE-IMPROVEMENT-2026-12-04-r6.md` | 12-04 r6 测试分支，补肉丝 SPA 判重/发后定位/外部 id/临时文件测试，894 条基线 | 当前测试看 `../TESTING.md` |
+| `NEAT-FREAK-2026-12-04-r6.md` | 12-04 r6 洁癖收尾，SPA 测试覆盖与 894 基线同步，未删除文件 | 只作证据 |
 | `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
 | `NEAT-FREAK-2026-11-28.md` | 11-28 文档和证据路径对账 | 只作证据 |
 | `NEAT-FREAK-2026-11-30.md` | 11-30 知识收尾 | 只作证据 |
