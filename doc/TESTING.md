@@ -81,7 +81,7 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 ## 5. 覆盖率的现状
 
-覆盖率已接入 CI（`.github/workflows/rust.yml` 的 `coverage` job）：Ubuntu + stable + `llvm-tools-preview` + `cargo-llvm-cov`，跑 `cargo llvm-cov --workspace --exclude bsend-gui --lcov --output-path lcov.info`，把 `lcov.info` 作为 artifact 上传，并用 `--fail-under-lines 77` 设硬门槛。最近一次记录的 CI 行覆盖率 80.32%，具体数字看最新 artifact，不在文档里追历史 run。
+覆盖率已接入 CI（`.github/workflows/rust.yml` 的 `coverage` job）：Ubuntu + stable + `llvm-tools-preview` + `cargo-llvm-cov`，跑 `cargo llvm-cov --workspace --exclude bsend-gui --lcov --output-path lcov.info`，把 `lcov.info` 作为 artifact 上传，并用 `--fail-under-lines 77` 设硬门槛。最近一次记录的 CI 行覆盖率 80.35%，具体数字看最新 artifact，不在文档里追历史 run。
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
@@ -92,7 +92,7 @@ CLI 32、`cli_smoke` 14、GUI 22）；Python **83 条**；`cargo fmt --all -- --
 
 最近补的保护，按行为归类：
 
-- **肉丝 SPA**：来源组必选、截图第一张当封面、4xx 硬失败分类、审核回访读接口 `state`、上传种只留 `announce` + `info`、`scan_dict_safe` 下标 bug；判重命中按标题 + 大小（同名不同大小不命中、缺大小按标题命中）、外部 id 从字段/URL 尾段取数字、临时种子文件名非法字符/120 字截断/空标题兜底、临时目录 stem 清洗。
+- **肉丝 SPA**：来源组必选、截图第一张当封面、4xx 硬失败分类、审核回访读接口 `state`、上传种只留 `announce` + `info`、`scan_dict_safe` 下标 bug；判重命中按标题 + 大小（同名不同大小不命中、缺大小按标题命中）、外部 id 从字段/URL 尾段取数字（完整 IMDb URL 不被 `https` 里的 `tt` 带偏）、临时种子文件名非法字符/120 字截断/Windows 保留名/结尾点/空标题兜底、临时目录 stem 清洗且同秒连续调用不撞目录。
 - **标签判据**：每个复选框都有“自动勾/明确不勾”结论，未知标签阻断；多标签组只勾当前分类组；熊猫横竖屏不能只按 MediaInfo；HDR 否定声明和 `Bluray x265` 不能误判。
 - **账号与做种证据**：NexusPHP `#userlink` / `#curuser` 识别；同伴表纯文本显示名能匹配；某一轮没看到自己不能把已确认的 `reseeded` / `assisted` 降级。
 - **截图和豆影**：自动清单 `auto: true` 才允许覆盖；首图宽高支持 PNG/JPEG/GIF/WebP/AVIF/HEIC；手工超限默认报错，显式 `--shrink-oversize` 才改图；豆影接口 5xx/429 重试、403/404 不重试。

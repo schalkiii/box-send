@@ -16,6 +16,7 @@
 - `bsend audit` 把候选待审单列，不再归进“其他”；同一站点 + 内容键出现 `candidate_pending` 后，更早的 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved` 行会被压掉，audiences 的旧误判不再显示成“待补挂”。
 - `bsend sites`、`bsend stats`、`bsend cookies`、`bsend report` 补了真实二进制冒烟：`sites` 覆盖 JSON/Markdown/人读三种输出和竖线转义，`stats` 确认候选不算正式发种，`cookies` 覆盖过期、鉴权和缺失站点，`report` 覆盖空索引提示和单条内容报表/JSON 落盘。`cli_smoke` 从 10 条增至 14 条。
 - 肉丝 SPA 的判重命中、发后定位、外部 id 提取、临时种子文件名和临时目录补了 5 条纯函数测试，覆盖同名不同大小、缺大小、URL 取 id、非法字符、120 字截断和空标题兜底；`spa.rs` 行覆盖从 47.5% 升到 61.5%，总行覆盖从 80.02% 升到 80.32%。
+- 肉丝 SPA 的 IMDb id 提取支持完整 IMDb URL（不再被 `https` 里的 `tt` 带偏）；临时种子文件名避开 Windows 保留名和结尾点；临时目录名加进程 id 和进程内序号，同标题同秒不会互相覆盖。`spa.rs` 行覆盖升到 63.0%，总行覆盖 80.35%。
 - Rust 全量测试 894 条（核心库 763、`cli_smoke` 14），Python 83 条。
 
 ### Fixed — 只读预览与 audiences 技术块（2026-12-04）
