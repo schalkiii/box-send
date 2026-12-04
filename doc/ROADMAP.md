@@ -7,7 +7,7 @@
 截至 2026-12-04 文档收尾：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- Rust 全 workspace **894 条**测试（核心库 763），Python 83 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- Rust 全 workspace **894 条**测试（核心库 763，2026-12-04 r9 核对），Python 83 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 46 个；发种统计 45 个站、去重后 205 条（候选不计入正式发种）。精确分布以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
