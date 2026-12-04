@@ -769,3 +769,131 @@ pub(super) fn apply_tag_plan(
     }
     plan
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_labels_map_to_every_tag_key_with_reason() {
+        let cases = [
+            ("中字", TagKey::ChineseSubs),
+            ("中英双字", TagKey::ChineseEnglishSubs),
+            ("英字", TagKey::EnglishSubs),
+            ("国语", TagKey::ChineseAudio),
+            ("粤语", TagKey::CantoneseAudio),
+            ("英语", TagKey::EnglishAudio),
+            ("国英双语", TagKey::ChineseEnglishAudio),
+            ("多音轨", TagKey::MultiAudio),
+            ("hi-res", TagKey::HiResAudio),
+            ("完结", TagKey::Completed),
+            ("连载", TagKey::Ongoing),
+            ("分集", TagKey::Episodes),
+            ("remux", TagKey::Remux),
+            ("diy", TagKey::Diy),
+            ("blu-ray", TagKey::BluRay),
+            ("原盘", TagKey::BluRayDisk),
+            ("原盘diy", TagKey::BluRayDiy),
+            ("uhdblu-ray", TagKey::UhdBluRay),
+            ("web-dl", TagKey::WebDl),
+            ("muhd", TagKey::MUhd),
+            ("3d", TagKey::ThreeD),
+            ("4k", TagKey::Uhd4k),
+            ("1080p", TagKey::FullHd1080p),
+            ("8k", TagKey::Uhd8k),
+            ("横屏hor", TagKey::Landscape),
+            ("竖屏ver", TagKey::Portrait),
+            ("hdr", TagKey::HdrGeneric),
+            ("hdr10", TagKey::Hdr10),
+            ("hdr10+", TagKey::Hdr10Plus),
+            ("dolbyvision", TagKey::DolbyVision),
+            ("hlg", TagKey::Hlg),
+            ("hdrvivid", TagKey::HdrVivid),
+            ("sdr", TagKey::Sdr),
+            ("10bit", TagKey::TenBit),
+            ("60fps", TagKey::SixtyFps),
+            ("高帧", TagKey::HighFrame),
+            ("高码", TagKey::HighBitrate),
+            ("高码高帧", TagKey::HighBitrateAndFrame),
+            ("高分", TagKey::HighScore),
+            ("特效", TagKey::SpecialEffects),
+            ("特效字幕", TagKey::SpecialEffectsSubs),
+            ("atmos", TagKey::Atmos),
+            ("杜比", TagKey::DolbyAudio),
+        ];
+        for (label, expected) in cases {
+            match rule_for(label) {
+                Some(TagRule::Auto(actual)) => assert_eq!(actual, expected, "{label}"),
+                other => panic!("{label} 应自动判定，实际 {other:?}"),
+            }
+            assert!(!auto_reason(expected).is_empty(), "{label} 缺自动判定理由");
+        }
+        assert_eq!(
+            rule_for("中文字幕（可选）"),
+            Some(TagRule::Auto(TagKey::ChineseSubs)),
+            "站点附注和全角括号不能影响判据"
+        );
+    }
+
+    #[test]
+    fn never_labels_are_explicit_and_explained() {
+        for label in [
+            "原盘bdmv",
+            "禁转",
+            "首发",
+            "驻站",
+            "保种",
+            "临时链接",
+            "纯净版",
+            "菜单修改",
+            "官方中字",
+            "原声",
+            "合集",
+            "生肉",
+            "单集",
+            "合并",
+            "cc",
+            "方舟",
+            "三级",
+            "完结国漫",
+            "已刮削",
+            "濒危",
+            "简英双语字幕",
+            "臻彩max",
+            "零魔",
+            "最佳影片",
+            "微光星辰",
+            "h.264",
+            "剧情",
+        ] {
+            match rule_for(label) {
+                Some(TagRule::Never(reason)) => assert!(!reason.is_empty(), "{label} 缺不勾理由"),
+                other => panic!("{label} 应明确不勾，实际 {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn normalize_label_strips_notes_spaces_and_zero_width() {
+        assert_eq!(normalize_label("\u{200b}中 字（可选）\n第二行"), "中字");
+        assert_eq!(normalize_label("HDR＋"), "hdr+");
+        assert_eq!(normalize_label("特效字幕【说明】"), "特效字幕");
+        assert_eq!(normalize_label("Atmos (Dolby)"), "atmos");
+        assert_eq!(normalize_label(""), "");
+    }
+
+    #[test]
+    fn tag_field_and_preferred_group_are_stable() {
+        for name in ["tags", "tags[]", "tags[4][]", "tags_audio"] {
+            assert!(is_tag_field(name), "{name} 应归标签策略管");
+        }
+        for name in ["tag", "tagsx", "multiPicks.tags", ""] {
+            assert!(!is_tag_field(name), "{name} 不应归标签策略管");
+        }
+        for site in ["crabpt", "panda", "ptba", "iloli", "ptfans"] {
+            assert_eq!(preferred_tag_field(site), Some("tags[4][]"), "{site}");
+        }
+        assert_eq!(preferred_tag_field("ptsbao"), Some("tags[1][]"));
+        assert_eq!(preferred_tag_field("other"), None);
+    }
+}
