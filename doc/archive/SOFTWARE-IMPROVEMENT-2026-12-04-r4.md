@@ -65,5 +65,5 @@ bsend --config C:\Users\Schal\AppData\Local\BoxSend\boxsend.json audit --days 7
 ## 5. 剩余测试缺口
 
 - `CandidatePending` 被站点批准后的自动挂回仍没有真实样本；已有 `Seen::Clear` / `Approved` → `Settle` 的单元测试和真实 `followup --dry-run`（当前仍待审），但真实批准回放要等 audiences。
-- 本机覆盖率工具不可用；CI 的 77% 行覆盖率门槛仍是唯一硬证据。
+- 本机覆盖率工具不可用；CI 的 77% 行覆盖率门槛仍是唯一硬证据，本次 79.02%（26761 / 33866）。
 - 真实站点网络命令仍没有 CLI 冒烟；本轮新增的只是本地临时审计文件 + 真实二进制。

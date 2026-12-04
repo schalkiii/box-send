@@ -28,7 +28,7 @@
 4. 代码写法：发现 A1，已修。`audit_daily` 先解析行、再建立候选纠正键、最后计数；CLI 只负责展示新增的 `candidate_pending` 字段，没有重复业务逻辑。未发现新的命名或重复代码问题。
 5. 测试覆盖率：A1 补了 `audit_candidate_pending_has_own_bucket_not_other`、`audit_candidate_correction_suppresses_earlier_posted_rows` 和 CLI 冒烟 `audit_shows_candidate_and_hides_corrected_unresolved`；核心库从 756 增至 758，`cli_smoke` 从 9 增至 10，全 workspace 从 882 增至 885。覆盖率工具仍受 A4 限制。
 6. 测试严谨性：新增测试直接断言候选不落“其他”、旧 `posted_unresolved` 被压掉、另一条正常 `posted` 仍保留；CLI 冒烟用临时 `auto-audit.jsonl` 跑真实二进制，断言 stdout 含“候选待审 1”且“站上已发未挂回 0”，不是只看函数返回值。
-7. 工程规范：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 和 Python 83 条均通过；工作区仍有未提交变更，提交与 CI 属于本轮收尾项，不是代码缺陷。
+7. 工程规范：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 和 Python 83 条均通过；功能提交 `3e675ee` 已推送，Rust run [47270483940](https://github.com/schalkiii/box-send/actions/runs/47270483940) 和 scripts run [47270483836](https://github.com/schalkiii/box-send/actions/runs/47270483836) 全绿，CI 行覆盖率 79.02%。
 
 ## 三、改进建议
 
@@ -54,7 +54,7 @@
 
 - 具体做法：不在本机硬装 MSVC 链接器；提交后以 GitHub Actions 的覆盖率 job 为准，本地只跑 fmt / clippy / test / Python。
 - 涉及文件：`.github/workflows/rust.yml`（只读确认，不改阈值）。
-- 验证方式：CI `cargo llvm-cov --workspace --exclude bsend-gui --fail-under-lines 77` 通过。
+- 验证方式：CI `cargo llvm-cov --workspace --exclude bsend-gui --fail-under-lines 77` 通过；本次 26761 / 33866 = 79.02%。
 
 ### A5 保持 GUI 只展示候选
 
