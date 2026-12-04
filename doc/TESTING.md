@@ -81,7 +81,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 ## 5. 覆盖率的现状
 
-覆盖率已接入 CI（`.github/workflows/rust.yml` 的 `coverage` job）：Ubuntu + stable + `llvm-tools-preview` + `cargo-llvm-cov`，跑 `cargo llvm-cov --workspace --exclude bsend-gui --lcov --output-path lcov.info`，把 `lcov.info` 作为 artifact 上传，并用 `--fail-under-lines 77` 设硬门槛。最近一次记录的 CI 行覆盖率 81.45%，具体数字看最新 artifact，不在文档里追历史 run。
+覆盖率已接入 CI（`.github/workflows/rust.yml` 的 `coverage` job）：Ubuntu + stable + `llvm-tools-preview` + `cargo-llvm-cov`，跑 `cargo llvm-cov --workspace --exclude bsend-gui --lcov --output-path lcov.info`，把 `lcov.info` 作为 artifact 上传，并用 `--fail-under-lines 77` 设硬门槛。最近一次记录的 CI 行覆盖率 82.00%，具体数字看最新 artifact，不在文档里追历史 run。
+
+2026-12-04 r16 的关键文件行覆盖：`reseed/post.rs` 68.90%、`bsend-cli/src/commands.rs` 63.76%、`bsend-cli/src/main.rs` 95.24%，总行覆盖 82.00%（28,229 / 34,424）。
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
