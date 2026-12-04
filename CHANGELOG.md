@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed — CI 手动触发（2026-12-04）
+
+- Rust 和 scripts 两条 GitHub Actions 工作流增加 `workflow_dispatch`；推送事件没有自动排上队时，可以在 Actions 页面或 `gh workflow run` 手动复跑，不必为空提交制造新事件。
+
 ### Fixed — 自定义下拉小部件（2026-12-04）
 
 - 上传页不再只认 `<select>`：`ui-dropdown` 小部件把真实选项放在 `<ul><li><a data-value="…">` 里、提交值放在同名 hidden input，解析器现在会把两者配对，分类/媒介/编码/音频/分辨率能正常选中。`audiences` 的 `formcheck` 从“17 字段、0 下拉”变成“17 字段、8 下拉”，Poirot 草稿的 `autopost --dry-run` 能构造出完整字段，但会被下面的候选区门禁拦住，不会提交。

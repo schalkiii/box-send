@@ -2,6 +2,7 @@ name: scripts
 
 # 维护脚本门禁：不跑真实站点/qB；先挡语法错误，再跑锁的本地行为测试。
 on:
+  workflow_dispatch:
   push:
     paths:
       - "scripts/**"

@@ -112,6 +112,8 @@ CLI 31、`cli_smoke` 5、GUI 22）；Python **81 条**；`cargo fmt --all -- --c
 新增 `markdown` job，检查 `AGENTS.md`、`CHANGELOG.md`、`README.md`、
 `rust/**/*.md` 和 `doc/*.md`，当前零错误。
 
+`rust.yml` 和 `scripts.yml` 都支持 `workflow_dispatch`；推送事件没有自动排上队时，可在 Actions 页面或 `gh workflow run <workflow>` 手动复跑当前 `master`，不必用空提交制造事件。
+
 `.markdownlint.json` 只关掉与仓库现有写法冲突的规则，每条都有具体原因：
 
 - `MD013`（行长度）：中文段落按整行书写，按 80 列硬折会切碎句子和链接。
