@@ -50,6 +50,56 @@ fn serve_upload_page(body: &'static str) -> (String, std::thread::JoinHandle<()>
     (base, worker)
 }
 
+/// 空 qB：登录、版本、种子列表都给最小合法回包，用来跑 scan/plan/run/prime。
+fn serve_empty_qb() -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock qb");
+    listener.set_nonblocking(true).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let worker = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let mut buf = [0u8; 8192];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buf[..n]);
+                    let path = request
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    let body = if path.starts_with("/api/v2/auth/login") {
+                        "Ok."
+                    } else if path.starts_with("/api/v2/app/version") {
+                        "v5.0.0"
+                    } else if path.starts_with("/api/v2/torrents/info") {
+                        "[]"
+                    } else {
+                        "{}"
+                    };
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(response.as_bytes()).unwrap();
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() >= deadline {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return,
+            }
+        }
+    });
+    (base, worker)
+}
+
 #[test]
 fn version_prints_and_exits_zero() {
     let out = bsend().arg("--version").output().expect("run bsend");
@@ -60,6 +110,87 @@ fn version_prints_and_exits_zero() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(text.contains("bsend"), "{text}");
+}
+
+#[test]
+fn scan_plan_run_and_prime_work_against_empty_qb() {
+    let (qb_url, _worker) = serve_empty_qb();
+    let dir = temp_path("empty-qb");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    let cfg = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": qb_url, "username": "u", "password": "p"},
+        "sourceSites": [
+            {"id": "nx", "name": "NX", "url": "https://nx.example/", "framework": "NexusPHP", "enabled": true}
+        ]
+    });
+    std::fs::write(&cfg_path, cfg.to_string()).unwrap();
+
+    let run = |args: &[&str]| {
+        let out = bsend()
+            .arg("--config")
+            .arg(&cfg_path)
+            .args(args)
+            .output()
+            .expect("run bsend");
+        assert!(
+            out.status.success(),
+            "{args:?} 失败：stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+
+    let scan = run(&["scan"]);
+    assert!(scan.contains("扫描 0 条种子"), "{scan}");
+    assert!(scan.contains("索引：0 段内容"), "{scan}");
+    let plan = run(&["plan", "--limit", "0"]);
+    assert!(plan.contains("参与站点"), "{plan}");
+    assert!(plan.contains("预演模式"), "{plan}");
+    let dry_run = run(&["run", "--dry-run", "--limit", "0"]);
+    assert!(dry_run.contains("预演模式"), "{dry_run}");
+    let prime = run(&["prime"]);
+    assert!(prime.contains("本轮汇总"), "{prime}");
+    let layout = run(&["layoutcheck", "--limit", "0"]);
+    assert!(layout.contains("落盘核对"), "{layout}");
+}
+
+#[test]
+fn inbox_and_formcheck_fail_fast_on_unknown_site() {
+    let dir = temp_path("empty-site-filter");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("boxsend.json");
+    let cfg = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": "http://127.0.0.1:1", "username": "u", "password": "p"},
+        "sourceSites": [
+            {"id": "nx", "name": "NX", "url": "https://nx.example/", "framework": "NexusPHP", "enabled": true}
+        ]
+    });
+    std::fs::write(&cfg_path, cfg.to_string()).unwrap();
+
+    for args in [
+        vec!["inbox", "--sites", "nope"],
+        vec!["formcheck", "--sites", "nope"],
+    ] {
+        let out = bsend()
+            .arg("--config")
+            .arg(&cfg_path)
+            .args(&args)
+            .output()
+            .expect("run bsend");
+        assert!(!out.status.success(), "{args:?} 不该成功：{:?}", out);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("没有可参与的站点"), "{args:?} → {stderr}");
+    }
 }
 
 #[test]
