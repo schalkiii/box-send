@@ -14,8 +14,8 @@
 - Kimi WebBridge 搜索页整页 HTML 约 936 KB 时会被桥截断并报“未知错误”；`fetch_search_html` 改为页面内只保留含 `details.php?id=` 的结果行，再附正文摘要，判重恢复。
 - `bsend stats` 不再把候选算成正式发种：同一站点 + 内容键只要出现过 `candidate_pending`，整条按候选排除；并给 audiences 的 Poirot 候选补了一条纠正记录，旧 `posted_unresolved` 不会再抬高发种数。当前统计 45 站 205 条，候选只出现在 `bsend status` 的“候选待审”。
 - `bsend audit` 把候选待审单列，不再归进“其他”；同一站点 + 内容键出现 `candidate_pending` 后，更早的 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved` 行会被压掉，audiences 的旧误判不再显示成“待补挂”。
-- `bsend sites`、`bsend stats`、`bsend cookies` 补了真实二进制冒烟：`sites` 覆盖 JSON/Markdown/人读三种输出和竖线转义，`stats` 确认候选不算正式发种，`cookies` 覆盖过期、鉴权和缺失站点。`cli_smoke` 从 10 条增至 13 条。
-- Rust 全量测试 888 条（核心库 758、`cli_smoke` 13），Python 83 条。
+- `bsend sites`、`bsend stats`、`bsend cookies`、`bsend report` 补了真实二进制冒烟：`sites` 覆盖 JSON/Markdown/人读三种输出和竖线转义，`stats` 确认候选不算正式发种，`cookies` 覆盖过期、鉴权和缺失站点，`report` 覆盖空索引提示和单条内容报表/JSON 落盘。`cli_smoke` 从 10 条增至 14 条。
+- Rust 全量测试 889 条（核心库 758、`cli_smoke` 14），Python 83 条。
 
 ### Fixed — 只读预览与 audiences 技术块（2026-12-04）
 
