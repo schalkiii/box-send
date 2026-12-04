@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 源种禁转/限转门禁（2026-12-04）
+
+- 解析源页时新增种子级转载权限判定：标题/副标题的 `[禁转]`、`[限转]`、`禁止转载` 等字样，详情表「禁止转载/禁转/限转 = 是」、NexusPHP「标签」行里的整词、pter 的 `tag_exclusive=yes` 标签链接，以及简介开头单独一行的声明，都会记成禁转或限转。
+- `G4 转载权限` 对禁转和限转都 Block；真实发种在目标站判重前就停下，禁转还会把内容索引的 `forbid_reseed` 置 true，后续自动发种不再尝试这条内容。站点页脚的“转载本站禁转资源…”和 PTSbao 的“带限转标签的种子…”是通用提示，不参与判定，避免把所有种子误拦。
+- 46 个自动发种站重新扫描规则/FAQ，44 个能读到页面；hdvideo、ptcafe、panda、pthome、ubits、tjupt、city13、nanyang、audiences 都写明带禁转标签或未允禁转的资源不能转载。扫描结果在 `%LOCALAPPDATA%\BoxSend\evidence\site-rules-scan-20261204.json`。
+- 新增 4 条回归测试（标签链接、详情行、标签行、真实 pter/monika 页面，以及门禁对禁转/限转/无标记的三态）。全量 Rust 测试 918 条，核心库 782 条。
+
 ### Fixed — 观众站合集门禁（2026-12-04）
 
 - audiences 的 `rules.php` 明确只允许 Untouched 原盘合集，原盘 DIY/Remux/Encode/WEB-DL 合集一律不收；《大侦探波洛》`S01-S13 Collection 1080p Bluray x265 10bit` 是多季 Encode 合集，2026-12-04 被管理员按“禁转合集”删除，详情页已提示没有该 ID，覆盖记录改 `gone_from_site`。
@@ -33,7 +40,7 @@
 - 肉丝 SPA 的 IMDb id 提取支持完整 IMDb URL（不再被 `https` 里的 `tt` 带偏）；临时种子文件名避开 Windows 保留名和结尾点；临时目录名加进程 id 和进程内序号，同标题同秒不会互相覆盖。`spa.rs` 行覆盖升到 63.0%，总行覆盖 80.35%。
 - 杏坛图床的纯函数边界补测：CSRF/登录页标签大小写与引号写法、`strategy_id` 的 hidden/select/禁用项/属性边界、回包相对地址与 `key` 兜底、文件名/MIME 兜底、简介字段优先级。测试总数不变（894 条，只扩展现有 9 条测试）；`imagebed.rs` 行覆盖从 51.9% 升到 66.2%，总行覆盖从 80.35% 升到 81.15%。
 - 标签判据补测：全部 `TagKey` 的 `rule_for`/`auto_reason`、`Never` 分支、`normalize_label` 的零宽/全角加号/站点附注、标签字段和站点字段组都有直接断言；新增 4 条测试，`tags.rs` 行覆盖从 55.5% 升到 76.1%，总行覆盖从 81.15% 升到 81.45%。
-- Rust 全量测试 914 条（核心库 778、`cli_smoke` 19），Python 83 条。
+- Rust 全量测试 918 条（核心库 782、`cli_smoke` 19），Python 83 条。
 
 ### Fixed — 只读预览与 audiences 技术块（2026-12-04）
 

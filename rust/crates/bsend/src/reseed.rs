@@ -78,6 +78,19 @@ use title::{norm_post_title, strip_site_title_badges};
 use upload::*;
 pub use upload::{prepare_upload, submit_upload, upload_release};
 
+/// 源页声明的转载权限。源站“禁转”是种子级许可，不是目标站合集规则；
+/// 两者分开判定，避免把“禁转合集”当成普通合集直接放行。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RepostPolicy {
+    /// 没看到种子级禁转/限转声明
+    #[default]
+    Allowed,
+    /// 限转：发布后一段时间或指定范围内才能转载，默认不自动发
+    Limited,
+    /// 禁转：源发布者明确禁止转载，永不自动发
+    Forbidden,
+}
+
 /// 从源站详情页解析出的发布要素（Swift `ReleaseInfo` 的通用子集）
 #[derive(Debug, Clone, Default)]
 pub struct ReleaseInfo {
@@ -95,6 +108,8 @@ pub struct ReleaseInfo {
     pub tmdb: Option<String>,
     /// 标题清洗时已经判定为完结剧集（去掉标题里的 Complete 后仍要能勾「完结」标签）
     pub completed_hint: bool,
+    /// 源页种子级转载权限（标题标签、详情行、发布者声明）
+    pub repost: RepostPolicy,
 }
 
 /// MediaInfo 的段标题只认 `General` / `Video #1` 这种整行标题；
@@ -1081,6 +1096,7 @@ pub fn parse_release_page(html: &str, name_fallback: &str) -> ReleaseInfo {
             .unwrap_or_else(|| body_text(html));
     }
     info.descr = unescape_descr(&info.descr);
+    info.repost = detect_repost_policy(html, &raw_name, &info.subtitle, &info.descr);
     // MediaInfo：<pre>、引用框、code 块里含 Unique ID / DISC TITLE 特征的段
     info.mediainfo = normalize_mediainfo(&extract_mediainfo(html, &info.descr));
     // 条目链接
@@ -1089,6 +1105,172 @@ pub fn parse_release_page(html: &str, name_fallback: &str) -> ReleaseInfo {
     info.douban = find_douban(&hay);
     info.tmdb = find_tmdb(&hay);
     info
+}
+
+/// 源页种子级转载权限。只认种子自己的声明，不扫站点通用提示：
+/// - 标题/副标题里的 `[禁转]`、`[限转]` 或“禁止转载”等字样；
+/// - 详情表里「禁止转载 / 禁转 / 限转」行的值是“是”；
+/// - 详情页的禁转标签（如 pter 的 `tag_exclusive=yes` 标签链接）；
+/// - 简介开头单独一行写“禁转 / 禁止转载 / 限转”。
+///
+///   站点页脚的“转载本站禁转资源…”是通用警告，不在这些位置，不能当成种子禁转。
+fn detect_repost_policy(html: &str, raw_name: &str, subtitle: &str, descr: &str) -> RepostPolicy {
+    let head = format!("{raw_name} {subtitle}");
+    if [
+        "禁转",
+        "禁止转载",
+        "禁止转发",
+        "禁止转贴",
+        "谢绝转载",
+        "严禁转载",
+        "不得转载",
+    ]
+    .iter()
+    .any(|m| head.contains(m))
+    {
+        return RepostPolicy::Forbidden;
+    }
+    if head.contains("限转") {
+        return RepostPolicy::Limited;
+    }
+
+    // 详情表行：只认标签单元格精确等于该词，避免把「禁转举报」入口当成标签。
+    for label in ["禁止转载", "禁止转贴", "谢绝转载", "严禁转载", "不得转载"] {
+        if table_row_value(html, label).is_some_and(|v| value_is_yes(&v)) {
+            return RepostPolicy::Forbidden;
+        }
+    }
+    if table_row_value(html, "禁转").is_some_and(|v| value_is_yes(&v)) {
+        return RepostPolicy::Forbidden;
+    }
+    if table_row_value(html, "限转").is_some_and(|v| value_is_yes(&v)) {
+        return RepostPolicy::Limited;
+    }
+    // NexusPHP 详情页的“标签”行：只认整词，防止“禁转举报”入口混进来。
+    if let Some(tags) = table_row_value(html, "标签") {
+        let words: Vec<&str> = tags
+            .split(|c: char| c.is_whitespace() || matches!(c, ',' | '，' | '/' | '|'))
+            .filter(|s| !s.is_empty())
+            .collect();
+        if words
+            .iter()
+            .any(|w| matches!(*w, "禁转" | "[禁转]" | "【禁转】"))
+        {
+            return RepostPolicy::Forbidden;
+        }
+        if words
+            .iter()
+            .any(|w| matches!(*w, "限转" | "[限转]" | "【限转】"))
+        {
+            return RepostPolicy::Limited;
+        }
+    }
+
+    // 标签链接：pter 的 `torrents.php?tag_exclusive=yes` 显示为「禁转」。
+    if tag_near_text(html, "tag_exclusive=yes", "禁转") {
+        return RepostPolicy::Forbidden;
+    }
+    if tag_near_text(html, "tag_exclusive=limited", "限转")
+        || tag_near_text(html, "tag_limited", "限转")
+    {
+        return RepostPolicy::Limited;
+    }
+
+    // 简介开头是发布者自己写的权限声明；只认整行以声明开头，避免正文提到“禁转”就误伤。
+    let plain = decode_entities(&strip_tags(descr));
+    for line in plain.lines().take(20) {
+        let line = strip_line_markup(line.trim());
+        if line.is_empty() || line.chars().count() > 40 {
+            continue;
+        }
+        if [
+            "禁转",
+            "禁止转载",
+            "禁止转发",
+            "禁止转贴",
+            "谢绝转载",
+            "严禁转载",
+            "不得转载",
+        ]
+        .iter()
+        .any(|m| line.starts_with(m))
+        {
+            return RepostPolicy::Forbidden;
+        }
+        if line.starts_with("限转") {
+            return RepostPolicy::Limited;
+        }
+    }
+    RepostPolicy::Allowed
+}
+
+/// 详情表里「标签 / 值」两列：标签单元格精确等于 label 时返回下一列文本。
+fn table_row_value(html: &str, label: &str) -> Option<String> {
+    let needle = format!(">{label}<");
+    let p = html.find(&needle)?;
+    // needle 末尾的 `<` 可能已经是单元格收尾 `</td>` 的开头（标签外层没有 <strong>），
+    // 从它开始找，才不会跳过当前单元格、把下一列当值。
+    let after = &html[p + needle.len() - 1..];
+    let td_close = after.find("</td>")?;
+    let rest = &after[td_close + 5..];
+    let td_open = rest.find("<td")?;
+    let val_start = rest[td_open..].find('>').map(|i| td_open + i + 1)?;
+    let val_end = rest[val_start..].find("</td>")? + val_start;
+    let v = strip_tags(&rest[val_start..val_end]).trim().to_string();
+    if v.is_empty() {
+        None
+    } else {
+        Some(v)
+    }
+}
+
+fn value_is_yes(value: &str) -> bool {
+    matches!(
+        value.trim().to_lowercase().as_str(),
+        "是" | "yes" | "true" | "1" | "√" | "✔" | "有"
+    )
+}
+
+/// needle 附近 300 字节内是否出现 text；限制窗口，避免把页面别处的同名标签算进来。
+fn tag_near_text(html: &str, needle: &str, text: &str) -> bool {
+    let mut from = 0;
+    while let Some(p) = html[from..].find(needle) {
+        let abs = from + p;
+        let mut start = abs.saturating_sub(300);
+        while start < abs && !html.is_char_boundary(start) {
+            start += 1;
+        }
+        let mut end = (abs + 300).min(html.len());
+        while end > abs && !html.is_char_boundary(end) {
+            end -= 1;
+        }
+        if html
+            .get(start..end)
+            .is_some_and(|window| window.contains(text))
+        {
+            return true;
+        }
+        from = abs + needle.len();
+        if from >= html.len() {
+            break;
+        }
+    }
+    false
+}
+
+/// 去掉简介行首的 `[b]`/`[color=…]` 等 BBCode 包裹和列表符号，只保留正文。
+fn strip_line_markup(line: &str) -> String {
+    let mut s = line.trim();
+    while let Some(rest) = s.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            break;
+        };
+        s = rest[end + 1..].trim_start();
+    }
+    s.trim_start_matches(['【', '(', '（', '*', '-', '#', ' '])
+        .trim_end_matches(['】', ')', '）'])
+        .trim()
+        .to_string()
 }
 
 /// `tt` + 5–13 位数字（IMDb id）
@@ -3585,6 +3767,20 @@ fn run_reseed_inner(
         }
         None => (prepare_released(cfg, req, log, true)?, None),
     };
+    // 源页明确禁转/限转：先于预检和目标站判重停下，禁转直接记永久标记。
+    match rel.info.repost {
+        RepostPolicy::Forbidden => {
+            if let Some(entry) = index.contents.get_mut(&req.content_key) {
+                entry.forbid_reseed = true;
+            }
+            index.save()?;
+            bail!("源页标注禁转：该种子禁止转载，已记入“永不转种”，本轮未上传");
+        }
+        RepostPolicy::Limited => {
+            bail!("源页标注限转：需先确认本站是否在允许转载的范围内，本轮未上传");
+        }
+        RepostPolicy::Allowed => {}
+    }
     if !rel.preflight.ok() {
         for e in &rel.preflight.errors {
             log(&format!("预检·阻断：{e}"));

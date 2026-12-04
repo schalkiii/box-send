@@ -75,6 +75,85 @@ fn parses_release_page() {
 }
 
 #[test]
+fn repost_policy_reads_seed_level_tag_link_and_row() {
+    // pter：禁转是详情页的标签链接，不能只看标题
+    let pter = r#"
+<h1>Movie.2024.1080p.BluRay.x264-GRP</h1>
+<table><tr><td>副标题</td><td>测试片</td></tr></table>
+<div id="kdescr">剧情简介</div>
+<a href="/torrents.php?tag_exclusive=yes" class="sb-tag chs_tag-jz">禁转</a>"#;
+    assert_eq!(
+        parse_release_page(pter, "fb").repost,
+        RepostPolicy::Forbidden
+    );
+    // monika：详情表「禁止转载 = 是」；同页「= 否」不能误判
+    let monika_yes = r#"
+<h1>Movie.2024.1080p.BluRay.x264-GRP</h1>
+<div id="kdescr">剧情简介</div>
+<tr><td><strong>禁止转载</strong></td><td>是</td></tr>"#;
+    assert_eq!(
+        parse_release_page(monika_yes, "fb").repost,
+        RepostPolicy::Forbidden
+    );
+    let monika_no = monika_yes.replace("<td>是</td>", "<td>否</td>");
+    assert_eq!(
+        parse_release_page(&monika_no, "fb").repost,
+        RepostPolicy::Allowed
+    );
+    // NexusPHP 常见的“标签”行：标签里有整词「禁转」同样要拦住
+    let tag_row = r#"
+<h1>Movie.2024.1080p.BluRay.x264-GRP</h1>
+<div id="kdescr">剧情简介</div>
+<tr><td class="rowhead">标签</td><td>禁转 首发 中字</td></tr>"#;
+    assert_eq!(
+        table_row_value(tag_row, "标签").as_deref(),
+        Some("禁转 首发 中字")
+    );
+    assert_eq!(
+        parse_release_page(tag_row, "fb").repost,
+        RepostPolicy::Forbidden
+    );
+    // 标题里的 [限转] 是种子级限制
+    let limited = r#"
+<h1>Movie.2024.1080p.BluRay.x264-GRP [限转]</h1>
+<div id="kdescr">剧情简介</div>"#;
+    assert_eq!(
+        parse_release_page(limited, "fb").repost,
+        RepostPolicy::Limited
+    );
+}
+
+#[test]
+fn repost_policy_handles_real_detail_fixtures() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../Tests/BoxSendTests/Fixtures");
+    let pter = std::fs::read_to_string(dir.join("pter-detail.html")).unwrap();
+    assert_eq!(
+        parse_release_page(&pter, "fb").repost,
+        RepostPolicy::Forbidden,
+        "pter 的「禁转」标签链接要识别"
+    );
+    let monika = std::fs::read_to_string(dir.join("monika-detail.html")).unwrap();
+    assert_eq!(
+        parse_release_page(&monika, "fb").repost,
+        RepostPolicy::Allowed,
+        "monika 的「禁止转载 = 否」不能误判"
+    );
+}
+
+#[test]
+fn repost_policy_ignores_site_wide_notice_and_body_mentions() {
+    // ptsbao 详情页有“带限转标签的种子…”通用提示；hdvideo 页脚有“转载本站禁转资源…”。
+    // 这些不是种子自己的转载权限，不能因此把所有种子都拦掉。
+    let html = r#"
+<h1>Movie.2024.1080p.BluRay.x264-GRP</h1>
+<div id="kdescr"><p>剧情简介提到禁转这个词但不是在声明权限</p></div>
+<p>#带<span>限转</span>标签的种子在发布后七日之内未经同意禁止转载</p>
+<p>转载本站禁转资源、发布国家版权局重点保护影视作品！直接封禁。</p>"#;
+    assert_eq!(parse_release_page(html, "fb").repost, RepostPolicy::Allowed);
+}
+
+#[test]
 fn exist_marker_accepts_existed_redirect() {
     let body = format!("<html>{}</html>", "x".repeat(30_000));
     let m = exist_marker("https://sbpt.link/details.php?id=21692&existed=1", &body);
@@ -6214,6 +6293,7 @@ fn descr_order_assembles_sections_when_source_has_no_markers() {
         douban: None,
         tmdb: None,
         completed_hint: false,
+        repost: RepostPolicy::Allowed,
     };
     let shots = ["p1", "p2", "p3", "p4"];
     let imgs = shots

@@ -708,6 +708,13 @@ pub fn run_autopost_with(
             continue;
         }
         if !pass {
+            // 源页明确禁转：不是本轮跳过，而是永久不再转这条内容。
+            if rep.info.repost == reseed::RepostPolicy::Forbidden {
+                if let Some(entry) = index.contents.get_mut(&d.content_key) {
+                    entry.forbid_reseed = true;
+                }
+                index.save()?;
+            }
             append_audit(
                 &audit_path,
                 serde_json::json!({"at": now, "site": site, "key": d.content_key,
