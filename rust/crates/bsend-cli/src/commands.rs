@@ -2073,6 +2073,21 @@ pub(super) struct GatecheckRow {
     fields: Vec<(String, String)>,
 }
 
+/// gatecheck 与真实发种共用的最终门禁入口。
+///
+/// 单独留一个窄函数，CLI 测试可以直接喂构造好的上传字段，证明演练结果里
+/// 也会出现候选区、图片门槛等最终门禁，而不是只在 `autopost` 路径生效。
+pub(super) fn gatecheck_gate_results(
+    site_id: &str,
+    site_name: &str,
+    rules: &bsend::gates::SiteRules,
+    prep: &bsend::reseed::PreparedUpload,
+    info: &bsend::reseed::ReleaseInfo,
+    audit_passed: Option<bool>,
+) -> Vec<bsend::gates::GateResult> {
+    bsend::reseed::evaluate_publish_gates(site_id, site_name, rules, prep, info, audit_passed)
+}
+
 pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: bool) -> Result<()> {
     let adapters = build_adapters(cfg, &sites)?;
     let info = bsend::reseed::drill_release();
@@ -2107,11 +2122,6 @@ pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: b
         bsend::reseed::apply_site_rules(&mut prep, &site_rules, None);
         let drill = bsend::reseed::analyze_prepared(&a.site_id, &a.site_name, &prep, &info);
         let core = drill.core_gaps();
-        let type_label = drill
-            .select_picks
-            .iter()
-            .find(|(n, _)| n == "type")
-            .map(|(_, l)| l.clone());
         let rules = site_rules;
         let mut audit_text = "站点无预审".to_string();
         let mut audit_details = Vec::new();
@@ -2131,24 +2141,9 @@ pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: b
                 Err(e) => audit_text = format!("预审接口失败：{e:#}"),
             }
         }
-        let descr_final = bsend::reseed::submitted_descr(&prep, &info.descr);
-        let (poster_count, screenshot_count) = bsend::reseed::image_split_counts(&prep);
-        let input = bsend::gates::GateInput {
-            rules: &rules,
-            name: &info.name,
-            subtitle: &info.subtitle,
-            descr: descr_final,
-            mediainfo: &info.mediainfo,
-            mediainfo_field: drill.mediainfo_field.as_deref(),
-            has_links: info.has_media_links(),
-            type_label: type_label.as_deref(),
-            core_gaps: &core,
-            required_gaps: &prep.required_gaps,
-            poster_count,
-            screenshot_count,
-            audit_passed,
-        };
-        let results = bsend::gates::evaluate(&input);
+        // 与真实发种复用同一份最终门禁，避免 gatecheck 少一条、真发多一条。
+        let results =
+            gatecheck_gate_results(&a.site_id, &a.site_name, &rules, &prep, &info, audit_passed);
         let pass = bsend::gates::all_passed(&results);
         let gates = results
             .iter()
@@ -2336,6 +2331,38 @@ mod tests {
         let old = vec![serde_json::json!({"site": "a"})];
         let merged = merge_formcheck_results(&old, vec![serde_json::json!({"site": "b"})]);
         assert_eq!(merged.len(), 2);
+    }
+
+    #[test]
+    fn gatecheck_surfaces_candidate_only_gate() {
+        let info = bsend::reseed::drill_release();
+        let prep = bsend::reseed::PreparedUpload {
+            action: "https://example.test/takeupload.php".into(),
+            form_url: "https://example.test/upload.php".into(),
+            fields: vec![(
+                "descr".into(),
+                "海报 [img]https://img3.pixhost.to/images/1/a.jpg[/img]".into(),
+            )],
+            picked_tags: vec![],
+            tag_warn: None,
+            select_notes: vec![],
+            required_gaps: vec![],
+            form_html: "<form action=\"takeupload.php\" method=\"post\">\
+                <input type=\"file\" name=\"file\"><textarea name=\"descr\"></textarea></form>\
+                <p>您的等级还不支持直接发布，本次发种会进入候选区等待审核。</p>"
+                .into(),
+            poster_field: None,
+            screenshot_field: None,
+            spa: None,
+        };
+        let rules = bsend::gates::SiteRules::default();
+        let gates = gatecheck_gate_results("audiences", "观众", &rules, &prep, &info, None);
+        assert!(
+            gates.iter().any(|g| {
+                g.gate == "G1 发布入口" && g.verdict == bsend::gates::Verdict::Block
+            }),
+            "gatecheck 必须复用候选区最终门禁：{gates:?}"
+        );
     }
 
     fn cli_test_config(tag: &str) -> Config {

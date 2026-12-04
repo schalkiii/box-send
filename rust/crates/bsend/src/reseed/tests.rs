@@ -2468,7 +2468,51 @@ fn candidate_only_notice_is_reported_without_guessing_waitcheck() {
     assert!(
         candidate_only_notice("您的等级还不支持直接发布，本次发种会进入候选区等待审核").is_some()
     );
+    assert!(
+        candidate_only_notice("您的等級還不支援直接發布，本次發種會進入候選區等待審核").is_some()
+    );
+    assert!(candidate_only_notice("当前账号不支持直接發布，提交后進入候選區").is_some());
     assert!(candidate_only_notice("普通上传页").is_none());
+}
+
+#[test]
+fn candidate_only_page_blocks_publish_gate() {
+    let info = drill_release();
+    let rules = crate::gates::SiteRules::default();
+    let mut prep = mock_prepared_upload("https://target.example");
+    prep.fields = vec![
+        ("name".into(), info.name.clone()),
+        ("descr".into(), info.descr.clone()),
+        ("technical_info".into(), info.mediainfo.clone()),
+    ];
+    // 提示通常在上传表单外；只扫 form 块会漏，必须能回退到整页。
+    prep.form_html = r#"<html><body><p>您的等级还不支持直接发布，本次发种会进入候选区等待审核</p><form id="compose" action="takeupload.php"><input type="file" name="file"><textarea name="descr"></textarea></form></body></html>"#.into();
+    let gates = evaluate_publish_gates("audiences", "观众", &rules, &prep, &info, None);
+    let gate = gates
+        .iter()
+        .find(|gate| gate.gate == "G1 发布入口")
+        .expect("候选区页面必须出现发布入口门禁");
+    assert_eq!(gate.verdict, crate::gates::Verdict::Block, "{gate:?}");
+    assert!(gate.message.contains("候选区"), "{gate:?}");
+}
+
+#[test]
+fn custom_dropdown_scans_only_upload_form_block() {
+    // 导航栏也可能用 ui-dropdown 做筛选；只认上传表单块，别把 nav_filter
+    // 算成提交字段，也别让同名导航下拉的选项混进分类取值。
+    let page = r#"<html><body>
+<div class="ui-dropdown nav-dd"><input type="hidden" name="nav_filter" class="ui-dropdown-value" value="0">
+<ul><li><a data-value="9">导航筛选项</a></li></ul></div>
+<form id="compose" action="takeupload.php" method="post" enctype="multipart/form-data">
+<input type="file" name="file"><textarea name="descr"></textarea>
+<div class="ui-dropdown upload-dd"><input type="hidden" name="type" class="ui-dropdown-value" value="0">
+<ul><li><a data-value="0">请选择</a></li><li><a data-value="402">剧集</a></li></ul></div>
+</form></body></html>"#;
+    assert_eq!(custom_dropdown_names(page), vec!["type".to_string()]);
+    assert_eq!(
+        select_options(page, "type"),
+        vec![("402".to_string(), "剧集".to_string())]
+    );
 }
 
 #[test]

@@ -85,9 +85,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-04）**：`cargo test --workspace` 共 **854 条**全绿
-（核心库 734、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
-CLI 30、`cli_smoke` 5、GUI 22）；Python **81 条**；`cargo fmt --all -- --check` 和
+**当前基线（2026-12-04）**：`cargo test --workspace` 共 **857 条**全绿
+（核心库 736、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+CLI 31、`cli_smoke` 5、GUI 22）；Python **81 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
@@ -97,6 +97,9 @@ CLI 30、`cli_smoke` 5、GUI 22）；Python **81 条**；`cargo fmt --all -- --c
 - **账号与做种证据**：NexusPHP `#userlink` / `#curuser` 识别；同伴表纯文本显示名能匹配；某一轮没看到自己不能把已确认的 `reseeded` / `assisted` 降级。
 - **截图和豆影**：自动清单 `auto: true` 才允许覆盖；首图宽高支持 PNG/JPEG/GIF/WebP/AVIF/HEIC；手工超限默认报错，显式 `--shrink-oversize` 才改图；豆影接口 5xx/429 重试、403/404 不重试。
 - **上传和挂回**：损坏索引在请求前阻断、同清单不同 pieces 不自动推送、上传最多一次 POST、302/303 与 307/308 分流、HTTP 200 未识别回包先站内核对、`existed` 和候选区区分。
+- **候选区入口**：上传页（含表单外提示）明写“只进候选区/不支持直接发布”时，`G1 发布入口` 直接 Block，候选回包不会被误记成正式发种；简体和繁体/简繁混排都覆盖，普通页面不受影响。
+- **自定义下拉**：`ui-dropdown` 的 hidden input + `data-value` 能解析并回填；解析范围只在上传表单块内，导航栏的筛选下拉不会被算成提交字段。
+- **gatecheck 共享门禁**：CLI 直接复用 `evaluate_publish_gates`，新增回归测试证明候选区页面在 `gatecheck` 结果里同样出现 `G1 发布入口`，不会再出现“演练看不到、真发才拦”。
 - **脚本卫生**：截图清单原子写、上传缓存按天清理且锁串行、仓库卫生测试直接查 Git 索引里的 100755 可执行位。
 
 维护脚本的 81 条 Python 行为测试由 `scripts.yml` 先跑 `py_compile`、`ruff check scripts`，再跑 `unittest`。
@@ -125,7 +128,7 @@ CLI 30、`cli_smoke` 5、GUI 22）；Python **81 条**；`cargo fmt --all -- --c
 ## 6. 当前缺口
 
 - `qbittorrent.rs`：全量列表已走 `all_torrents()` 分页，50,001 条假服务端用例覆盖；tracker `status` 已能读，但扫描 4 万条种子的批量路径还没逐条核对 status。
-- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 30 + `cli_smoke.rs` 5 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置和 `preflight` 缺配置五条退出路径，真实配置加载和网络命令仍缺。
+- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 31 + `cli_smoke.rs` 5 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置和 `preflight` 缺配置五条退出路径，真实配置加载和网络命令仍缺。
 - `bsend-gui`：状态文案、审核配色、配置路径、审阅凭据、结果映射、坏索引快照和 Cookie 文件保护已有 22 条纯状态/文件测试；真实窗口渲染与按钮可用性仍没有自动化。
 - `kimi.rs`：已有“标签页在后台”提示的单测；`prepare_search_page` 的 40 轮等待和真实 Turnstile 回包仍缺，不能把“有提示测试”当成浏览器流程已覆盖。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。
