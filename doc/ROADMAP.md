@@ -8,7 +8,7 @@
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
 - Rust 全 workspace **918 条**测试（核心库 782，2026-12-04 禁转门禁后核对），Python 83 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
-- 配置 148 个站、自动发种白名单 46 个；发种统计 45 个站、去重后 205 条（候选不计入正式发种）。精确分布以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
+- 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
 ## 2. 站点侧待处理
@@ -43,7 +43,7 @@
 - ptzone [198693](https://ptzone.xyz/details.php?id=198693)、[198707](https://ptzone.xyz/details.php?id=198707)：该入口回 `Banned Client`。
 - 凤凰 [39719](https://pt.521.best/details.php?id=39719)：该入口回 `Banned Client`。
 - pthome [285413](https://www.pthome.net/details.php?id=285413)：候选补挂，tracker 回 `Anti-Cheater: You may use Aria2`。
-- itzmx [13159](https://pt.itzmx.com/details.php?id=13159)：校验 100%，tracker 还没回包。
+- itzmx [13159](https://pt.itzmx.com/details.php?id=13159)：校验 100%，tracker 已回包，站点同伴表看到当前账号在做种，已确认。
 
 处理口径：保留 `published_checking_seed`（做种待确认），下一轮回访继续核；只有 star-space 的 4 条已确认是 5.3.0 被拒、4.6.7 可用。不要因为一个入口被拒就把整站种子搬到另一个客户端。
 

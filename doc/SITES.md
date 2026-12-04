@@ -12,14 +12,14 @@
 
 2026-11-22 起，不再为了判断“站上有没有”逐个搜索，也不再日常批量跑表单检查。表单检查只在新站第一次接入时做一次，用来拿上传页字段和下拉选项。以前的检查结论只作参考，站点改版后可能失效。
 
-当前白名单（46 站）：
+当前白名单（44 站，2026-12-05 移除 cspt/iloli）：
 
 ```text
 audiences, baozi, cangbao, dragonhd, hdfans, hdtime, hdvideo, kufei, lajidui,
 lemonhd, longpt, luckpt, ptba, ptcafe, ptfans, pthome, ptlgs, ptsbao, ptzone,
-qingwa, sbpt, shuioudao, tangpt, xdy, city13, crabpt, cspt, cyanbug, dubhe,
+qingwa, sbpt, shuioudao, tangpt, xdy, city13, crabpt, cyanbug, dubhe,
 hdbao, itzmx, nanyang, novahd, oshen, qilin, railgun, tey, tjupt, ubits,
-xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
+xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 ```
 
 2026-11-27 新进白名单的是 agsvpt、panda、iloli、muxuege、fenghuang；gtk 当天复核后临时加入，等站点发布窗口，见 2.9。hdu、aling、xingtan、haoxue 复核后移出。望雪（haoxue）是单页应用，引擎的静态表单走不了，不进自动名单，发布只能走站点接口或浏览器。
@@ -352,7 +352,7 @@ xingyunge, agsvpt, panda, iloli, muxuege, fenghuang, gtk
 
 - 两条候选都停在提交前，没有发布。《大侦探波洛合集》站内真重复：站上 7696 与本地 pieces 指纹 `c058abaab5de65186b26418911db9d77af1af93e`、155 文件、294,270,271,759 字节三项全一致，2024-05-18 匿名发布、8 人做种；本地 63 条同名副本都 100% 但没挂 `t.myaltbox.com`。不重发。
 - 《知否知否》字段缺口已用配置补上：`team_sel` 落 Other=5，标签勾「国语」=5、「中字」=6；表单没有「完结」复选框，只能靠副标题写全 73 集；MediaInfo 只取到单集 E16，2851 字节。回放演练（草稿 17、未提交）字段数 13→15，简介 8663 字节、4 张图逐张 200，预检无阻断。
-- 站点账号是 User 等级，站规写明 User 只能周六 12:00–周日 23:59 发布，本次周五早上不能发，等窗口。gtk 已临时加进 `autoReseedSites`（现 46 站），`overrides.proxy=http://127.0.0.1:7890` 与 `overrides.announceURL` 已配；走代理链路可达。站内已有 5 个其他版本《知否》（18185 UBWEB、13068 DBTV、9015 QHstudIo、8611 HHWEB、5230 OurTV，都 78 集），本条 73 集 119.58GB，存在审核判重风险，见 ROADMAP 待办。
+- 站点账号是 User 等级，站规写明 User 只能周六 12:00–周日 23:59 发布，本次周五早上不能发，等窗口。gtk 已临时加进 `autoReseedSites`（当时 46 站，2026-12-05 移除 cspt/iloli 后 44 站），`overrides.proxy=http://127.0.0.1:7890` 与 `overrides.announceURL` 已配；走代理链路可达。站内已有 5 个其他版本《知否》（18185 UBWEB、13068 DBTV、9015 QHstudIo、8611 HHWEB、5230 OurTV，都 78 集），本条 73 集 119.58GB，存在审核判重风险，见 ROADMAP 待办。
 - gtk 的 announce 主机是共享的 `t.myaltbox.com`（76 字符，qB 里 170 条同 passkey），站点页面不印完整 announce，要从 .torrent 或 qB 里抄。
 
 **freefarm（农场）**
