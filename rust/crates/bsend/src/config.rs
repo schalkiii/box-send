@@ -270,6 +270,12 @@ impl CoverageSettings {
             rules.descr_no_mediainfo = Some(true);
             rules.descr_no_linked_images = Some(true);
         }
+        if site == "audiences" {
+            // 观众站 2023.4.20 站规：合集只允许 Untouched 原盘，原盘 DIY/Remux/
+            // Encode/WEB-DL 合集一律不收。2026-12-04《大侦探波洛》S01-S13
+            // Encode 合集被管理员按“禁转合集”删除，这条必须由代码硬拦。
+            rules.collection_untouched_only = Some(true);
+        }
         if rules.category_rules.is_empty() {
             rules.category_rules = crate::gates::category_rules_default(site);
         }
@@ -1733,6 +1739,15 @@ mod tests {
         assert!(cspt.descr_no_linked_images());
         // 不要求图的站没有这道门禁
         assert_eq!(settings.rules_for("sbpt").require_images, None);
+        // 观众站：合集只允许 Untouched 原盘（2026-12-04 管理员按“禁转合集”删过 Poirot）
+        assert_eq!(
+            settings.rules_for("audiences").collection_untouched_only,
+            Some(true)
+        );
+        assert_eq!(
+            settings.rules_for("cangbao").collection_untouched_only,
+            None
+        );
 
         settings.reseed_rules.insert(
             "cspt".into(),

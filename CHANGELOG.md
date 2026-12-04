@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed — 观众站合集门禁（2026-12-04）
+
+- audiences 的 `rules.php` 明确只允许 Untouched 原盘合集，原盘 DIY/Remux/Encode/WEB-DL 合集一律不收；《大侦探波洛》`S01-S13 Collection 1080p Bluray x265 10bit` 是多季 Encode 合集，2026-12-04 被管理员按“禁转合集”删除，详情页已提示没有该 ID，覆盖记录改 `gone_from_site`。
+- `SiteRules` 新增 `collection_untouched_only`，`rules_for("audiences")` 默认打开；`gates.rs` 新增 `G4 合集规则`，标题含 Collection/合集/套装/多季范围时，若不是 Untouched 原盘/BDMV/ISO 或带 x264/x265/HEVC/REMUX/DIY/WEB-DL 痕迹，直接 Block。单季和非合集不受影响。
+- 新增 3 条门禁测试和 1 组 `rules_for` 断言，覆盖 Encode 多季合集阻断、单季放行、Untouched 原盘合集放行、未配置站点不加这道门禁。
+
 ### Fixed — 长路径 MediaInfo、自动候选与地区下拉（2026-12-04）
 
 - MediaInfo.dll 在 Windows 上打不开超过 MAX_PATH 的代表文件：打开前给绝对路径加 `\\?\`、UNC 加 `\\?\UNC\`，相对路径和已有前缀不动；itzmx 的周星驰合集代表文件 267 字符，修复后同一草稿能生成 8324 字节 MediaInfo 并自动截 4 张图。
@@ -18,7 +24,7 @@
 - 候选模式只认候选证据：回包没有候选页跳转、没有详情表“候选种子”标记时，按“候选提交结果未确认”落候选待审，绝不掉进正式发布分支去下载挂 qB；候选详情页也认 `rowhead` 里的“候选种子”，导航/侧边栏的同名字样不算。
 - 候选回包识别补了 `details.php` 详情页：页面写“候选种子 / 种子状态为候选 / 種子狀態為候選”时按候选处理，不再把候选误判成正式发布；上传结果新增 `candidate` 标记，CLI/GUI 文案同步。
 - 候选状态进入回访：`followup` 会打开候选详情页，页面仍标候选就继续等；候选放行后走同一条 `settle` 路径把站点种子挂回 qB。`CandidatePending` 现在和等审核/审核没过/站上已没有一起算审核相关状态。
-- 2026-12-04 用 audiences 的 Poirot 草稿做了一次真实候选提交：候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，覆盖记 `candidate_pending`，按“等站点审核，审核通过后由 `followup` 自动挂回”处理。真实提交执行的是修复前代码，回包先被当成正式发布，后靠 `offers.php` 人工核对确认是候选；修复后的代码路径已用 mock 测试和 `followup --dry-run` 验证。
+- 2026-12-04 用 audiences 的 Poirot 草稿做了一次真实候选提交：候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，覆盖先记 `candidate_pending`；随后管理员以“禁转合集”删除，现记 `gone_from_site`。这次违规已落成 `G4 合集规则` 门禁，见上面的“观众站合集门禁”。
 - Kimi WebBridge 搜索页整页 HTML 约 936 KB 时会被桥截断并报“未知错误”；`fetch_search_html` 改为页面内只保留含 `details.php?id=` 的结果行，再附正文摘要，判重恢复。
 - `bsend stats` 不再把候选算成正式发种：同一站点 + 内容键只要出现过 `candidate_pending`，整条按候选排除；并给 audiences 的 Poirot 候选补了一条纠正记录，旧 `posted_unresolved` 不会再抬高发种数。当前统计 45 站 205 条，候选只出现在 `bsend status` 的“候选待审”。
 - `bsend audit` 把候选待审单列，不再归进“其他”；同一站点 + 内容键出现 `candidate_pending` 后，更早的 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved` 行会被压掉，audiences 的旧误判不再显示成“待补挂”。
@@ -27,7 +33,7 @@
 - 肉丝 SPA 的 IMDb id 提取支持完整 IMDb URL（不再被 `https` 里的 `tt` 带偏）；临时种子文件名避开 Windows 保留名和结尾点；临时目录名加进程 id 和进程内序号，同标题同秒不会互相覆盖。`spa.rs` 行覆盖升到 63.0%，总行覆盖 80.35%。
 - 杏坛图床的纯函数边界补测：CSRF/登录页标签大小写与引号写法、`strategy_id` 的 hidden/select/禁用项/属性边界、回包相对地址与 `key` 兜底、文件名/MIME 兜底、简介字段优先级。测试总数不变（894 条，只扩展现有 9 条测试）；`imagebed.rs` 行覆盖从 51.9% 升到 66.2%，总行覆盖从 80.35% 升到 81.15%。
 - 标签判据补测：全部 `TagKey` 的 `rule_for`/`auto_reason`、`Never` 分支、`normalize_label` 的零宽/全角加号/站点附注、标签字段和站点字段组都有直接断言；新增 4 条测试，`tags.rs` 行覆盖从 55.5% 升到 76.1%，总行覆盖从 81.15% 升到 81.45%。
-- Rust 全量测试 911 条（核心库 775、`cli_smoke` 19），Python 83 条。
+- Rust 全量测试 914 条（核心库 778、`cli_smoke` 19），Python 83 条。
 
 ### Fixed — 只读预览与 audiences 技术块（2026-12-04）
 

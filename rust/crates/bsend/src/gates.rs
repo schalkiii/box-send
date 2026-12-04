@@ -111,6 +111,9 @@ pub struct SiteRules {
     /// 禁发关键词（名称/副标题/简介命中即 Block）
     #[serde(default)]
     pub banned_keywords: Vec<String>,
+    /// 只允许 Untouched 原盘合集：合集本身可以发，但 DIY/Remux/Encode/WEB-DL
+    /// 合集一律 Block（观众站 2023.4.20 起按这条删种，原因写“禁转合集”）。
+    pub collection_untouched_only: Option<bool>,
     /// 允许的分类（为空 = 不限制）；与站点「分类」下拉文案比对
     #[serde(default)]
     pub allowed_types: Vec<String>,
@@ -666,6 +669,26 @@ pub fn evaluate(input: &GateInput<'_>) -> Vec<GateResult> {
         );
     }
 
+    // G4 合集规则：只允许 Untouched 原盘合集（观众站）
+    if input.rules.collection_untouched_only.unwrap_or(false) {
+        let collection = is_collection_release(input.name, input.subtitle);
+        let untouched = is_untouched_collection(input.name, input.subtitle);
+        let ok = !collection || untouched;
+        add(
+            "G4 合集规则",
+            ok,
+            if ok {
+                if collection {
+                    "合集为 Untouched 原盘，符合站点合集规则".into()
+                } else {
+                    "不是合集，站点合集规则不适用".into()
+                }
+            } else {
+                "观众站只允许 Untouched 原盘合集；本条是 Encode/Remux/DIY/WEB-DL 合集（管理员按“禁转合集”删除过），Block".into()
+            },
+        );
+    }
+
     // G5 官方预审
     match input.audit_passed {
         Some(true) => add("G5 官方预审", true, "官方预审通过".into()),
@@ -674,6 +697,108 @@ pub fn evaluate(input: &GateInput<'_>) -> Vec<GateResult> {
     }
 
     out
+}
+
+/// 发布名/副标题是否在说“合集”（多季范围、Collection、套装、合集）。
+fn is_collection_release(name: &str, subtitle: &str) -> bool {
+    let hay = format!("{name} {subtitle}").to_lowercase();
+    const MARKERS: [&str; 7] = [
+        "collection",
+        "complete series",
+        "box set",
+        "boxset",
+        "合集",
+        "套装",
+        "season 1-",
+    ];
+    if MARKERS.iter().any(|m| hay.contains(m)) {
+        return true;
+    }
+    has_season_range(&hay)
+}
+
+/// 标题里是否有 `S01-S13` / `S1-13` / `Season 1-13` / `1-13季` 这类多季范围。
+fn has_season_range(hay: &str) -> bool {
+    let bytes = hay.as_bytes();
+    // 英文 S01-S13 / S1-13
+    for i in 0..bytes.len() {
+        if bytes[i] != b's' || i + 2 >= bytes.len() || !bytes[i + 1].is_ascii_digit() {
+            continue;
+        }
+        let mut j = i + 1;
+        while j < bytes.len() && bytes[j].is_ascii_digit() {
+            j += 1;
+        }
+        if j >= bytes.len() || bytes[j] != b'-' {
+            continue;
+        }
+        let mut k = j + 1;
+        if k < bytes.len() && bytes[k] == b's' {
+            k += 1;
+        }
+        let start = k;
+        while k < bytes.len() && bytes[k].is_ascii_digit() {
+            k += 1;
+        }
+        if k > start {
+            return true;
+        }
+    }
+    // 中文 1-13季 / 第1-13季
+    for (pos, _) in hay.match_indices('季') {
+        let before = &hay[..pos];
+        let Some(dash) = before.rfind('-') else {
+            continue;
+        };
+        let left_ok = before[..dash]
+            .chars()
+            .last()
+            .is_some_and(|c| c.is_ascii_digit());
+        let right_ok = before[dash + 1..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit());
+        if left_ok && right_ok {
+            return true;
+        }
+    }
+    // 英文 Season 1-13
+    if let Some(pos) = hay.find("season ") {
+        let rest = &hay[pos + "season ".len()..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            let after = &rest[digits.len()..];
+            if let Some(after_dash) = after.strip_prefix('-') {
+                if after_dash
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_digit())
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 合集是否 Untouched 原盘：标题必须明确写原盘/BDMV/ISO，且没有 Encode/Remux/DIY/WEB-DL 痕迹。
+fn is_untouched_collection(name: &str, subtitle: &str) -> bool {
+    let hay = format!("{name} {subtitle}").to_lowercase();
+    const PROCESSED: [&str; 11] = [
+        "remux", "diy", "encode", "x264", "x265", "web-dl", "webdl", "webrip", "hdtv", "bdrip",
+        "brrip",
+    ];
+    if PROCESSED.iter().any(|m| hay.contains(m)) {
+        return false;
+    }
+    const UNTOUCHED: [&str; 7] = ["untouched", "原盘", "bdmv", "iso", "bd25", "bd50", "bd66"];
+    if UNTOUCHED.iter().any(|m| hay.contains(m)) {
+        return true;
+    }
+    // 只写 Blu-ray/BluRay、没有重封装/重编码痕迹时，按原盘处理（AVC/HEVC
+    // 也可能是原盘自带编码，不能只凭编码名判成 Encode）。
+    hay.contains("blu-ray") || hay.contains("bluray")
 }
 
 /// 简介里是否还含 MediaInfo/BDInfo 块。
@@ -844,6 +969,62 @@ mod tests {
         assert_eq!(rules.upload_timeout_sec(), 300);
         rules.upload_timeout_sec = Some(0);
         assert_eq!(rules.upload_timeout_sec(), 1);
+    }
+
+    #[test]
+    fn audiences_collection_rule_blocks_encode_boxset() {
+        let rules = SiteRules {
+            collection_untouched_only: Some(true),
+            ..Default::default()
+        };
+        let mut input = base_input(&rules);
+        input.name = "Agatha.Christies.Poirot.S01-S13.Collection.Bluray.1080p.x265.10bit.MNHD-FRDS";
+        input.subtitle = "全13季";
+        let out = evaluate(&input);
+        let gate = out.iter().find(|r| r.gate == "G4 合集规则").unwrap();
+        assert_eq!(gate.verdict, Verdict::Block, "{gate:?}");
+        assert!(gate.message.contains("Untouched 原盘合集"));
+    }
+
+    #[test]
+    fn audiences_collection_rule_allows_single_season_and_untouched_boxset() {
+        let rules = SiteRules {
+            collection_untouched_only: Some(true),
+            ..Default::default()
+        };
+        // 单季不是合集，规则不适用；单季写“全41集”也不该被当成多季合集
+        let mut input = base_input(&rules);
+        input.name = "Agatha.Christies.Poirot.S01.1080p.Bluray.x265-GRP";
+        input.subtitle = "第1季 全41集";
+        let out = evaluate(&input);
+        assert_eq!(
+            out.iter()
+                .find(|r| r.gate == "G4 合集规则")
+                .unwrap()
+                .verdict,
+            Verdict::Pass
+        );
+        // Untouched 原盘合集允许
+        let mut input = base_input(&rules);
+        input.name = "The.Matrix.Ultimate.Collection.1970.2160p.UHD.BluRay.Untouched-GRP";
+        input.subtitle = "套装合集";
+        let out = evaluate(&input);
+        assert_eq!(
+            out.iter()
+                .find(|r| r.gate == "G4 合集规则")
+                .unwrap()
+                .verdict,
+            Verdict::Pass
+        );
+    }
+
+    #[test]
+    fn collection_rule_is_only_added_when_configured() {
+        let rules = SiteRules::default();
+        let mut input = base_input(&rules);
+        input.name = "Agatha.Christies.Poirot.S01-S13.Collection.Bluray.1080p.x265.10bit.MNHD-FRDS";
+        let out = evaluate(&input);
+        assert!(out.iter().all(|r| r.gate != "G4 合集规则"));
     }
 
     #[test]
