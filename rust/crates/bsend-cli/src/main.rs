@@ -78,6 +78,7 @@ fn main() -> Result<()> {
         Cmd::Reseed {
             draft,
             yes,
+            candidate,
             only,
             site,
             auto_images,
@@ -85,6 +86,7 @@ fn main() -> Result<()> {
             &cfg,
             draft,
             yes,
+            candidate,
             only.as_deref(),
             site.as_deref(),
             auto_images,

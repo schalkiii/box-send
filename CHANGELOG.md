@@ -4,13 +4,24 @@
 
 ## [Unreleased]
 
+### Added — 候选提交受控入口与真实候选（2026-12-04）
+
+- `bsend reseed --candidate --yes` 现在可以走受控候选提交：候选模式要求上传页明写“只能进候选区”，并且确有 `waitcheck` 复选框；已有 `waitcheck=0` 时强制改成 `1`。提交成功后落 `candidate_pending`（候选待审），不下载、不挂 qB、不占正式发种额度；普通模式遇到只能进候选区的上传页仍由 `G1 发布入口` 拦住。
+- 候选模式只认候选证据：回包没有候选页跳转、没有详情表“候选种子”标记时，按“候选提交结果未确认”落候选待审，绝不掉进正式发布分支去下载挂 qB；候选详情页也认 `rowhead` 里的“候选种子”，导航/侧边栏的同名字样不算。
+- 候选回包识别补了 `details.php` 详情页：页面写“候选种子 / 种子状态为候选 / 種子狀態為候選”时按候选处理，不再把候选误判成正式发布；上传结果新增 `candidate` 标记，CLI/GUI 文案同步。
+- 候选状态进入回访：`followup` 会打开候选详情页，页面仍标候选就继续等；候选放行后走同一条 `settle` 路径把站点种子挂回 qB。`CandidatePending` 现在和等审核/审核没过/站上已没有一起算审核相关状态。
+- 2026-12-04 用 audiences 的 Poirot 草稿做了一次真实候选提交：候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，覆盖记 `candidate_pending`，按“等站点审核，审核通过后由 `followup` 自动挂回”处理。真实提交执行的是修复前代码，回包先被当成正式发布，后靠 `offers.php` 人工核对确认是候选；修复后的代码路径已用 mock 测试和 `followup --dry-run` 验证。
+- Kimi WebBridge 搜索页整页 HTML 约 936 KB 时会被桥截断并报“未知错误”；`fetch_search_html` 改为页面内只保留含 `details.php?id=` 的结果行，再附正文摘要，判重恢复。
+- `bsend stats` 不再把候选算成正式发种：同一站点 + 内容键只要出现过 `candidate_pending`，整条按候选排除；并给 audiences 的 Poirot 候选补了一条纠正记录，旧 `posted_unresolved` 不会再抬高发种数。当前统计 45 站 205 条，候选只出现在 `bsend status` 的“候选待审”。
+- `bsend audit` 把候选待审单列，不再归进“其他”；同一站点 + 内容键出现 `candidate_pending` 后，更早的 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved` 行会被压掉，audiences 的旧误判不再显示成“待补挂”。
+- Rust 全量测试 885 条（核心库 758、`cli_smoke` 10），Python 83 条。
+
 ### Fixed — 只读预览与 audiences 技术块（2026-12-04）
 
 - 上传页带 `upload-preview.js` 时，正式提交前先把同一份字段和种子文件交给站点的 `upload_preview.php` 只读预览：`ok=true` 下预览明确报 `error` 或明说“会进入候选区等待审核”就不提交正式种子；预览服务自己没跑通只记警告，不挡发布。新增 `reseed/upload_preview.rs` 和四条回归测试（候选区、error、端点解析、预览服务失败仍继续提交）。
 - `audiences` 的简介技术块改用 `[mediainfo]` 标签；通用内嵌用的 `[code]` 会被站点预览判“必须放入 [Mediainfo] 代码内”。只改 audiences，其他站保持 `[code]`，新增回归测试。
 - 在 audiences 真实上传页用只读预览端点回放 Poirot 草稿：预览返回 `ok=true`，唯一检查是“按当前规则，这个种子会进入候选区等待审核”，没有提交正式种子；证据在 `%LOCALAPPDATA%\BoxSend\evidence\audiences-preview-20261204.json`。
 - `cli_smoke` 新增本地假上传页跑完整 `gatecheck --json`：真实加载临时配置、构造字段、输出 JSON 并落 `gatecheck.json`，把 CLI 入口到门禁结果的链路固定下来。
-- Rust 全量测试 865 条（核心库 743），Python 81 条。
 
 ### Changed — CI 手动触发（2026-12-04）
 

@@ -269,6 +269,22 @@ fn warn_if_index_unreadable(index: &ContentIndex) {
     }
 }
 
+/// 待跟进清单至少要把站点给的地址带上；备注里已有同一地址就不重复。
+fn follow_note_with_url(cell: &bsend::index::SiteCoverage) -> Option<String> {
+    let note = cell.note.clone().unwrap_or_default();
+    let Some(url) = cell.url.as_deref().filter(|u| !u.is_empty()) else {
+        return cell.note.clone();
+    };
+    if note.contains(url) {
+        return cell.note.clone();
+    }
+    Some(if note.is_empty() {
+        url.to_string()
+    } else {
+        format!("{note}；{url}")
+    })
+}
+
 pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
     warn_if_index_unreadable(&index);
@@ -300,10 +316,11 @@ pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
             }
             // 等站点侧动作的几类（操作提示和原始回包留给 audit）
             if cell.status.is_review_related() || cell.status == CoverageStatus::PendingOffers {
+                let note = follow_note_with_url(cell);
                 follow.entry(cell.status).or_default().push(follow_up_item(
                     &e.name,
                     site,
-                    cell.note.as_deref(),
+                    note.as_deref(),
                 ));
             }
             match cell.status {
@@ -389,10 +406,14 @@ pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
     let follow_total: usize = follow.values().map(Vec::len).sum::<usize>() + posted_unresolved;
     if follow_total > 0 {
         println!("  待跟进（等站点侧动作，程序不自动重试）：");
-        let groups: [(&CoverageStatus, &str); 4] = [
+        let groups: [(&CoverageStatus, &str); 5] = [
             (
                 &CoverageStatus::PendingOffers,
                 "等走候选入口（站点判种子过大，需到该站候选页提交）",
+            ),
+            (
+                &CoverageStatus::CandidatePending,
+                "候选已提交（等站点审核；审核通过后 followup 会自动挂回 qB，也可 `bsend pull`）",
             ),
             (
                 &CoverageStatus::PendingReview,
@@ -677,6 +698,7 @@ pub(super) fn cmd_reseed(
     cfg: &Config,
     draft: Option<usize>,
     yes: bool,
+    candidate: bool,
     only: Option<&str>,
     site: Option<&str>,
     auto_images: bool,
@@ -720,7 +742,11 @@ pub(super) fn cmd_reseed(
     }
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let qb = connect_qb(cfg)?;
-    let outcome = bsend::reseed::run_reseed(cfg, &qb, &req, &mut index, &mut log, None)?;
+    let outcome = if candidate {
+        bsend::reseed::run_reseed_candidate(cfg, &qb, &req, &mut index, &mut log, None)?
+    } else {
+        bsend::reseed::run_reseed(cfg, &qb, &req, &mut index, &mut log, None)?
+    };
     println!("{}", outcome.display());
     // 手动发布同样要进 auto-audit：自动队列的日限额/失败冷却不能漏看这批。
     if let Err(e) = bsend::autopost::append_manual_audit(
@@ -1481,6 +1507,7 @@ pub(super) fn cmd_audit(
         let mut waiting = 0usize;
         let mut refused = 0usize;
         let mut unresolved = 0usize;
+        let mut candidate = 0usize;
         for (sid, c) in &day.by_site {
             let row = [
                 pad_right(sid, 14),
@@ -1502,6 +1529,7 @@ pub(super) fn cmd_audit(
             waiting += c.pending_review;
             refused += c.review_rejected;
             unresolved += c.posted_unresolved;
+            candidate += c.candidate_pending;
         }
         let sub_row = [
             pad_right("当日小计", 14),
@@ -1513,9 +1541,9 @@ pub(super) fn cmd_audit(
             pad_left(&commas(sub.5 as i64), 8),
         ];
         println!("  {}", sub_row.join(" "));
-        if pending + waiting + refused + unresolved > 0 {
+        if pending + waiting + refused + unresolved + candidate > 0 {
             println!(
-                "  其中待跟进（不是失败）：待走候选入口 {pending}｜等站点审核 {waiting}｜站点审核没过 {refused}｜站上已发未挂回 {unresolved}"
+                "  其中待跟进（不是失败）：候选待审 {candidate}｜待走候选入口 {pending}｜等站点审核 {waiting}｜站点审核没过 {refused}｜站上已发未挂回 {unresolved}"
             );
         }
         println!();
@@ -1527,8 +1555,8 @@ pub(super) fn cmd_audit(
         t.posted, t.blocked, t.failed, t.duplicate, t.other_version, t.other
     );
     println!(
-        "待跟进：待走候选入口 {}｜等站点审核 {}｜站点审核没过 {}｜站上已发未挂回 {}（等回访或人工处理，不算失败、不重试）",
-        t.pending_offers, t.pending_review, t.review_rejected, t.posted_unresolved
+        "待跟进：候选待审 {}｜待走候选入口 {}｜等站点审核 {}｜站点审核没过 {}｜站上已发未挂回 {}（等回访或人工处理，不算失败、不重试）",
+        t.candidate_pending, t.pending_offers, t.pending_review, t.review_rejected, t.posted_unresolved
     );
     let blocked_total = t.no_permission + t.two_fa + t.challenge_gate + t.spa_api;
     if blocked_total > 0 {
@@ -2085,7 +2113,15 @@ pub(super) fn gatecheck_gate_results(
     info: &bsend::reseed::ReleaseInfo,
     audit_passed: Option<bool>,
 ) -> Vec<bsend::gates::GateResult> {
-    bsend::reseed::evaluate_publish_gates(site_id, site_name, rules, prep, info, audit_passed)
+    bsend::reseed::evaluate_publish_gates(
+        site_id,
+        site_name,
+        rules,
+        prep,
+        info,
+        audit_passed,
+        false,
+    )
 }
 
 pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: bool) -> Result<()> {

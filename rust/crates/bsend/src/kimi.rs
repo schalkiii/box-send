@@ -153,13 +153,27 @@ impl KimiBrowser {
     }
 
     /// 在已准备好的站点页面里，用浏览器登录态 fetch 搜索 URL。
+    /// 整页 HTML 常有近 1 MB，直接回传会被 WebBridge 截断成“未知错误”；
+    /// 这里在页面里先只留含详情链接的结果行，再附一小段正文给“无结果/限流”标记用。
     pub fn fetch_search_html(&self, url: &str) -> Result<String> {
         let url_json = serde_json::to_string(url).context("搜索 URL 无法转 JSON")?;
         let code = format!(
             r#"(async () => {{
                 const r = await fetch({url_json}, {{ credentials: 'include' }});
                 const text = await r.text();
-                return JSON.stringify({{ status: r.status, url: r.url, html: text }});
+                const doc = new DOMParser().parseFromString(text, 'text/html');
+                const detail = 'a[href*="details.php?id="]';
+                const rows = [...doc.querySelectorAll('tr')].filter((tr) => tr.querySelector(detail));
+                let picked = rows.map((tr) => tr.outerHTML).join('\n');
+                if (!picked) {{
+                    picked = [...doc.querySelectorAll(detail)].map((a) => a.outerHTML).join('\n');
+                }}
+                doc.querySelectorAll('script,style').forEach((el) => el.remove());
+                const plain = (doc.body ? doc.body.textContent : '')
+                    .replace(/\s+/g, ' ')
+                    .replace(/</g, '&lt;')
+                    .slice(0, 3000);
+                return JSON.stringify({{ status: r.status, url: r.url, html: picked + '\n<div>' + plain + '</div>' }});
             }})()"#
         );
         let raw = self.evaluate_string(&code)?;

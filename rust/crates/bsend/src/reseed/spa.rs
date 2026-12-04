@@ -225,6 +225,7 @@ pub(super) fn submit_spa_upload(
                     message: format!("肉丝接口判定种子已存在：{message}"),
                     duplicate: true,
                     uncertain: false,
+                    candidate: false,
                     body: String::new(),
                     final_url: String::new(),
                 });
@@ -245,6 +246,7 @@ pub(super) fn submit_spa_upload(
                 message: format!("肉丝接口提交结果未确认（POST 可能已送达）：{message}"),
                 duplicate: false,
                 uncertain: true,
+                candidate: false,
                 body: String::new(),
                 final_url: String::new(),
             });
@@ -277,6 +279,7 @@ pub(super) fn submit_spa_upload(
         message,
         duplicate: false,
         uncertain,
+        candidate: false,
         body: receipt.body,
         final_url: receipt.detail_url.unwrap_or_default(),
     })

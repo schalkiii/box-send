@@ -747,6 +747,7 @@ fn status_chip(status: CoverageStatus, count: usize) -> StatusChip {
         // 等站点侧动作的几类：都是“已发布或站上有动作、等人或等回访”，不是已跳过。
         // 图例按名字汇总、按颜色认，所以每类各给一种颜色，不跟“失败 / 做种待确认 / 已跳过”撞色
         CoverageStatus::PendingOffers => ("等走候选", 0xffa657),
+        CoverageStatus::CandidatePending => ("候选待审", 0xeac54f),
         CoverageStatus::PendingReview => ("等站点审核", 0xe3b341),
         CoverageStatus::ReviewRejected => ("审核没过", 0xda3633),
         CoverageStatus::GoneFromSite => ("站上已没有", 0x8b949e),
@@ -938,6 +939,10 @@ mod tests {
             status_chip(CoverageStatus::PendingOffers, 0).label,
             "等走候选"
         );
+        assert_eq!(
+            status_chip(CoverageStatus::CandidatePending, 0).label,
+            "候选待审"
+        );
     }
 
     #[test]
@@ -971,6 +976,7 @@ mod tests {
             CoverageStatus::Failed,
             CoverageStatus::ReseedDraft,
             CoverageStatus::PendingOffers,
+            CoverageStatus::CandidatePending,
             CoverageStatus::PendingReview,
             CoverageStatus::ReviewRejected,
             CoverageStatus::GoneFromSite,

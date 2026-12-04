@@ -71,6 +71,8 @@ pub struct ReviewCheckSummary {
 pub enum Seen {
     /// 页面还标着等审核（站点原话）
     Pending(String),
+    /// 页面还标着候选种子，候选区还没放行（站点原话）
+    Candidate(String),
     /// 页面明写审核不通过（站点给的原因）
     Rejected(String),
     /// 详情页说没有这条种子（页面原话）
@@ -102,6 +104,7 @@ const REVIEW_FIX_GRACE_SECS: i64 = 24 * 3600;
 fn seen_from_mark(mark: Option<(ReviewMark, String)>) -> Seen {
     match mark {
         Some((ReviewMark::Pending, why)) => Seen::Pending(why),
+        Some((ReviewMark::Candidate, why)) => Seen::Candidate(why),
         Some((ReviewMark::Rejected, why)) => Seen::Rejected(why),
         Some((ReviewMark::Approved, why)) => Seen::Approved(why),
         None => Seen::Clear,
@@ -142,6 +145,13 @@ fn decide_after_fix(
                 Action::Keep
             } else {
                 Action::Mark(CoverageStatus::GoneFromSite)
+            }
+        }
+        Seen::Candidate(_) => {
+            if current == CoverageStatus::CandidatePending {
+                Action::Keep
+            } else {
+                Action::Mark(CoverageStatus::CandidatePending)
             }
         }
         Seen::Pending(_) => {
@@ -224,6 +234,9 @@ pub fn note_for(current: CoverageStatus, seen: &Seen) -> String {
     match seen {
         Seen::Pending(why) => {
             format!("站上已发布，等站点审核（回访：站点页面还标着“{why}”）{seeding}")
+        }
+        Seen::Candidate(why) => {
+            format!("候选已提交，等站点审核（回访：站点页面还标着“{why}”）{seeding}")
         }
         Seen::Rejected(why) => format!(
             "站点审核没过（回访：{why}）{seeding}；改简介或种子后在站上处理，程序不重发"
@@ -525,6 +538,7 @@ pub fn recheck_reviews(
         ) {
             Action::Keep => match &seen {
                 Seen::Pending(_) => summary.still_pending += 1,
+                Seen::Candidate(_) => summary.still_pending += 1,
                 Seen::Rejected(_) | Seen::Gone(_) => summary.still_bad += 1,
                 Seen::Clear | Seen::Approved(_) => summary.clean += 1,
                 Seen::Unreachable(e) => {
@@ -976,6 +990,10 @@ pub fn check_seeding(
                     CoverageStatus::PendingReview,
                     format!("站上已发布，等站点审核（做种核验：站点页面还标着“{why}”）"),
                 ),
+                ReviewMark::Candidate => (
+                    CoverageStatus::CandidatePending,
+                    format!("候选已提交，等站点审核（做种核验：站点页面还标着“{why}”）"),
+                ),
                 ReviewMark::Rejected => (
                     CoverageStatus::ReviewRejected,
                     format!(
@@ -1384,6 +1402,7 @@ mod tests {
         // 记了审核结论的一定看（得有详情页链接）
         for st in [
             CoverageStatus::PendingReview,
+            CoverageStatus::CandidatePending,
             CoverageStatus::ReviewRejected,
             CoverageStatus::GoneFromSite,
         ] {
@@ -1445,6 +1464,30 @@ mod tests {
                 &Seen::Gone("详情页写：没有该ID的种子".into())
             ),
             Action::Keep
+        );
+    }
+
+    #[test]
+    fn candidate_stays_pending_until_approved() {
+        assert_eq!(
+            decide(
+                CoverageStatus::CandidatePending,
+                &Seen::Candidate("候选种子".into())
+            ),
+            Action::Keep
+        );
+        // 候选页不再标候选，说明站点放行了；同一条收尾路径挂回 qB
+        assert_eq!(
+            decide(CoverageStatus::CandidatePending, &Seen::Clear),
+            Action::Settle
+        );
+        // 其它状态在候选页上要落候选，而不是当成普通等审
+        assert_eq!(
+            decide(
+                CoverageStatus::Reseeded,
+                &Seen::Candidate("候选种子".into())
+            ),
+            Action::Mark(CoverageStatus::CandidatePending)
         );
     }
 

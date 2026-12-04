@@ -54,6 +54,9 @@ pub enum CoverageStatus {
     /// 这不是“已跳过”，而是要人后续去候选页提交：覆盖记录留着、`status` 单列“待跟进”，
     /// 但程序不自动重试（重试只会再被同一规则挡住）。
     PendingOffers,
+    /// 候选已提交，等站点审核（上传页要求候选区、`waitcheck=1` 的真实回包）。
+    /// 这不是“已发布”：候选通过前站点不会给正式种子，也不该挂 qB；覆盖记录留着等回访。
+    CandidatePending,
     /// 站上已经发布，但站点还没放行：详情页标着未审，或下载种子时回“尚未通过审核，请稍后再试”。
     /// 种子在站上，只是拿不到、挂不了 qB。关注点是站点审核，不是本地做种；
     /// 如果种子已经挂回 qB，做种确认由 `Verifying` 那条线另行核验。
@@ -89,6 +92,7 @@ impl CoverageStatus {
             CoverageStatus::ReseedDraft => "转种草稿",
             CoverageStatus::Skipped => "已跳过",
             CoverageStatus::PendingOffers => "待走候选入口",
+            CoverageStatus::CandidatePending => "候选待审",
             CoverageStatus::PendingReview => "等站点审核",
             CoverageStatus::ReviewRejected => "站点审核没过",
             CoverageStatus::GoneFromSite => "站上已找不到",
@@ -115,6 +119,8 @@ impl CoverageStatus {
                 // 等站点候选入口：程序重试只会再被同一规则挡住，所以不入队；
                 // 但它不是“完事”，`status` / `report` 会单列成待跟进。
                 | CoverageStatus::PendingOffers
+                // 候选已提交：候选通过前不能当正式发布，也不能重投；等回访看候选结论。
+                | CoverageStatus::CandidatePending
                 // 等站点审核 / 审核没过 / 站上已找不到：都在等站点侧或人来处理，
                 // 程序再排一次只会重复上传；同样单列成待跟进，由回访（followup）收尾。
                 | CoverageStatus::PendingReview
@@ -123,13 +129,15 @@ impl CoverageStatus {
         )
     }
 
-    /// 站点侧审核相关的三个状态：要回访详情页才能收尾。
+    /// 站点侧审核相关的四个状态：要回访详情页才能收尾。
     pub fn is_review_related(&self) -> bool {
         matches!(
             self,
             CoverageStatus::PendingReview
                 | CoverageStatus::ReviewRejected
                 | CoverageStatus::GoneFromSite
+                // 候选也要回访：候选页还标“候选种子”就继续等，批准后同一条路挂回 qB。
+                | CoverageStatus::CandidatePending
         )
     }
 }
@@ -740,6 +748,10 @@ mod tests {
             serde_json::to_string(&CoverageStatus::ReviewRejected).unwrap(),
             "\"published_review_rejected\""
         );
+        assert_eq!(
+            serde_json::to_string(&CoverageStatus::CandidatePending).unwrap(),
+            "\"candidate_pending\""
+        );
         // 旧 coverage.json 里的名字继续能读，升级不用改历史账本。
         for (old, want) in [
             ("\"pending_review\"", CoverageStatus::PendingReview),
@@ -759,6 +771,9 @@ mod tests {
         assert!(!CoverageStatus::Failed.is_settled());
         // 等站点候选入口：不入队重试，但也不算“完事”（`status` 单列待跟进）
         assert!(CoverageStatus::PendingOffers.is_settled());
+        // 候选已提交：等的是站点候选审核，不是正式发布；不自动重发。
+        assert!(CoverageStatus::CandidatePending.is_settled());
+        assert!(CoverageStatus::CandidatePending.is_review_related());
         // 等站点审核 / 审核没过 / 站上已找不到：都不入队重发，由回访收尾
         for s in [
             CoverageStatus::PendingReview,

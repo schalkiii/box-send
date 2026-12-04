@@ -231,6 +231,9 @@ fn outcome_message(site: &str, result: &str, url: Option<&str>, error: Option<&s
             format!("→ 站点可能已发布，结果待人工核对（{site}）：{error}；勿重发")
         }
         "pending_review" => format!("→ 已发布，等站点审核（{site}）：{url}；勿重发"),
+        "candidate_pending" => {
+            format!("→ 候选已提交，等站点审核（{site}）：{url}；审核通过后 followup 会自动挂回 qB，勿重发")
+        }
         "pending_offers" => format!("→ 需走候选入口，待人工处理（{site}）：{error}；不自动重发"),
         "review_rejected" => format!("→ 站点审核未通过（{site}）：{error}；勿重发，先处理审核意见"),
         "same_hash_skipped" => {
@@ -330,6 +333,7 @@ mod tests {
             ("posted_verifying", Some("https://target.example/2"), None, "→ 已发布，做种校验中（target）：https://target.example/2；尚未确认做种，勿重发"),
             ("posted_unresolved", None, Some("回包未识别"), "→ 站点可能已发布，结果待人工核对（target）：回包未识别；勿重发"),
             ("pending_review", Some("https://target.example/3"), None, "→ 已发布，等站点审核（target）：https://target.example/3；勿重发"),
+            ("candidate_pending", Some("https://target.example/offers.php?id=8"), None, "→ 候选已提交，等站点审核（target）：https://target.example/offers.php?id=8；审核通过后 followup 会自动挂回 qB，勿重发"),
             ("pending_offers", None, Some("种子过大"), "→ 需走候选入口，待人工处理（target）：种子过大；不自动重发"),
             ("review_rejected", None, Some("简介缺图"), "→ 站点审核未通过（target）：简介缺图；勿重发，先处理审核意见"),
             ("same_hash_skipped", None, None, "→ 同 info hash 跳过（target）：当前未确认做种，待人工处理；勿重发"),
@@ -362,6 +366,7 @@ mod tests {
             "posted_verifying",
             "posted_unresolved",
             "pending_review",
+            "candidate_pending",
             "pending_offers",
             "review_rejected",
             "same_hash_skipped",

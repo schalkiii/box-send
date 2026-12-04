@@ -1109,6 +1109,8 @@ pub use text::*;
 pub enum ReviewMark {
     /// 站点还没放行：详情页标着未审，或下载种子时回“尚未通过审核，请稍后再试”
     Pending,
+    /// 已进候选区，等站点审核；候选页不能下载，审核通过后才会变成正式种子
+    Candidate,
     /// 站点明写审核不通过（多半附原因）
     Rejected,
     /// 详情页的审核图标标着“通过”（藏宝阁实测：`title="通过"`，绿色对勾）
@@ -1120,11 +1122,15 @@ impl ReviewMark {
     pub fn label(self) -> &'static str {
         match self {
             ReviewMark::Pending => "等站点审核",
+            ReviewMark::Candidate => "候选待审",
             ReviewMark::Rejected => "审核不通过",
             ReviewMark::Approved => "审核通过",
         }
     }
 }
+
+/// 候选详情页的明写标记。候选页也会 `details.php?id=`，不能只看 URL。
+const CANDIDATE_PAGE_MARKS: &[&str] = &["候选种子", "种子状态为候选", "種子狀態為候選"];
 
 /// 「还没审完」的字样。必须先于「没通过」比对：`尚未通过审核` 里含 `未通过审核`，
 /// 顺序反了会把“还没审”判成“没通过”。都是实见样本：tey 的 `title="未审"`、
@@ -1348,6 +1354,12 @@ pub fn review_mark_in(text: &str) -> Option<(ReviewMark, String)> {
 /// 详情页上的审核标记。`torrent_name` 是解析出来的发布名，用来定位“标题到下载链接”那一段；
 /// 页面上找不到发布名（站点回了提示页）且整页很短时才整页找一次。
 pub fn review_mark(html: &str, torrent_name: &str) -> Option<(ReviewMark, String)> {
+    // 候选页也会跳到 details.php。候选标记在详情表里、下载链接之后，
+    // 不能只扫标题段；但也不能拿导航里的“候选 (2)”或侧边栏泛字样定性。
+    // 只认 `rowhead` 单元格里的“候选种子”，或页面明写的“种子状态为候选”。
+    if let Some(m) = candidate_mark_in(html) {
+        return Some((ReviewMark::Candidate, m.to_string()));
+    }
     if let Some(region) = title_region(html, torrent_name) {
         if let Some(mark) = review_mark_in(&region) {
             return Some(mark);
@@ -1362,6 +1374,32 @@ pub fn review_mark(html: &str, torrent_name: &str) -> Option<(ReviewMark, String
     // 免得把首页/列表页里别的种子的“未审”角标算到这条头上。
     if strip_tags(html).chars().count() < 600 {
         return review_mark_in(html);
+    }
+    None
+}
+
+pub(crate) fn candidate_mark_in(html: &str) -> Option<&'static str> {
+    for mark in CANDIDATE_PAGE_MARKS {
+        let mut from = 0;
+        while let Some(rel) = html[from..].find(mark) {
+            let pos = from + rel;
+            if *mark == "候选种子" {
+                let before = &html[floor_char(html, pos.saturating_sub(120))..pos];
+                let after = &html[pos..];
+                let in_rowhead = before.to_ascii_lowercase().contains("rowhead");
+                let has_status =
+                    after.contains("种子状态为候选") || after.contains("種子狀態為候選");
+                if in_rowhead || has_status {
+                    return Some(mark);
+                }
+            } else {
+                return Some(mark);
+            }
+            from = pos + mark.len();
+            if from >= html.len() {
+                break;
+            }
+        }
     }
     None
 }
@@ -2045,6 +2083,41 @@ mod tests {
                 "Agatha Christies Poirot S01-S13 Collection Bluray 1080p x265 10bit MNHD-FRDS"
             ),
             None
+        );
+    }
+
+    #[test]
+    fn review_mark_candidate_detail_page() {
+        let html = "<html><body><h1>Poirot S01-S13</h1>\
+<table><tr><td class=\"rowhead nowrap\">候选种子</td><td>种子状态为候选，您暂时不能下载这个种子，请等待管理组批准。</td></tr></table>\
+</body></html>";
+        assert_eq!(
+            review_mark(html, "Poirot S01-S13"),
+            Some((ReviewMark::Candidate, "候选种子".to_string()))
+        );
+    }
+
+    #[test]
+    fn candidate_mark_outside_title_region_is_ignored() {
+        let filler = "这是一段与审核无关的详情页正文。".repeat(40);
+        let html = format!(
+            "<html><body><h1>Poirot S01-S13</h1>\
+<a href=\"download.php?id=1\">下载</a>\
+<div>{filler}</div><div>候选种子</div></body></html>"
+        );
+        assert_eq!(review_mark(&html, "Poirot S01-S13"), None);
+    }
+
+    #[test]
+    fn candidate_mark_skips_nav_occurrence_before_rowhead() {
+        let html = "<html><body><nav>候选种子</nav>\
+<h1>Poirot S01-S13</h1>\
+<table><tr><td class=\"rowhead nowrap\">候选种子</td><td>等审核</td></tr></table>\
+</body></html>";
+        assert_eq!(
+            candidate_mark_in(html),
+            Some("候选种子"),
+            "导航先出现候选种子时，不能漏掉详情表里的真正标记"
         );
     }
 

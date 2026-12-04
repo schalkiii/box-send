@@ -7,6 +7,8 @@
 //! 只算“站点收下了新种”的结果：`posted` / `posted_verifying` / `pending_review` /
 //! `posted_unresolved`。`existed_pending`（站上本来就有）和 `skipped_duplicate`
 //! 不是新发种，不计入；URL 带 `existed=1` 的历史 `posted` 记录同样不算新发种。
+//! 同一内容键只要出现过 `candidate_pending`，就整条按候选算，不占正式发种数：
+//! 修复前的代码曾把候选回包记成 `posted_unresolved`，后来补的纠正行要能压掉旧行。
 //! 同一站点 + 同一内容键在两份日志里都出现时只算一条。
 //! 一个内容被重复发布到同一站（新详情页）目前也只算一条：这是“覆盖了多少内容”，
 //! 不是“上传了多少次”。
@@ -49,63 +51,59 @@ impl SitePostStat {
 pub fn site_post_stats(data_dir: &Path) -> Vec<SitePostStat> {
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut stats: BTreeMap<String, SitePostStat> = BTreeMap::new();
-
-    for (file, site_field) in [
+    let sources = [
         ("auto-audit.jsonl", "site"),
         ("reseed-log.jsonl", "target_site"),
-    ] {
+    ];
+    let mut all_rows: Vec<(Value, &str)> = Vec::new();
+    for (file, site_field) in sources {
         for row in read_jsonl(&data_dir.join(file)) {
-            let result = row.get("result").and_then(Value::as_str).unwrap_or("");
-            if !SUCCESS_RESULTS.contains(&result) {
-                continue;
-            }
-            let url = row.get("url").and_then(Value::as_str).unwrap_or("");
-            // 历史版本把站点回包 `existed=1` 也记成 posted；链接指向的是站上原有
-            // 同 hash 条目，不是这次新发，不能算“已发种”。
-            if url.contains("existed=1") {
-                continue;
-            }
-            let site = row
-                .get(site_field)
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            if site.is_empty() {
-                continue;
-            }
-            let key = row
-                .get("key")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            // 没有内容键的旧记录用链接兜底；再没有就按时间单独算，避免把多轮尝试并成一条。
-            let ident = if !key.is_empty() {
-                key
-            } else {
-                row.get("url")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| format!("at:{}", unix_seconds(&row)))
-            };
-            let stat = stats.entry(site.clone()).or_insert_with(|| SitePostStat {
-                site: site.clone(),
-                posted: 0,
-                last_at: 0,
-                last_url: String::new(),
-            });
-            if seen.insert((site.clone(), ident)) {
-                stat.posted += 1;
-            }
-            let at = unix_seconds(&row);
-            if at >= stat.last_at {
-                stat.last_at = at;
-                if let Some(url) = row.get("url").and_then(Value::as_str) {
-                    if !url.trim().is_empty() {
-                        stat.last_url = url.to_string();
-                    }
+            all_rows.push((row, site_field));
+        }
+    }
+    let mut candidate_keys: HashSet<(String, String)> = HashSet::new();
+    for (row, site_field) in &all_rows {
+        if row.get("result").and_then(Value::as_str) != Some("candidate_pending") {
+            continue;
+        }
+        if let Some(site) = row_site(row, site_field) {
+            candidate_keys.insert((site, row_identity(row)));
+        }
+    }
+
+    for (row, site_field) in &all_rows {
+        let result = row.get("result").and_then(Value::as_str).unwrap_or("");
+        if !SUCCESS_RESULTS.contains(&result) {
+            continue;
+        }
+        let url = row.get("url").and_then(Value::as_str).unwrap_or("");
+        // 历史版本把站点回包 `existed=1` 也记成 posted；链接指向的是站上原有
+        // 同 hash 条目，不是这次新发，不能算“已发种”。
+        if url.contains("existed=1") {
+            continue;
+        }
+        let Some(site) = row_site(row, site_field) else {
+            continue;
+        };
+        let ident = row_identity(row);
+        if candidate_keys.contains(&(site.clone(), ident.clone())) {
+            continue;
+        }
+        let stat = stats.entry(site.clone()).or_insert_with(|| SitePostStat {
+            site: site.clone(),
+            posted: 0,
+            last_at: 0,
+            last_url: String::new(),
+        });
+        if seen.insert((site.clone(), ident)) {
+            stat.posted += 1;
+        }
+        let at = unix_seconds(row);
+        if at >= stat.last_at {
+            stat.last_at = at;
+            if let Some(url) = row.get("url").and_then(Value::as_str) {
+                if !url.trim().is_empty() {
+                    stat.last_url = url.to_string();
                 }
             }
         }
@@ -119,6 +117,29 @@ pub fn site_post_stats(data_dir: &Path) -> Vec<SitePostStat> {
             .then(a.site.cmp(&b.site))
     });
     rows
+}
+
+fn row_site(row: &Value, site_field: &str) -> Option<String> {
+    row.get(site_field)
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+}
+
+/// 没有内容键的旧记录用链接兜底；再没有就按时间单独算，避免把多轮尝试并成一条。
+pub(crate) fn row_identity(row: &Value) -> String {
+    row.get("key")
+        .and_then(Value::as_str)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| {
+            row.get("url")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string())
+        })
+        .unwrap_or_else(|| format!("at:{}", unix_seconds(row)))
 }
 
 fn read_jsonl(path: &Path) -> Vec<Value> {
@@ -260,6 +281,27 @@ mod tests {
         assert_eq!(a.last_url, "https://a/3");
         let b = rows.iter().find(|r| r.site == "b").unwrap();
         assert_eq!(b.posted, 1);
+    }
+
+    #[test]
+    fn candidate_correction_excludes_earlier_posted_row() {
+        let dir = temp_dir("candidate-correction");
+        fs::write(
+            dir.join("auto-audit.jsonl"),
+            concat!(
+                r#"{"at":10,"site":"audiences","key":"m:1","result":"posted_unresolved","url":"https://audiences.me/details.php?id=1"}"#,
+                "\n",
+                r#"{"at":20,"site":"audiences","key":"m:1","result":"candidate_pending","url":"https://audiences.me/details.php?id=1"}"#,
+                "\n",
+                r#"{"at":30,"site":"audiences","key":"m:2","result":"posted","url":"https://audiences.me/details.php?id=2"}"#,
+            ),
+        )
+        .unwrap();
+        let rows = site_post_stats(&dir);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].posted, 1, "候选不能算正式发种");
+        assert_eq!(rows[0].last_at, 30);
+        assert_eq!(rows[0].last_url, "https://audiences.me/details.php?id=2");
     }
 
     #[test]

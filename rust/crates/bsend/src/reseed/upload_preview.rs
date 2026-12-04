@@ -30,6 +30,12 @@ impl PreviewVerdict {
     /// `ok=false` 不在这里拦：它通常表示预览服务自己失败（登录失效/非 JSON），
     /// 交给调用方记警告，避免一个坏掉的预览把全站发布都挡死。
     pub fn blocking_reason(&self) -> Option<String> {
+        self.blocking_reason_with_mode(false)
+    }
+
+    /// `allow_candidate=true` 时，预览确认“会进候选区”不算阻断；
+    /// 真正的 error 仍然阻断。只有用户明确要求候选提交才会这样调用。
+    pub fn blocking_reason_with_mode(&self, allow_candidate: bool) -> Option<String> {
         if !self.ok {
             return None;
         }
@@ -43,6 +49,9 @@ impl PreviewVerdict {
             .collect::<Vec<_>>()
             .join("\n");
         if let Some(note) = audit::candidate_only_notice(&all_text) {
+            if allow_candidate {
+                return None;
+            }
             return Some(format!("官方预览确认：{note}"));
         }
         None

@@ -91,6 +91,10 @@ pub(crate) enum Cmd {
         /// 真提交（预检 → 上传 → 发后自检 → 推种校验）；不带则只审阅
         #[arg(long)]
         yes: bool,
+        /// 真实候选提交：站点明写只能进候选区时，带 waitcheck=1 提交并落“候选待审”；
+        /// 必须同时加 --yes，不能把候选当正式发布
+        #[arg(long, requires = "yes")]
+        candidate: bool,
         /// 审阅时先从本地视频抽帧、传图床并写截图清单（真发总是自动，这个开关只给审阅用）
         #[arg(long)]
         auto_images: bool,
@@ -245,7 +249,7 @@ pub(crate) enum Cmd {
         json: bool,
     },
 
-    /// 回访待跟进的种子：再看一眼“等站点审核 / 审核没过 / 站上已找不到”的详情页，审完了就把站点种子挂回 qB（不上传、不发帖）
+    /// 回访待跟进的种子：再看一眼“候选待审 / 等站点审核 / 审核没过 / 站上已找不到”的详情页，审完了就把站点种子挂回 qB（不上传、不发帖）
     #[command(alias = "reviewcheck")]
     Followup {
         /// 只看和报告：不改覆盖记录，不往下载器里加种子（照样会打开详情页、下载站点种子）
@@ -357,12 +361,14 @@ mod tests {
                 draft,
                 site,
                 yes,
+                candidate,
                 only,
                 auto_images,
             } => {
                 assert_eq!(draft, Some(7));
                 assert_eq!(site.as_deref(), Some("iloli"));
                 assert!(yes);
+                assert!(!candidate);
                 assert!(only.is_none());
                 assert!(!auto_images);
             }
@@ -376,6 +382,23 @@ mod tests {
             Cli::try_parse_from(["bsend", "reseed", "--draft", "7", "--auto-images"]).unwrap();
         match cli.cmd {
             Cmd::Reseed { auto_images, .. } => assert!(auto_images),
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn reseed_candidate_requires_yes() {
+        let err =
+            Cli::try_parse_from(["bsend", "reseed", "--draft", "7", "--candidate"]).unwrap_err();
+        assert!(err.to_string().contains("--yes"), "{err}");
+
+        let cli = Cli::try_parse_from(["bsend", "reseed", "--draft", "7", "--yes", "--candidate"])
+            .unwrap();
+        match cli.cmd {
+            Cmd::Reseed { candidate, yes, .. } => {
+                assert!(candidate);
+                assert!(yes);
+            }
             other => panic!("unexpected command: {other:?}"),
         }
     }
