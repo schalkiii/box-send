@@ -2,7 +2,7 @@
 
 范围：当前 `master` 工作树（提交 `8837e1e` 之后的未提交改动），Rust workspace、Python 维护脚本、现役文档与归档索引。审计只做只读检查，不改代码；本文是给后续执行 Agent 的改进清单。
 
-> 审计时基线是 855 条。后续测试分支补了简繁候选、gatecheck 回归和下拉表单块隔离，已到 857 条；逐条结果看 `SOFTWARE-IMPROVEMENT-2026-12-04.md`。A2、A3 已修，A1 已补架构文档。
+> 审计时基线是 855 条。后续测试分支补了简繁候选、gatecheck 回归和下拉表单块隔离，已到 857 条；逐条结果看 `SOFTWARE-IMPROVEMENT-2026-12-04.md`。A1 已补架构文档，A2、A3 已修，A4 的 855 基线已随全量同步改为 857；收尾复审见第 5 节。
 
 ## 1. 现状描述
 
@@ -68,3 +68,10 @@
 | 4 | P4 已知边界 | 低 | 不并行，保持登记 | `doc/ROADMAP.md`、`doc/PRIVACY.md` |
 
 P1 与 P2 的写集没有交集；P3 只改文档，也不与代码写集重叠。执行时仍按“改一处、跑一处测试”的纪律，不要批量改完再统一验证。
+
+## 5. 复审结论（2026-12-04 收尾）
+
+- A1–A4 全部关闭：架构文档补了 `ui-dropdown` 和候选门禁；`gatecheck` 改为共享 `evaluate_publish_gates` 并有 CLI 回归；候选提示覆盖简/繁/混排；测试基线统一到 857。
+- 复跑 `gatecheck --sites audiences` 和 `autopost --dry-run --sites audiences --limit 1`，两条只读路径都出现 `G1 发布入口` 阻断，没有把候选回包记成正式发布。
+- Rust 全 workspace 857 条、Python 81 条、fmt、clippy、现役 Markdown lint 均通过；代码提交 `7e66409` 的两条 CI 和后续工作流提交 `2abd17c` 的两条 CI 均成功，`workflow_dispatch` 手动复跑也成功。
+- 复审未发现本轮改动引入的新阻断项；A5（本机覆盖率工具链、GUI 窗口测试）、A6（passkey 轮换与历史重写）、A7（归档 lint）仍是已知边界，留在 `ROADMAP.md` / `PRIVACY.md`，不算新问题。
