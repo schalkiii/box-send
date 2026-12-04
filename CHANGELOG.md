@@ -15,7 +15,8 @@
 - `bsend stats` 不再把候选算成正式发种：同一站点 + 内容键只要出现过 `candidate_pending`，整条按候选排除；并给 audiences 的 Poirot 候选补了一条纠正记录，旧 `posted_unresolved` 不会再抬高发种数。当前统计 45 站 205 条，候选只出现在 `bsend status` 的“候选待审”。
 - `bsend audit` 把候选待审单列，不再归进“其他”；同一站点 + 内容键出现 `candidate_pending` 后，更早的 `posted` / `posted_verifying` / `pending_review` / `posted_unresolved` 行会被压掉，audiences 的旧误判不再显示成“待补挂”。
 - `bsend sites`、`bsend stats`、`bsend cookies`、`bsend report` 补了真实二进制冒烟：`sites` 覆盖 JSON/Markdown/人读三种输出和竖线转义，`stats` 确认候选不算正式发种，`cookies` 覆盖过期、鉴权和缺失站点，`report` 覆盖空索引提示和单条内容报表/JSON 落盘。`cli_smoke` 从 10 条增至 14 条。
-- Rust 全量测试 889 条（核心库 758、`cli_smoke` 14），Python 83 条。
+- 肉丝 SPA 的判重命中、发后定位、外部 id 提取、临时种子文件名和临时目录补了 5 条纯函数测试，覆盖同名不同大小、缺大小、URL 取 id、非法字符、120 字截断和空标题兜底；`spa.rs` 行覆盖从 47.5% 升到 61.5%，总行覆盖从 80.02% 升到 80.32%。
+- Rust 全量测试 894 条（核心库 763、`cli_smoke` 14），Python 83 条。
 
 ### Fixed — 只读预览与 audiences 技术块（2026-12-04）
 
