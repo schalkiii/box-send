@@ -435,6 +435,24 @@ fn submit_form_upload(
             final_url,
         });
     }
+    // 有些站按账号等级/候选积分自动把普通提交放进候选区，上传页并不要求勾
+    // waitcheck。这里也必须按候选证据拦下，绝不能因为没走 --candidate 就当成
+    // 正式发布去下载挂 qB。
+    if let Some(marker) = candidate_marker(&final_url, &body) {
+        let offer_url = candidate_offer_url(&final_url, &body, &prep.action);
+        return Ok(UploadResult {
+            detail_url: offer_url,
+            download_url: None,
+            message: format!(
+                "站点把本次提交放进候选区（证据：{marker}；不是正式发布，等站点审核）{note_suffix}"
+            ),
+            duplicate: false,
+            uncertain: false,
+            candidate: true,
+            body,
+            final_url,
+        });
+    }
     // 「已存在」先判：站点常跳回已有种子详情页，先判成功会误报转种成功。
     // 只认结构性证据（existed=1 跳转 / errorbox），整页自由文本不能当重复，
     // 否则普通校验失败页里的模板措辞会被误判成「站点已有」。

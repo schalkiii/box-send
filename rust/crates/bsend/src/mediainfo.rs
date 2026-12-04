@@ -79,11 +79,37 @@ pub fn generate(path: &Path, dll: Option<&str>) -> Result<String> {
     generate_file(&media, dll)
 }
 
+/// MediaInfo.dll 走 Win32 长路径要显式加 `\\?\` 前缀；普通绝对路径和 UNC 分开处理。
+/// 不做 canonicalize：文件可能正被 qB 占用，只改路径写法。
+#[cfg(windows)]
+fn wide_open_path(file: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+
+    const BACKSLASH: u16 = b'\\' as u16;
+    const QUESTION: u16 = b'?' as u16;
+    let raw: Vec<u16> = file.as_os_str().encode_wide().collect();
+    let mut out = Vec::with_capacity(raw.len() + 8);
+    if file.is_absolute() {
+        if raw.starts_with(&[BACKSLASH, BACKSLASH, QUESTION, BACKSLASH]) {
+            out.extend(&raw);
+        } else if raw.starts_with(&[BACKSLASH, BACKSLASH]) {
+            out.extend(r"\\?\UNC\".encode_utf16());
+            out.extend(&raw[2..]);
+        } else {
+            out.extend(r"\\?\".encode_utf16());
+            out.extend(&raw);
+        }
+    } else {
+        out.extend(&raw);
+    }
+    out.push(0);
+    out
+}
+
 #[cfg(windows)]
 fn generate_file(file: &Path, dll: Option<&str>) -> Result<String> {
     use libloading::Symbol;
     use std::ffi::c_void;
-    use std::os::windows::ffi::OsStrExt;
 
     let dll_path = find_dll(dll).context(
         "没找到 MediaInfo.dll（可配 assist.mediaInfoDll，或设环境变量 BSEND_MEDIAINFO_DLL）",
@@ -118,11 +144,7 @@ fn generate_file(file: &Path, dll: Option<&str>) -> Result<String> {
         let key_lang = wide("Language");
         let val_en = wide("en");
         opt(handle, key_lang.as_ptr(), val_en.as_ptr());
-        let wpath: Vec<u16> = file
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
+        let wpath = wide_open_path(file);
         let ok = open(handle, wpath.as_ptr());
         if ok == 0 {
             close(handle);
@@ -179,6 +201,32 @@ mod tests {
         let dir = std::env::temp_dir().join("bsend-mi-nope-does-not-exist");
         assert!(pick_media_file(&dir).is_none());
         assert!(generate(&dir, None).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wide_open_path_adds_extended_prefix_for_long_windows_paths() {
+        let text = |p: &Path| {
+            let w = wide_open_path(p);
+            assert_eq!(*w.last().unwrap(), 0);
+            String::from_utf16(&w[..w.len() - 1]).unwrap()
+        };
+        assert_eq!(
+            text(Path::new(r"C:\very\long\dir\movie.mkv")),
+            r"\\?\C:\very\long\dir\movie.mkv"
+        );
+        assert_eq!(
+            text(Path::new(r"\\server\share\movie.mkv")),
+            r"\\?\UNC\server\share\movie.mkv"
+        );
+        assert_eq!(
+            text(Path::new(r"\\?\C:\already\prefixed.mkv")),
+            r"\\?\C:\already\prefixed.mkv"
+        );
+        assert_eq!(
+            text(Path::new(r"relative\movie.mkv")),
+            r"relative\movie.mkv"
+        );
     }
 
     #[cfg(windows)]
