@@ -435,12 +435,32 @@ mod tests {
             csrf_from_page(html).as_deref(),
             Some("LEiPjGCeaVPoPNhZ7mBJWUZxh5nFSULuhnPaNGwA")
         );
+        assert_eq!(
+            csrf_from_page(r#"<META NAME="CSRF-TOKEN" CONTENT="ABC">"#).as_deref(),
+            Some("ABC"),
+            "标签名和属性名大小写不应影响解析"
+        );
+        assert_eq!(csrf_from_page(r#"<meta name="csrf-token">"#), None);
+        assert_eq!(
+            csrf_from_page(r#"<meta name="csrf-token" content="unterminated>"#),
+            None
+        );
     }
 
     #[test]
     fn detects_login_page() {
         let login = r#"<form method="POST" action="https://img.xingtan.one/login"><input type="hidden" name="_token" value="x">"#;
         assert!(is_login_page(login));
+        assert!(is_login_page(
+            r#"<form action='https://img.xingtan.one/login'><input name="_token" value="x">"#
+        ));
+        assert!(is_login_page(
+            r#"<form action="/login"><input name="_token" value="x">"#
+        ));
+        assert!(
+            !is_login_page(r#"<form action="/login"><input name="file">"#),
+            "只有登录 action、没有 _token 的表单不能误判"
+        );
         let upload =
             r#"<meta name="csrf-token" content="x"><form action="https://img.xingtan.one/upload">"#;
         assert!(!is_login_page(upload));
@@ -467,6 +487,17 @@ mod tests {
                 r#"<select name="strategy_id"><option value="4">其他</option><option value="9" selected>本地</option></select>"#
             ),
             Some(9)
+        );
+        assert_eq!(
+            strategy_id_from_page(
+                r#"<input data-strategy_id="1" name="strategy_id" value="2" data-value="9">"#
+            ),
+            Some(2),
+            "只认 value，不把 data-value 或 data-strategy_id 当成策略"
+        );
+        assert_eq!(
+            strategy_id_from_page(r#"<select name="strategy_id"></select>"#),
+            None
         );
     }
 
@@ -502,6 +533,10 @@ mod tests {
             r#"<input name="strategy_id" value="0">"#,
             r#"<input name="strategy_id" value="-2">"#,
             r#"<select name="strategy_id"><option value="abc">默认</option></select>"#,
+            r#"<input name="strategy_id" xvalue="2">"#,
+            r#"<input name="strategy_id" value="2"#,
+            r#"<select name="strategy_id"><option disabled value="1">禁用</option></select>"#,
+            r#"<select name="strategy_id"><option value="1""#,
         ] {
             assert_eq!(strategy_id_from_page(html), None, "必须拒绝：{html}");
         }
@@ -516,6 +551,21 @@ mod tests {
             up.url,
             "https://img.xingtan.one/i/2026/11/28/6b0a2f2e597b3.png"
         );
+
+        let relative = r#"{"status":true,"data":{"links":{"url":"/i/a.png"},"id":5}}"#;
+        let up = parse_upload_response(relative).expect("相对地址补全");
+        assert_eq!(up.url, "https://img.xingtan.one/i/a.png");
+        assert_eq!(up.id, Some(5));
+
+        let no_slash = r#"{"status":true,"data":{"links":{"url":"i/b.png"},"key":42}}"#;
+        let up = parse_upload_response(no_slash).expect("无前导斜杠补全");
+        assert_eq!(up.url, "https://img.xingtan.one/i/b.png");
+        assert_eq!(up.id, Some(42), "id 缺失时用 key 兜底");
+
+        let upper_host =
+            r#"{"status":true,"data":{"links":{"url":"https://IMG.XINGTAN.ONE/i/c.png"}}}"#;
+        let up = parse_upload_response(upper_host).expect("主机名大小写不影响归属判断");
+        assert_eq!(up.url, "https://IMG.XINGTAN.ONE/i/c.png");
     }
 
     #[test]
@@ -523,6 +573,9 @@ mod tests {
         let body = r#"{"status":true,"data":{"pathname":"2026/11/28/a.png"}}"#;
         let up = parse_upload_response(body).expect("解析成功");
         assert_eq!(up.url, "https://img.xingtan.one/i/2026/11/28/a.png");
+        let leading = r#"{"status":true,"data":{"pathname":"/2026/11/28/b.png"}}"#;
+        let up = parse_upload_response(leading).expect("pathname 带前导斜杠");
+        assert_eq!(up.url, "https://img.xingtan.one/i/2026/11/28/b.png");
     }
 
     #[test]
@@ -531,6 +584,11 @@ mod tests {
         assert!(parse_upload_response(foreign).is_err());
         let failed = r#"{"status":false,"message":"登录已失效"}"#;
         assert!(parse_upload_response(failed).is_err());
+        assert!(parse_upload_response("not json").is_err());
+        assert!(
+            parse_upload_response(r#"{"data":{"url":"https://img.xingtan.one/i/a.png"}}"#).is_err()
+        );
+        assert!(parse_upload_response(r#"{"status":true,"data":{}}"#).is_err());
     }
 
     #[test]
@@ -540,5 +598,42 @@ mod tests {
             filename_for("https://x/noext", "image/webp"),
             "xingtan-cover.webp"
         );
+        assert_eq!(
+            filename_for("https://x/y.PNG?download=1", "image/jpeg"),
+            "y.PNG",
+            "带查询串时仍取路径最后一段"
+        );
+        assert_eq!(filename_for("https://x/", "image/gif"), "xingtan-cover.gif");
+        assert_eq!(
+            filename_for("https://x/noext", "image/jpeg"),
+            "xingtan-cover.jpg"
+        );
+        assert_eq!(
+            filename_for("not a url", "application/octet-stream"),
+            "xingtan-cover.jpg"
+        );
+
+        assert_eq!(guess_mime("A.PNG"), "image/png");
+        assert_eq!(guess_mime("a.WebP"), "image/webp");
+        assert_eq!(guess_mime("a.gif"), "image/gif");
+        assert_eq!(guess_mime("a.avif"), "image/jpeg");
+        assert_eq!(ensure_leading_slash("/a"), "/a");
+        assert_eq!(ensure_leading_slash("a"), "/a");
+        assert_eq!(
+            host_of("https://IMG.XINGTAN.ONE/i/a.png").as_deref(),
+            Some("img.xingtan.one")
+        );
+        assert_eq!(host_of("not a url"), None);
+
+        let mut fields = vec![
+            ("content".to_string(), "c".to_string()),
+            ("release_desc".to_string(), "r".to_string()),
+            ("descr".to_string(), "d".to_string()),
+        ];
+        *descr_field_mut(&mut fields).expect("descr 优先") = "changed".to_string();
+        assert_eq!(fields[2].1, "changed");
+        assert_eq!(fields[1].1, "r");
+        let mut no_descr = vec![("title".to_string(), "t".to_string())];
+        assert!(descr_field_mut(&mut no_descr).is_none());
     }
 }
