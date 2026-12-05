@@ -750,6 +750,18 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 代码同步修了三处：青蛙 BDInfo 原盘的音频下拉改为“标题能认出音频就按标题选，认不出才回退 Other”（`qingwa_audio_label`）；`AVC` 不再被当成重编码标记，带 BDInfo 的 `Blu-ray AVC` 原盘会勾「原生原盘」；青蛙剧集标题补 `S01` 和年份，再按“S01 在年份前”排序。两条站点编辑都用 `edit-seed.py` 先只读演练再 `--apply`，详情页复核通过；未发站内信。
 
+### 2.28 2026-12-05 低发种站继续发，葡萄汁 5xx 表单回包修正
+
+| 站点 | 新种 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| 凤凰 fenghuang | [39726](https://pt.521.best/details.php?id=39726)《弥留之国的爱丽丝 S01》 | 已发布，做种待确认 | 45.76GB；标题 `Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP`；1 张豆瓣海报 + 3 张本机截图；标签「中字」；作者 `Schalkiii`；qB 校验 100%，tracker 还没回包 |
+| 啦叽堆 lajidui | [86923](https://pt.lajidui.top/details.php?id=86923)《下一个素熙》 | 已发布，等审核/做种确认 | 41.37GB；标题 `Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro`；1 张本地海报 + 4 张截图；分类电影、Blu-ray、H.264、1080p、DTS-HD、Other、韩国；页面标「未审」；qB 校验 100%，tracker 还没回包 |
+| 葡萄汁 ptzone | [200341](https://ptzone.xyz/details.php?id=200341)《绝世天劫》 | 已发布，做种待确认 | 标题 `Armageddon 1998 1080p BluRay AVC DTS-HD MA 5.1-CMCT`；5 张图（剪掉 16 张死图）；标签「DIY、国语、中字」；作者 `Schalkiii`；qB 校验 100%，tracker 还没回包 |
+
+**葡萄汁的 5xx 表单回包（2026-12-05 修正）**：第一次 `reseed --yes` 提交《绝世天劫》时，站点回包仍是上传表单、没有跳详情页，程序按“服务器未跳转到详情页”记了 `failed`；随后按 `Armageddon 1998 1080p BluRay AVC DTS-HD MA 5.1-CMCT` 站内检索，找到 [200341](https://ptzone.xyz/details.php?id=200341)，作者 `Schalkiii`，确认站点已经建种。已用 `bsend pull` 下载目标种、核对 pieces 后挂回 qB，覆盖改成 `published_checking_seed`。代码侧已把“5xx 且正文仍是上传表单、没有具体拒因”归为未确认，发后按名称+总大小核对；403/404 和明确的站点拒绝仍然直接失败，并补了两条回归（200 表单、5xx 表单都只 POST 一次、保持未确认）。
+
+**北洋园候选入口没有新的真实提交**：tjupt 当前草稿仍只有 Poirot 294GB、周星驰合集两条超大条目；254GB 级别的上传此前已有 5 分钟空回包记录，不拿它们试候选。显式候选页抓取和 `isoffer=1` 字段构造已由单测覆盖，等有合适的小体量剧集草稿再真发；654512 仍是候选待审，不能写成正式发布。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。

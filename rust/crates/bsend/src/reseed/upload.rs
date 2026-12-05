@@ -446,9 +446,20 @@ fn submit_form_upload(
     dump_upload_response(dump_dir, &target.site_id, &resp, &prep.action, &fields, 0);
     let body = resp.body.clone();
     let final_url = resp.final_url.clone();
-    if !(200..300).contains(&resp.status) {
-        let error = extract_upload_error(&body, resp.status);
-        return Err(anyhow!("上传未成功：{error}"));
+    let last_err = extract_upload_error(&body, resp.status);
+    let last_err = augment_upload_error_with_dump(&target.site_id, &body, &last_err);
+    // 5xx 不等于“站点明确拒绝”：有的站会在已经建种后仍回 500，正文还是上传页
+    // 或错误模板。ptzone 2026-12-05 的《绝世天劫》就是这种：站点实际建了 200341，
+    // 但回包没跳详情页、状态是服务端错误。只要正文仍是上传表单（没有具体拒因），
+    // 就按未确认处理，交给发后按名称+总大小核对；403/404 这类明确状态仍直接失败。
+    let form_return = body.contains("<form") && body.contains("upload.php");
+    let unconfirmed = ((200..300).contains(&resp.status) || resp.status >= 500)
+        && (is_unconfirmed_http_200(&last_err)
+            || (resp.status >= 500
+                && form_return
+                && last_err == "服务器未跳转到详情页（必填字段缺失或校验失败）"));
+    if !(200..300).contains(&resp.status) && !unconfirmed {
+        return Err(anyhow!("上传未成功：{last_err}"));
     }
     // 候选提交的专门回包：NexusPHP 通常跳到 offers.php 或回包挂候选链接。
     // 必须在「已存在 / 正式发布成功」之前判，否则候选页里的 details 链接会被
@@ -550,12 +561,10 @@ fn submit_form_upload(
             final_url,
         });
     }
-    let last_err = extract_upload_error(&body, resp.status);
-    let last_err = augment_upload_error_with_dump(&target.site_id, &body, &last_err);
     // HTTP 200 但页面认不出来：先别判失败。站点可能已经收下种，只是成功页/拒绝页
     // 没有可识别的结构；交给发后定位按名称+总大小检索，找到就挂回，找不到落
     // `posted_unresolved` 待人工确认。403/404 和空回包仍有明确含义，不走这条。
-    if is_unconfirmed_http_200(&last_err) {
+    if unconfirmed {
         return Ok(UploadResult {
             detail_url: None,
             download_url: None,
