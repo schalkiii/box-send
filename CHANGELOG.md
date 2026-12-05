@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 候选/待审状态挂回时被覆盖（2026-12-05）
+
+- `bsend pull` 现在读详情页的审核标记：候选种、未审种、被拒种挂回 qB 后仍分别记 `candidate_pending` / `published_awaiting_review` / `published_review_rejected`，不再被挂回结果的 `Verifying` 改写成“做种待确认”；做种是否确认只写进 note，原来的 `verifyHash` 保留，下一轮还能继续核对 tracker。
+- `bsend reseed` 的挂回分支同样按页面审核结论写格子，候选/待审/拒绝在“校验到 100%、tracker 未回包”时也不会丢掉审核状态。北洋园 655183/655185、hdfans 288748 是现场。
+- 按站列草稿时，CLI 提示改为 `bsend reseed --site <site> --draft N`；不带 `--site` 的 `--draft N` 会落到全局列表第 N 条，2026-12-05 已因此把 Mad Men 辅种到 tjupt 356456。真实发种优先用 `--only <名称片段>`。
+- 全量 Rust 测试 927 条（核心库 791、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 32、`cli_smoke` 19、GUI 22），`cargo fmt` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 源种禁转/限转门禁（2026-12-04）
 
 - 解析源页时新增种子级转载权限判定：标题/副标题的 `[禁转]`、`[限转]`、`禁止转载` 等字样，详情表「禁止转载/禁转/限转 = 是」、NexusPHP「标签」行里的整词、pter 的 `tag_exclusive=yes` 标签链接，以及简介开头单独一行的声明，都会记成禁转或限转。

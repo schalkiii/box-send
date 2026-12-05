@@ -57,6 +57,7 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 | `skipped` | 终态，不再自动发。只用于命中内容类型黑名单（`assist.skipKeywords`） |
 | `pending_offers` | 站点明确要求改走候选入口（例如青蛙的 `torrent_too_large` 只肯走 `offers.php`）。不入队重试，但也不算完事：`status` 单列“待跟进”，等人去候选页提交 |
 | `published_awaiting_review` | 站上已经发布，但站点还没审完或还没放行下载；种子在站上，只是暂时拿不到，等回访收尾，不算失败。旧名 `pending_review` 仍能读 |
+| `candidate_pending` | 候选已提交、站点还没批；候选详情页也跳 `details.php`，页面写“候选种子 / 种子状态为候选 / @待审核”时都按候选待审，不能当正式发布。候选期间也要把种子挂回 qB 做种，但挂回成功不改变本状态 |
 | `published_review_rejected` | 站点明写审核不通过（附原因）；种子可能仍在 qB 做种，要人改简介或种子后在站上处理，程序不重发。旧名 `review_rejected` 仍能读 |
 | `gone_from_site` | 回访时详情页报“没有该 ID 的种子”或 404；站上已经没有这条，qB 里那条删不删由人决定 |
 | `other_version` | 站上已有同片的其他版本，分片不一样 |
@@ -64,7 +65,7 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 | `rejected` | 人工否决，确认不是同一内容 |
 | `miss` | 站内没有，作为负缓存保留一段时间，到期后会重新搜索 |
 
-`published_awaiting_review` 和 `published_checking_seed` 不是前后两个阶段，而是两条并行的线：前者说“站点还没放行”，后者说“本地还没确认做种”。一条种子可以同时满足两者；`status` 只记当前更要处理的那一头，另一头写在 `note` 里。发布成功后的状态名统一带 `published_` 前缀，看到就知道“站上已经有了”，不会和站内检索、待人工核对混在一起。
+`published_awaiting_review` 和 `published_checking_seed` 不是前后两个阶段，而是两条并行的线：前者说“站点还没放行”，后者说“本地还没确认做种”。一条种子可以同时满足两者；`status` 只记当前更要处理的那一头，另一头写在 `note` 里。发布成功后的状态名统一带 `published_` 前缀，看到就知道“站上已经有了”，不会和站内检索、待人工核对混在一起。`candidate_pending` 同理：候选页还标着待审核时，挂回 qB、校验到 100% 都只写进 note，不能把状态改成 `published_checking_seed`；`verifyHash` 必须保留，供下一轮做种核验。
 
 `autopost` 不再要求覆盖记录里先有 `reseed_draft` 条目。它每一轮直接读 qB 的实时种子列表，找出“白名单站点没有 tracker、源种子已定位、内容还在 qB”的组合，现场生成待发清单。`reseed_draft` 只作为过渡期的旧记录保留。
 
