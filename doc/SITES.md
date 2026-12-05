@@ -737,6 +737,10 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **北洋园**：652794 是普通 `upload.php` → `takeupload.php` 提交后，站点按该分类现存种子数已≥3 直接放行；654512 也是普通上传，提交时剧集类现存只有 1 个，站点按“每类前 3 个种子需经候选区”自动放进候选区，不是走 `offers.php`。显式候选入口是 `offers.php` → `upload.php?isoffer=1`（表单 action `takeupload.php?isoffer=1`，页面标题“添加候选”，没有 `waitcheck`）；程序已接入 `--candidate --yes`，尚未在站上真实提交候选。
 
+**青蛙的 `offers.php` 不是上传候选**：`offers.php?add_offer=1` 返回标题“候选”的求种请求表单，action 是 `?new_offer=1`，字段只有 `type`、`name`、`picture`、`body` 等，没有 `file`，不能提交 `.torrent`；`upload.php?isoffer=1` 仍是普通发布页。Poirot 294GB 被 `torrent_too_large` 后只能保持 `pending_offers`（待走候选入口），程序不自动重试，也不把求种表单当上传表单。
+
+**财神 260050 已被站上自动清理**：2026-12-05 收件箱里的“种子被删除”说 `The Disguiser 1080p HDTV x264 AAC-JING` 超过七天未做种且未出种，被系统自动清理；[260050](https://cspt.top/details.php?id=260050) 现在没有详情页 h1，覆盖记录从 `reseeded` 改为 `gone_from_site`，不手删 qB 残留、不重发。同站 259870 是 Mad Men，仍在做种。
+
 **青蛙两条退审已按原因修正**：
 
 | 种子 | 退审原因 | 已改字段 | 当前页面 |
