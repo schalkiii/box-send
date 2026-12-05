@@ -48,6 +48,8 @@ pub struct ReviewCheckSummary {
     pub still_pending: usize,
     /// 仍在“审核没过 / 站上已找不到”（结论没变）
     pub still_bad: usize,
+    /// 已按旧退审原因修正、站点还挂着旧横幅（结论不动，继续等审核）
+    pub still_fixed: usize,
     /// 新记下的“等站点审核”
     pub marked_pending: usize,
     /// 新记下的“站点审核没过”
@@ -583,7 +585,8 @@ pub fn recheck_reviews(
             Action::Keep => match &seen {
                 Seen::Pending(_) => summary.still_pending += 1,
                 Seen::Candidate(_) => summary.still_pending += 1,
-                Seen::Rejected(_) | Seen::Gone(_) => summary.still_bad += 1,
+                Seen::Rejected(_) => summary.still_fixed += 1,
+                Seen::Gone(_) => summary.still_bad += 1,
                 Seen::Clear | Seen::Approved(_) => summary.clean += 1,
                 Seen::Unreachable(e) => {
                     log(&format!(

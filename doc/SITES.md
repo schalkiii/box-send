@@ -760,6 +760,10 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **葡萄汁的 5xx 表单回包（2026-12-05 修正）**：第一次 `reseed --yes` 提交《绝世天劫》时，站点回包仍是上传表单、没有跳详情页，程序按“服务器未跳转到详情页”记了 `failed`；随后按 `Armageddon 1998 1080p BluRay AVC DTS-HD MA 5.1-CMCT` 站内检索，找到 [200341](https://ptzone.xyz/details.php?id=200341)，作者 `Schalkiii`，确认站点已经建种。已用 `bsend pull` 下载目标种、核对 pieces 后挂回 qB，覆盖改成 `published_checking_seed`。代码侧已把“5xx 且正文仍是上传表单、没有具体拒因”归为未确认，发后按名称+总大小核对；403/404 和明确的站点拒绝仍然直接失败，并补了两条回归（200 表单、5xx 表单都只 POST 一次、保持未确认）。
 
+**做种核验（2026-12-05）**：对 sbpt、pthome、dragonhd、nanyang、ptsbao、ptzone、fenghuang、novahd、ptfans、qilin、itzmx、railgun、lajidui 这 13 个站做了两轮做种核验，每轮各选 40 条。第一轮确认 34 条、第二轮确认 32 条（含重复复核），做种待确认从 40 条降到 **11 条**；剩下的是 dragonhd 4、pthome 2、fenghuang 1、sbpt 1、ptfans 1、itzmx 1、ptzone 1。没确认的原因分别是 tracker 还没回包、同伴表没看到当前账号、ptzone 详情页 HTTP 500，以及 itzmx 的 `stream truncated`；没有一条被硬写成“已做种”。lajidui 的《下一个素熙》页面仍标“未审”，已转为 `published_awaiting_review`，不算做种确认。
+
+**财神/葡萄汁之外的候选状态变化**：pthome 这轮把 A Touch of Zen、Liar Game、Armageddon、Black 四条从待审改成候选待审（覆盖 `candidate_pending`），属于站点侧正常流转；Poirot 合集的记录原先指向 `details.php?id=285040`，实际是 A Touch of Zen 的候选页，和 Poirot 不是同一条内容，已改成 `manual_check_pending` 并清空 URL，注明“pthome 上另有他人发布的同内容 Poirot 合集，本次上传未确认到自己的候选，不重发”。这条说明 `existed` 回包给的详情链接不能直接当结论，必须核对标题和 pieces。
+
 **北洋园候选入口没有新的真实提交**：tjupt 当前草稿仍只有 Poirot 294GB、周星驰合集两条超大条目；254GB 级别的上传此前已有 5 分钟空回包记录，不拿它们试候选。显式候选页抓取和 `isoffer=1` 字段构造已由单测覆盖，等有合适的小体量剧集草稿再真发；654512 仍是候选待审，不能写成正式发布。
 
 ## 3. 全部站点（148 个）
