@@ -1130,7 +1130,7 @@ impl ReviewMark {
 }
 
 /// 候选详情页的明写标记。候选页也会 `details.php?id=`，不能只看 URL。
-const CANDIDATE_PAGE_MARKS: &[&str] = &["候选种子", "种子状态为候选", "種子狀態為候選", "候选提示"];
+const CANDIDATE_PAGE_MARKS: &[&str] = &["候选种子", "种子状态为候选", "種子狀態為候選"];
 
 /// 「还没审完」的字样。必须先于「没通过」比对：`尚未通过审核` 里含 `未通过审核`，
 /// 顺序反了会把“还没审”判成“没通过”。都是实见样本：tey 的 `title="未审"`、
@@ -1379,6 +1379,20 @@ pub fn review_mark(html: &str, torrent_name: &str) -> Option<(ReviewMark, String
 }
 
 pub(crate) fn candidate_mark_in(html: &str) -> Option<&'static str> {
+    // 北洋园审核中条目的 h1 会写 `@待审核`（`class="pagetitle"` 里的蓝字），
+    // 这是当前状态；详情页评论里的「候选提示」是历史评论，审核通过后仍会保留，
+    // 不能拿它判当前候选（652794 已发布，评论还在；654512 才是候选）。
+    for mark in ["@待审核", "@待審核"] {
+        if let Some(pos) = html.find(mark) {
+            let before = &html[..pos];
+            if before
+                .rfind("class=\"pagetitle\"")
+                .is_some_and(|title_pos| pos - title_pos < 400)
+            {
+                return Some("@待审核");
+            }
+        }
+    }
     for mark in CANDIDATE_PAGE_MARKS {
         let mut from = 0;
         while let Some(rel) = html[from..].find(mark) {
@@ -1390,17 +1404,6 @@ pub(crate) fn candidate_mark_in(html: &str) -> Option<&'static str> {
                 let has_status =
                     after.contains("种子状态为候选") || after.contains("種子狀態為候選");
                 if in_rowhead || has_status {
-                    return Some(mark);
-                }
-            } else if *mark == "候选提示" {
-                // 北洋园候选详情页没有「候选种子」行，而是在详情表里写
-                // `候选提示：发布者在当前分类下已发布的现存种子不足3个`。
-                // 只在 rowfollow 单元格里认，避免把评论引用或导航误判成候选。
-                let before = &html[floor_char(html, pos.saturating_sub(120))..pos];
-                let after = &html[pos..];
-                if before.to_ascii_lowercase().contains("rowfollow")
-                    && after.starts_with("候选提示：")
-                {
                     return Some(mark);
                 }
             } else {
@@ -2109,23 +2112,27 @@ mod tests {
     }
 
     #[test]
-    fn review_mark_tjupt_candidate_hint_row() {
-        // 北洋园候选详情页没有「候选种子」行，只有详情表里的「候选提示」。
-        let html = "<html><body><h1>The Fall 2006</h1>\
-<table><tr><td class=\"rowfollow\" style=\"vertical-align: top\"><br />候选提示：<br />\
-发布者在当前分类下已发布的现存种子不足3个。</td></tr></table>\
+    fn review_mark_tjupt_pending_title() {
+        // 北洋园审核中的详情页 h1 写 `@待审核`；评论里的“候选提示”是历史评论，
+        // 审核通过后仍会保留，不能拿来判当前状态（652794 就是反例）。
+        let html = "<html><body><h1 style='text-align: center' id=\"top\" class=\"pagetitle\">\
+<span style='color: blue'>@待审核</span>-[美国][坠落][The Fall 2006]</h1>\
+<table><tr><td class=\"rowfollow\"><br />候选提示：<br />发布者在当前分类下已发布的现存种子不足3个。</td></tr></table>\
 </body></html>";
         assert_eq!(
             review_mark(html, "The Fall 2006"),
-            Some((ReviewMark::Candidate, "候选提示".to_string()))
+            Some((ReviewMark::Candidate, "@待审核".to_string()))
         );
     }
 
     #[test]
-    fn candidate_hint_outside_detail_cell_is_ignored() {
-        let html = "<html><body><h1>The Fall 2006</h1>\
-<div>评论：候选提示：这句话只是引用，不是详情表。</div></body></html>";
-        assert_eq!(review_mark(html, "The Fall 2006"), None);
+    fn candidate_hint_comment_on_published_torrent_is_ignored() {
+        // 已发布的 652794 详情页里还留着管理员当时的“候选提示”评论，但 h1 没有
+        // `@待审核`；这种历史评论不能把已发布种子打回候选。
+        let html = "<html><body><h1 class=\"pagetitle\">[德国][我们的父辈][Generation War]</h1>\
+<table><tr><td class=\"rowfollow\"><br />候选提示：<br />\
+发布者在当前分类下已发布的现存种子不足3个。</td></tr></table></body></html>";
+        assert_eq!(review_mark(html, "Generation War"), None);
     }
 
     #[test]

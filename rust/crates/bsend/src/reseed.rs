@@ -3991,7 +3991,17 @@ fn run_reseed_inner(
         }
         None => {
             let rules = cfg.coverage.rules_for(&req.target_site);
-            let mut prep = prepare_upload_with_config(cfg, &tgt, &info)?;
+            let mut prep = if allow_candidate {
+                prepare_upload_candidate_with_config(cfg, &tgt, &info)?
+            } else {
+                prepare_upload_with_config(cfg, &tgt, &info)?
+            };
+            if allow_candidate && prep.action.to_ascii_lowercase().contains("isoffer=1") {
+                log(&format!(
+                    "候选入口：{}（提交地址 {}）",
+                    prep.form_url, prep.action
+                ));
+            }
             prepare_category_fields(&tgt, &mut prep, &info, &rules);
             let ctx = DescrOrderCtx {
                 source_label: req.source_site.clone(),
@@ -4265,6 +4275,35 @@ fn run_reseed_inner(
     // 不计发布额度，只落 CandidatePending 等站点审核。回包里的候选页地址留作
     // 后续回访线索；没有地址也保留记录，不能凭空写“已发布”。
     if up.candidate {
+        // tjupt 站规要求候选发布后及时做种并保持做种，未做种无法通过审核。
+        // 候选回包给了详情页时，先把候选种子下回来挂进 qB；挂回结果只写进
+        // note，最终状态仍是 CandidatePending（不是正式发布，也不能算已做种）。
+        let mut seed_note = String::new();
+        if req.target_site == "tjupt" && !up.uncertain {
+            if let Some(url) = up.detail_url.as_deref() {
+                log("tjupt 候选要求保持做种：下载候选种子并挂回 qB…");
+                match pull_published(
+                    cfg,
+                    qb,
+                    "tjupt",
+                    url,
+                    Some(&req.content_key),
+                    None,
+                    index,
+                    log,
+                ) {
+                    Ok(_) => {
+                        seed_note =
+                            "；候选种子已下回并挂进 qB（qB 里已加入，是否回包等后续核对）".into()
+                    }
+                    Err(e) => {
+                        seed_note = format!(
+                        "；候选种子挂回 qB 失败（{e:#}），需要人工处理，否则候选可能因没做种被拒"
+                    )
+                    }
+                }
+            }
+        }
         let note = if up.uncertain {
             match up.detail_url.as_deref() {
                 Some(url) => format!(
@@ -4275,7 +4314,7 @@ fn run_reseed_inner(
         } else {
             match up.detail_url.as_deref() {
                 Some(url) => format!(
-                    "候选已提交，等站点审核：{url}（不是正式发布，未挂 qB；审核通过后 followup 会自动挂回 qB）"
+                    "候选已提交，等站点审核：{url}（不是正式发布；审核通过后 followup 会自动挂回 qB）{seed_note}"
                 ),
                 None => "候选已提交，等站点审核（回包没给候选页地址；不是正式发布，未挂 qB；审核通过后 followup 会自动挂回 qB）".into(),
             }
