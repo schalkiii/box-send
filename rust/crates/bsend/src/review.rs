@@ -129,6 +129,50 @@ pub fn decide(current: CoverageStatus, seen: &Seen) -> Action {
     decide_after_fix(current, seen, None, None, now_unix())
 }
 
+/// 重交时记下的退审文案，和回访时站点给的文案是不是同一条旧横幅。
+///
+/// 站点常用 `<br>` 或 `<b>` 把一句话拆成两段：`rejected_reason` 只取标记后
+/// 到下一个标签为止，可能比人工存的第一句短；青蛙的 `S**E**` 还会被标签
+/// 截断。只做完全相等会把旧横幅当成新拒绝，24 小时后把格子打回 `review_rejected`。
+/// 这里允许一方是另一方的前缀，但要求至少 8 个字，避免“审核不通过”这种
+/// 泛化短句把所有新原因都吞掉。
+fn same_rejection_reason(why: &str, old: &str) -> bool {
+    let why = normalize_rejection_reason(why);
+    let old = normalize_rejection_reason(old);
+    if why.chars().count() < 8 || old.chars().count() < 8 {
+        return false;
+    }
+    why == old || why.starts_with(old) || old.starts_with(why)
+}
+
+/// 去掉站点在退审原因前加的固定前缀，只留原因正文。
+///
+/// 页面可能是 `审核不通过，原因：标题…`，`rejected_reason` 会把标记后的
+/// `，原因：` 一起带出来；人工存的第一句通常只有 `标题…`。两边先按同一
+/// 口径剥掉固定前缀，再比较前缀关系。
+fn normalize_rejection_reason(reason: &str) -> &str {
+    let mut s = reason.trim();
+    for mark in ["审核不通过", "未通过审核", "审核未通过", "审核没过"] {
+        if let Some(rest) = s.strip_prefix(mark) {
+            s = rest.trim();
+        }
+    }
+    for mark in [
+        "，原因：",
+        ",原因:",
+        "，原因:",
+        "原因：",
+        "原因:",
+        "：",
+        ":",
+    ] {
+        if let Some(rest) = s.strip_prefix(mark) {
+            s = rest.trim();
+        }
+    }
+    s.trim_start_matches(['，', ',', '。', ' ', '\t'])
+}
+
 /// 带“人工改完重交”凭据的决策。只看状态时用 [`decide`]；
 /// 真回访要把格子里的 `review_fixed_at` / `review_fixed_reason` 传进来。
 fn decide_after_fix(
@@ -166,7 +210,7 @@ fn decide_after_fix(
             // 文案和重交时记下的一样，就当成旧横幅，留在「等审核」。
             // 站点换了新退审原因（文案不同）仍然要打回。
             let same_old_reason = match (seen, review_fixed_reason) {
-                (Seen::Rejected(why), Some(old)) => why == old,
+                (Seen::Rejected(why), Some(old)) => same_rejection_reason(why, old),
                 _ => false,
             };
             // 老记录没有存旧文案时，退回按时间宽限判断。
@@ -1584,6 +1628,55 @@ mod tests {
         // 没有“改完重交”凭据的新种子，看到退审就立刻记下来
         assert_eq!(
             decide_after_fix(CoverageStatus::PendingReview, &rejected, None, None, now),
+            Action::Mark(CoverageStatus::ReviewRejected)
+        );
+        // 站点把同一句退审文案用标签拆开：回访只取到前半句，重交时存的是长句，
+        // 两个方向的前缀都算同一条旧横幅（青蛙 S**E** / DTS-HD MA 现场）。
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &Seen::Rejected("选择了剧集类别，但是经脚本检查标题未包含".into()),
+                Some(now - 30 * 24 * 3600),
+                Some("选择了剧集类别，但是经脚本检查标题未包含 S**E**，请再次确认"),
+                now
+            ),
+            Action::Keep
+        );
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &Seen::Rejected(
+                    "标题中检测到【DTS-HD MA】音频关键字，但页面勾选了【Other】，请检查两者是否匹配"
+                        .into()
+                ),
+                Some(now - 30 * 24 * 3600),
+                Some("标题中检测到【DTS-HD MA】音频关键字，但页面勾选了【Other】"),
+                now
+            ),
+            Action::Keep
+        );
+        // 站点把固定前缀一起带出来：`，原因：标题…` 与人工存的 `标题…` 要按同一条算
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &Seen::Rejected(
+                    "，原因：选择了剧集类别，但是经脚本检查标题未包含 S**E**，请再次确认".into()
+                ),
+                Some(now - 30 * 24 * 3600),
+                Some("选择了剧集类别，但是经脚本检查标题未包含"),
+                now
+            ),
+            Action::Keep
+        );
+        // 太短的泛化文案不能当前缀吞掉新原因
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::PendingReview,
+                &Seen::Rejected("审核不通过，原因：缺少截图".into()),
+                Some(now - 3_600),
+                Some("审核不通过"),
+                now
+            ),
             Action::Mark(CoverageStatus::ReviewRejected)
         );
     }
