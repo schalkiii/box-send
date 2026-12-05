@@ -87,8 +87,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-05 北洋园候选入口后核对）**：`cargo test --workspace` 共 **923 条**全绿
-（核心库 787、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-05 青蛙退审修正后核对）**：`cargo test --workspace` 共 **926 条**全绿
+（核心库 790、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
@@ -107,6 +107,7 @@ CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --
 - **标签判据**：全部 `TagKey` 的 `rule_for` 映射和 `auto_reason` 文案、声明/题材/编码类 `Never` 分支、`normalize_label` 的零宽字符/全角加号/首行截断/站点附注、`is_tag_field` 和站点标签字段组都有直接断言；`tags.rs` 行覆盖从 55.5% 升到 76.1%。
 - **只读预览**：页面带 `upload-preview.js` / `.upload-preview-trigger` 时，正式 POST 前调用 `upload_preview.php`；`ok=true` 下预览 `error` 或候选区提示在正式提交前拦，网络/非 JSON/HTTP 非 2xx/`ok=false` 只记警告。单测覆盖端点解析、候选区、error、普通警告；mock 站点测试断言候选/错误只 POST 预览端点、不碰 `takeupload.php`，预览服务自身失败时仍会提交正式种子。audiences 的 `[mediainfo]` 标签有单独回归。
 - **自定义下拉**：`ui-dropdown` 的 hidden input + `data-value` 能解析并回填；解析范围只在上传表单块内，导航栏的筛选下拉不会被算成提交字段。
+- **青蛙退审规则**：BDInfo 原盘的音频下拉按标题关键字选（`DTS-HD MA` → 10），标题认不出才回退 `Other`；`AVC` 不再被 `is_bluray_disk` 当成重编码排除，带 BDInfo 的 `Blu-ray AVC` 会勾「原生原盘」，Remux/x264/x265 仍排除；青蛙/novahd 的剧集标题补 `S01` 和年份，并按 `S01` 在年份前排序，满足站点“选了剧集类别标题必须含 S**E**”的检查。三条规则各有独立回归测试。
 - **gatecheck 共享门禁**：CLI 直接复用 `evaluate_publish_gates`，新增回归测试证明候选区页面在 `gatecheck` 结果里同样出现 `G1 发布入口`，不会再出现“演练看不到、真发才拦”。
 - **脚本卫生**：截图清单原子写、上传缓存按天清理且锁串行、仓库卫生测试直接查 Git 索引里的 100755 可执行位。
 
