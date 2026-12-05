@@ -977,6 +977,12 @@ pub(super) fn cmd_followup(
         "  结论没变：仍在等审核 {}、仍是不通过或站上没有 {}",
         s.still_pending, s.still_bad
     );
+    if s.still_fixed > 0 {
+        println!(
+            "  已按退审修正、站点还挂着旧横幅：{}（继续等审核，不退回“审核没过”）",
+            s.still_fixed
+        );
+    }
     println!(
         "  新记下：等站点审核 {}、站点审核没过 {}、站上已找不到 {}",
         s.marked_pending, s.marked_rejected, s.marked_gone
