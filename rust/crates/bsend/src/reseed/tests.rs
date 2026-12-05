@@ -2196,6 +2196,47 @@ fn hdfans_form_return_after_success_is_unconfirmed() {
     let msg = extract_upload_error(body, 200);
     assert_eq!(msg, "服务器未跳转到详情页（必填字段缺失或校验失败）");
     assert!(is_unconfirmed_http_200(&msg), "{msg}");
+
+    let server = MockServer::start(move |_, _| raw_http_response(200, body.as_bytes()));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+    let result = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .expect("200 表单回包不能判失败");
+    assert!(result.uncertain, "200 表单回包必须保持未确认：{result:?}");
+    assert_eq!(server.post_count(), 1, "未确认也不能重投");
+}
+
+#[test]
+fn server_500_upload_form_return_is_unconfirmed_not_failed() {
+    // ptzone 2026-12-05《绝世天劫》实测：POST 后站点没跳详情页，回包仍是上传表单，
+    // 实际已建种 200341。5xx 不能直接判失败，要按未确认交给发后检索。
+    let body = r#"<html><body>
+        <h2>发布种子</h2>
+        <form action="upload.php" method="post" enctype="multipart/form-data">
+            <input type="file" name="file" />
+        </form>
+    </body></html>"#;
+    let server = MockServer::start(move |_, _| raw_http_response(500, body.as_bytes()));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let prep = mock_prepared_upload(&server.base);
+    let result = submit_upload(&target, &prep, b"torrent", "x.torrent", None)
+        .expect("5xx 表单回包是未确认，不是明确拒绝");
+    assert!(result.uncertain, "5xx 表单回包必须保持未确认：{result:?}");
+    assert_eq!(server.post_count(), 1, "未确认也不能重投");
 }
 
 #[test]

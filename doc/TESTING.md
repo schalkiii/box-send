@@ -87,8 +87,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-05 青蛙退审修正后核对）**：`cargo test --workspace` 共 **926 条**全绿
-（核心库 790、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-05 葡萄汁 5xx 回包修正后核对）**：`cargo test --workspace` 共 **927 条**全绿
+（核心库 791、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
@@ -99,7 +99,7 @@ CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --
 - **源种转载权限**：禁转/限转只认种子级标题、详情行、NexusPHP 标签行、pter 标签链接和简介行首；ptsbao/hdvideo 的站点通用提示不能误拦；真实 pter/monika 详情页有固定断言，门禁对禁转、限转、无标记三态都有覆盖。
 - **账号与做种证据**：NexusPHP `#userlink` / `#curuser` 识别；同伴表纯文本显示名能匹配；某一轮没看到自己不能把已确认的 `reseeded` / `assisted` 降级。
 - **截图和豆影**：自动清单 `auto: true` 才允许覆盖；首图宽高支持 PNG/JPEG/GIF/WebP/AVIF/HEIC；手工超限默认报错，显式 `--shrink-oversize` 才改图；豆影接口 5xx/429 重试、403/404 不重试。
-- **上传和挂回**：损坏索引在请求前阻断、同清单不同 pieces 不自动推送、上传最多一次 POST、302/303 与 307/308 分流、HTTP 200 未识别回包先站内核对、`existed` 和候选区区分。
+- **上传和挂回**：损坏索引在请求前阻断、同清单不同 pieces 不自动推送、上传最多一次 POST、302/303 与 307/308 分流、HTTP 200 未识别回包先站内核对、5xx 但正文仍是上传表单也按未确认（葡萄汁 200341 现场）、`existed` 和候选区区分。
 - **候选区入口**：上传页（含表单外提示）明写“只进候选区/不支持直接发布”时，普通模式 `G1 发布入口` 直接 Block；`--candidate --yes` 只允许这种页面，普通上传页即使有 `waitcheck` 也会被 Block。候选模式支持两种入口：页面有 `waitcheck` 时勾选后提交（audiences 等），或站点单独的 `isoffer=1` 候选表单（北洋园 `upload.php?isoffer=1` → `takeupload.php?isoffer=1`，没有 `waitcheck`）直接提交原字段；候选页抓取和候选表单提交都有假服务端测试。候选回包跳 `details.php` 时按详情页标题 `@待审核` 或详情表 `rowhead` 的“候选种子”标记落 `candidate_pending`，不会误记成正式发布；北洋园候选提交后会把候选种子下回来挂进 qB 以满足“候选期间保持做种”，但状态仍是 `candidate_pending`。回包没有任何候选证据时落“结果未确认”的 `candidate_pending`，不会掉进正式发布分支。覆盖候选门禁放行、普通页拒绝、缺 `waitcheck` 拒绝、`isoffer=1` 候选表单、`waitcheck=0` 覆盖、候选跳转 `offers.php`、候选提示页、候选详情页、无候选证据、`CandidatePending` 回访保持与放行后收尾；简繁体/简繁混排和普通页面不受影响。
 - **候选 CLI/GUI**：CLI 解析 `--candidate` 必须带 `--yes`、候选模式进入配置加载、`status` 输出候选待审分组、`audit` 输出候选待审并压掉旧的误判行；GUI 覆盖“候选待审”chip、结果文案矩阵和标签唯一性。真实候选提交走 CLI；GUI 当前只展示候选状态和结果，不提供候选提交按钮。站点侧另有“候选标记只认详情页标题里的 `@待审核`、详情表 `rowhead` 里的‘候选种子’，或明写的‘种子状态为候选’”的反例测试，避免侧边栏/导航的泛字样把正式种误判成候选，也避免把已发布种子详情页里残留的“候选提示”历史评论当成当前候选；`bsend stats` 和 `bsend audit` 各有一条“旧 posted 行被后补 candidate_pending 压掉”的统计口径测试。
 - **CLI 报表**：`sites` 的 JSON 字段、Markdown 表头/竖线转义、人读表头都有真实二进制断言；`stats` 用临时 `auto-audit.jsonl` 证明候选不进正式发种；`cookies` 覆盖已过期、鉴权字段、缺失站点和非法 `--from`；`report` 覆盖空索引提示、站点行和 JSON 落盘。这四组测试不连 qB、不请求外网。
