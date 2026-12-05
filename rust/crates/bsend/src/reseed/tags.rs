@@ -521,14 +521,19 @@ fn is_bluray_disk(info: &ReleaseInfo) -> bool {
     let h = title_hay(info);
     if [
         "remux", "bdrip", "brrip", "web-dl", "webrip", "x264", "x265", "h264", "h265", "hevc",
-        "avc",
     ]
     .iter()
     .any(|marker| h.contains(marker))
     {
         return false;
     }
+    // AVC 是蓝光原盘常见的视频编码写法，不能像 x264/x265 那样当成“重编码”
+    // 排除；否则 `... Blu-ray AVC DTS-HD MA` 的完整原盘会漏勾「原生原盘」。
+    // 真正区分原盘/重编码交给下面的 BDInfo 和结构标记。
     let mi = info.mediainfo.to_ascii_lowercase();
+    if is_bdinfo_block(&info.mediainfo) {
+        return true;
+    }
     if ["bdmv", "blu-ray video", "bd-j"]
         .iter()
         .any(|marker| mi.contains(marker))
@@ -833,6 +838,35 @@ mod tests {
             Some(TagRule::Auto(TagKey::ChineseSubs)),
             "站点附注和全角括号不能影响判据"
         );
+    }
+
+    #[test]
+    fn bluray_disk_keeps_avc_title_with_bdinfo() {
+        let bdinfo = "Disc Label: Bitter Moon 1992 1080p ESP Blu-ray AVC DTS-HD MA 2.0\n\
+Disc Size: 40,338,327,962 bytes\n\
+Playlist: 00001.MPLS\n\
+Video: MPEG-4 AVC Video / 33841 kbps / 1080p / 23.976 fps\n\
+Audio: English / DTS-HD Master Audio / 2.0 / 48 kHz / 24-bit";
+        let info = ReleaseInfo {
+            name: "Bitter Moon 1992 1080p Blu-ray AVC DTS-HD MA 2.0".into(),
+            mediainfo: bdinfo.into(),
+            ..Default::default()
+        };
+        assert!(is_bluray_disk(&info), "完整原盘标题带 AVC 不能漏勾原生原盘");
+
+        let encode = ReleaseInfo {
+            name: "Bitter Moon 1992 1080p Blu-ray AVC DTS-HD MA 2.0".into(),
+            mediainfo: "General\nVideo\nCodec ID: AVC".into(),
+            ..Default::default()
+        };
+        assert!(!is_bluray_disk(&encode), "没有 BDInfo/结构标记不能猜原盘");
+
+        let remux = ReleaseInfo {
+            name: "Bitter Moon 1992 1080p Blu-ray REMUX AVC DTS-HD MA 2.0".into(),
+            mediainfo: bdinfo.into(),
+            ..Default::default()
+        };
+        assert!(!is_bluray_disk(&remux), "Remux 不是原生原盘");
     }
 
     #[test]

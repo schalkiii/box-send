@@ -4322,7 +4322,7 @@ fn bluray_avc_is_not_reencode() {
 }
 
 #[test]
-fn qingwa_bluray_requires_bdinfo_and_picks_other() {
+fn qingwa_bluray_prefers_title_audio_over_other() {
     const BDINFO: &str = "Disc Label: Bitter Moon 1992 1080p ESP Blu-ray AVC DTS-HD MA 2.0\n\
 Disc Size: 40,338,327,962 bytes\n\
 Playlist: 00001.MPLS\n\
@@ -4371,14 +4371,41 @@ Subtitle: Spanish / Portuguese / Italian / English";
     };
     let tags = wanted_tags(&info);
     assert!(tags.contains(&"原生原盘"), "{tags:?}");
-    let (fs, picked, _notes) = build_upload_fields_for_site(&info, form, &tags, "qingwa");
-    assert_eq!(field_lookup(&fs, "audiocodec_sel[4]"), Some("7"));
+    let (fs, picked, notes) = build_upload_fields_for_site(&info, form, &tags, "qingwa");
+    // 站点会自动比对标题音频关键字；标题写了 DTS-HD MA 就不能再选 Other。
+    assert_eq!(field_lookup(&fs, "audiocodec_sel[4]"), Some("10"));
+    assert!(notes.iter().any(|n| n.contains("按标题音频")), "{notes:?}");
     assert!(
         field_lookup(&fs, "technical_info").is_some_and(|text| text.starts_with("Disc Title:")),
         "青蛙表单应把 Disc Label 改成 Disc Title：{:?}",
         field_lookup(&fs, "technical_info")
     );
     assert!(picked.contains(&"原生原盘".to_string()), "{picked:?}");
+}
+
+#[test]
+fn qingwa_bluray_falls_back_to_other_without_title_audio() {
+    const BDINFO: &str = "Disc Label: Some Disc 1999 1080p Blu-ray AVC\n\
+Disc Size: 40,338,327,962 bytes\n\
+Playlist: 00001.MPLS\n\
+Video: MPEG-4 AVC Video / 33841 kbps / 1080p / 23.976 fps\n\
+Audio: Spanish / Dolby Digital Audio / 2.0 / 48 kHz / 192 kbps";
+    let form = r#"<form action="takeupload.php">
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+<select name="audiocodec_sel[4]"><option value="0">请选择</option><option value="10">DTS-HD MA</option><option value="7">Other</option></select>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Some Disc 1999 1080p Blu-ray AVC".into(),
+        mediainfo: BDINFO.into(),
+        ..Default::default()
+    };
+    let (fs, _, notes) = build_upload_fields_for_site(&info, form, &[], "qingwa");
+    assert_eq!(field_lookup(&fs, "audiocodec_sel[4]"), Some("7"));
+    assert!(
+        notes.iter().any(|n| n.contains("青蛙蓝光规则")),
+        "{notes:?}"
+    );
 }
 
 #[test]
@@ -5879,6 +5906,21 @@ fn qingwa_selects_other_team_instead_of_zero() {
             .find(|(n, _)| n == "team_sel[4]")
             .map(|(_, v)| v.as_str()),
         Some("5")
+    );
+}
+
+#[test]
+fn qingwa_complete_series_gets_s01_and_year() {
+    let info = ReleaseInfo {
+        name: "The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING".into(),
+        subtitle: "国产剧--伪装者[无台标完整版 全41集1080P]".into(),
+        descr: "◎出品时间 2015年1月".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        title_for_site(&info, "qingwa"),
+        "The.Disguiser.Complete.S01.2015.HDTV.1080p.AAC.x264-JING",
+        "青蛙剧集标题必须带 S01，年份排在 S01 后面，满足站点 S**E** 检查"
     );
 }
 

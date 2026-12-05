@@ -194,7 +194,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | ptlgs | 海报 + ≥3 张截图（总图 ≥4）；链接 + MediaInfo；无 DDP/E-AC3 | 海报和截图是独立字段 `cover` / `screenshots`，不是只放进简介；总图不足 4 张不发；2026-11-25 真发 https://ptlgs.org/details.php?id=115350 已确认详情页两个区块都有图 |
 | ptsbao | 默认 | `source_sel` 是二级分类，按 type 父类 + 标题填；按 pieces + 文件清单核对（白名单仅日志）；无“完结”复选框 |
 | ptzone | 默认 | 常规 NexusPHP，五项发布检查全过；2026-11-27 已加检索/详情页超时重试，单测过，真站复测未做 |
-| qingwa | Remux 标题片源写 `BluRay`，不要带横杠；媒介为 Remux 时勾「Remux」标签；完结标题不带 `Complete`，技术顺序固定；海报必须在简介文字之前（`posterFirst` 已加到程序） | Poirot 合集被 `torrent_too_large` 要求走 `offers.php`，记 `pending_offers`；标题顺序/片源拼写/Remux 标签不对会被拒；2026-11-27 已补“已存在！”精确提示识别，真实回包未复测；2026-11-28 复核 208692、208575 编辑后约 30 小时仍 `(禁止)`；2026-11-29 再次提交后页面仍留旧横幅，程序用 `reviewFixedAt` + `reviewFixedReason` 把同一句旧文案当旧横幅；同日核对 `approval_status=0/1/2/3` 的“我的种子”列表都查不到这两条，说明站点没有真正把它们放进待审队列，不重复提交、不发站内信，等站点侧处理 |
+| qingwa | Remux 标题片源写 `BluRay`，不要带横杠；媒介为 Remux 时勾「Remux」标签；完结标题不带 `Complete`，技术顺序固定；海报必须在简介文字之前（`posterFirst` 已加到程序） | Poirot 合集被 `torrent_too_large` 要求走 `offers.php`，记 `pending_offers`；标题顺序/片源拼写/Remux 标签不对会被拒；2026-11-27 已补“已存在！”精确提示识别，真实回包未复测；2026-11-28 复核 208692、208575 编辑后约 30 小时仍 `(禁止)`；2026-11-29 再次提交后页面仍留旧横幅，程序用 `reviewFixedAt` + `reviewFixedReason` 把同一句旧文案当旧横幅；同日核对 `approval_status=0/1/2/3` 的“我的种子”列表都查不到这两条，说明站点没有真正把它们放进待审队列，不重复提交、不发站内信，等站点侧处理。2026-12-05 按新退审原因再改：208692 音频 `DTS-HD MA` + 原生原盘标签，208575 标题补 `S01 2015`；详情页已核对，旧横幅用 24 小时宽限保持 `published_awaiting_review` |
 | sbpt | 链接 + MediaInfo；每日 20；无官方预审 | `existed=1` 不能推断作者；本次七条详情页作者都是本站账号，见 2.5.1；缺“中字”复选框时只能发布后人工补 |
 | shuioudao | 默认（无规则） | 简介图片可能需补图；改已发布种子只动简介，不换种子文件 |
 | tangpt | 默认 | 第一次抓到的可能是搜索表单；TLS 校验按站点实际情况处理，不能把搜索页当上传页 |
@@ -243,7 +243,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | tjupt（北洋园） | [652794](https://www.tjupt.org/details.php?id=652794) | 已确认做种（`reseeded`，2026-11-29） | 站内信是“收到新评论”，不是审核结果。管理要求补海报、补 MediaInfo：已补 1 张 pixhost 海报 + 1 张 pixhost 截图，简介加了 `[mediainfo]` 段（站点渲染成“Release Info 发布信息”独立块），简介从 2691 字符变成 3475 字符，标题和分类 402 未变。2026-11-29 复核：页面已无审核标记，同伴表看到当前账号在做种（3 个做种者），覆盖从 `verifying` 收为 `reseeded`；此前的 `欢迎,` 页眉识别问题已修（`page_current_user` 支持 TJUPT 写法）。2026-12-05 再核：详情页还留着管理员当时的「候选提示」评论，但 h1 没有 `@待审核`、也不在 `offers.php` 候选列表，属于历史评论，不能据此打回候选；当前做种 24、同伴表看到自己。 |
 | cangbao（藏宝阁） | [44189](https://cangbao.ge/details.php?id=44189) | 已解决（`reseeded`，已做种） | 审核通过，页面已无审核标记，回访判定干净，覆盖记录 `reseeded`。 |
 | ubits（优堡） | [379934](https://ubits.club/details.php?id=379934) | 已解决（`reseeded`） | 候选被允许并审核通过，页面无审核标记，回访判定干净，覆盖记录 `reseeded`。 |
-| qingwa（青蛙） | [208804](https://qingwapt.com/details.php?id=208804) | 已解决（`reseeded`） | 站内信里“标题片源拼写错误、要勾 Remux 标签”的拒绝是修复前的旧状态；当前标题已是 `BluRay`、Remux 标签已勾、页面无审核标记，回访判定干净，覆盖记录 `reseeded`，没有重复提交。同站 [208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 仍是“审核没过、等站点重审”，属于历史待跟进。 |
+| qingwa（青蛙） | [208804](https://qingwapt.com/details.php?id=208804) | 已解决（`reseeded`） | 站内信里“标题片源拼写错误、要勾 Remux 标签”的拒绝是修复前的旧状态；当前标题已是 `BluRay`、Remux 标签已勾、页面无审核标记，回访判定干净，覆盖记录 `reseeded`，没有重复提交。同站 [208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 已于 2026-12-05 按退审原因改字段，现按“等站点复审”处理，旧横幅可能还在。 |
 | agsvpt（末日） | [546963](https://www.agsvpt.com/details.php?id=546963) | 已解决（`reseeded`，已做种） | 2026-11-29 复核：页面已无 `(禁止)` 和审核横幅，详情页显示 `2 个做种者 \| 0 个下载者`；`bsend followup --sites agsvpt --all` 判“页面正常没有审核标记”，qB tracker 已回包、同伴表看到 `Schalkiii` 在做种，覆盖记录 `reseeded`。此前已补方舟标签 52、把简介从 11 张图剪到 4 张 pixhost 活图（1 海报 + 3 截图），旧拒绝状态作废；没有重发、没有私信。 |
 
 ### 2.7 2026-11-26 站点可用性复核（未启用 / 暂停 / 动态界面 / 表单缺口）
@@ -399,7 +399,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 | AGSVPT | 647086（14 时前）546963 简介顺序拒绝；647085 同时间“种子被编辑”；646994 是 1 天 23 时前旧拒绝 | 把海报移到 `kdescr` 最前，顺序改为“海报→文字→截图”，`edited=1` | [546963](https://www.agsvpt.com/details.php?id=546963) 2026-11-29 复核已无 `(禁止)`/审核横幅，页面 `2 个做种者 \| 0 个下载者`；`followup --all` 判页面正常并确认做种，覆盖 `reseeded`。旧拒绝横幅不再成立。 |
 | UBits | 1604294（3 天 1 时前）“被站点管理员审核通过”；1604480（1 天 17 时前）候选通过；1604226 是 3 天 7 时前旧拒绝 | 不需要再改种子；核对详情页 | [379266](https://ubits.club/details.php?id=379266) 页面已显示 `(通过)`，同伴表有 `d492602647` 上传 98.80 GB；旧“页面仍标不通过”结论作废 |
 | 熊猫 | 492527（11-27 14:37）简介顺序拒绝，原文要求“转载出处-制作说明-海报-简介-info-截图”，源站精简 info 放简介、完整 MediaInfo 放独立框；492590（23:40）拒绝但正文原因为空；492591 标记未审核；492589 审核通过、492588 被编辑 | 141840 已按六段重排，完整 MediaInfo 放独立框；同时修掉引擎里 `【info】` 直接塞完整 MediaInfo 的问题（优先保留源简介精简 info，缺失时写关键字段简述） | [141840](https://pandapt.net/details.php?id=141840) 标题旁绿色 `title="通过"`、1 做种者、18 下载者，覆盖 `reseeded`；页面证据强于“拒绝原因为空”的消息，不重复提交 |
-| 青蛙 | 643787（1 天 20 时前）审核拒绝：`A Touch of Zen` 的 `Blu-ray` 应写 `BluRay`、Remux 要勾标签；643723 是 `Bitter Moon` 的 MediaInfo/BDInfo 原因；643710/643639 是《伪装者》的 Complete/标题顺序/缺封面 | 208692 已换 676 字节 BDInfo、音频选 Other、补原生原盘标签；208575 已去 `Complete`、补完结标签和海报；208804 已通过 | [208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 编辑后约 30 小时仍 `( 禁止 )`；按站点“修改后自动进复审”继续等，不重复提交。[208804](https://qingwapt.com/details.php?id=208804) 已通过并做种 |
+| 青蛙 | 643787（1 天 20 时前）审核拒绝：`A Touch of Zen` 的 `Blu-ray` 应写 `BluRay`、Remux 要勾标签；643723 是 `Bitter Moon` 的 MediaInfo/BDInfo 原因；643710/643639 是《伪装者》的 Complete/标题顺序/缺封面 | 208692 已换 676 字节 BDInfo、音频改 DTS-HD MA、补原生原盘标签（2026-12-05 修正）；208575 已去 `Complete`、补完结标签和海报，标题补 `S01 2015`；208804 已通过 | [208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 已按退审原因改字段，现按站点“修改后自动进复审”记 `published_awaiting_review`，不重复提交。[208804](https://qingwapt.com/details.php?id=208804) 已通过并做种 |
 | qilin | 354775（2 天 16 时前）管理员 `白小纯` 审核通过；354776 同时间编辑；354778 同时间“因断种过久，被系统自动删除” | 479362 已确认被删；qB 同内容 `bd348dfc…` 的 tracker 现在回 `Torrent not exists` | [479362](https://www.hdkyl.in/details.php?id=479362) 覆盖记录保持 `gone_from_site`；qB 里这条是死条目，由外部清理工具处理，不能再记“做种”。重发前必须重新构造该站专属种子并确保挂回后 tracker 回包 |
 | 藏宝阁 | 58106（2 天 7 时前）《知否》拒绝“简介图片 1/3 张无法访问”；58117（1 天 12 时前）同标题通过。58042/58048（4 天 19/14 时前）《Quick Change》因缺媒介/分辨率/图片和图片全部失效拒绝；58072（3 天 11 时前）同标题通过 | 两条都是“先拒后过”，不重复提交；核对通过消息 | [44189](https://cangbao.ge/details.php?id=44189) 与 [43994](https://cangbao.ge/details.php?id=43994) 均已通过，无遗留。审核会在提交后再查一次图片可访问性，剪死图不能只在本地做一次 |
 | 财神 | 211299（1 天 8 时前）《The Disguiser 1080p HDTV》通过；211298（同时间）《知否》通过；211128/211037（2 天 2/22 时前）因 MediaInfo 错误、简介含 MediaInfo、MediaInfo 栏为空拒绝；211038/211036（2 天 22/23 时前）还因缺海报/截图、少于 3 张截图拒绝；211035 因简介含 MediaInfo 拒绝；210780（4 天 11 时前）《S07 Mad Men》因图片外 URL 标签和简介含 MediaInfo 拒绝，页面仍 `(禁止)` | 前三条已通过，无需再改；259870 是旧重复草稿，正确的 `Mad Men S01-S07` 已另发，旧条没有用户侧删除入口 | 211299/211298 通过；[259870](https://cspt.top/details.php?id=259870) 仍禁止，是旧重复草稿，不编辑成第二条重复，保留待人工处理 |
@@ -463,7 +463,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 ### 2.14 2026-11-28 晚遗留收口：审核拒绝清零、城市/高清视界审核结束、tracker 拒绝客户端
 
-**审核拒绝三条已改完**：cspt [259870](https://cspt.top/details.php?id=259870)、qingwa [208692](https://qingwapt.com/details.php?id=208692) 和 [208575](https://qingwapt.com/details.php?id=208575)。改动包括删掉源站 1PTBA `[quote]`、拆掉图片外 `[url]`、删简介里的技术参数块、把技术参数留在独立栏、用 pixhost 换 3 张可访问截图、补 676 字节 BDInfo、音频改 `Other`。cspt 已审核结束，站点种子本来就在 qB 里做种；qingwa 两条页面仍显示历史拒绝文案，按站点“修改后自动进待审队列”记 `pending_review`，不再当 `review_rejected`。
+**审核拒绝三条已改完**：cspt [259870](https://cspt.top/details.php?id=259870)、qingwa [208692](https://qingwapt.com/details.php?id=208692) 和 [208575](https://qingwapt.com/details.php?id=208575)。改动包括删掉源站 1PTBA `[quote]`、拆掉图片外 `[url]`、删简介里的技术参数块、把技术参数留在独立栏、用 pixhost 换 3 张可访问截图、补 676 字节 BDInfo；208692 的音频按退审要求从 `Other` 改成 `DTS-HD MA` 并补「原生原盘」标签（2026-12-05）。cspt 已审核结束，站点种子本来就在 qB 里做种；qingwa 两条页面仍显示历史拒绝文案，按站点“修改后自动进待审队列”记 `pending_review`，不再当 `review_rejected`。
 
 **审核结束的三条**：city13 [88464](https://13city.org/details.php?id=88464)（波洛合集）和 [88256](https://13city.org/details.php?id=88256)（知否）页面已无审核标记，qB 分别只挂 city13 tracker、progress=1，已上传 5.6GB / 1.4GB；hdvideo [79086](https://hdvideo.top/details.php?id=79086)（侠女）页面也无审核标记，qB 已上传 227MB。三条都改 `reseeded`。
 
@@ -733,6 +733,19 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。只有 `lajidui` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 未实测 8 MiB，暂不自动套用。
 
+### 2.27 2026-12-05 北洋园候选入口与青蛙退审修正
+
+**北洋园**：652794 是普通 `upload.php` → `takeupload.php` 提交后，站点按该分类现存种子数已≥3 直接放行；654512 也是普通上传，提交时剧集类现存只有 1 个，站点按“每类前 3 个种子需经候选区”自动放进候选区，不是走 `offers.php`。显式候选入口是 `offers.php` → `upload.php?isoffer=1`（表单 action `takeupload.php?isoffer=1`，页面标题“添加候选”，没有 `waitcheck`）；程序已接入 `--candidate --yes`，尚未在站上真实提交候选。
+
+**青蛙两条退审已按原因修正**：
+
+| 种子 | 退审原因 | 已改字段 | 当前页面 |
+| --- | --- | --- | --- |
+| [208692](https://qingwapt.com/details.php?id=208692) Bitter Moon | 标题有 DTS-HD MA，音频却选 Other；Blu-ray 类型没勾原生/DIY | 音频改 `DTS-HD MA`（value 10），标签补「原生原盘」（value 11），保留「系列合集」 | 音频、标签已核对；旧退审横幅仍在，按站点“修改后自动进待审队列”记 `published_awaiting_review`，24 小时内容忍同一句旧横幅 |
+| [208575](https://qingwapt.com/details.php?id=208575) The Disguiser | 选了剧集类别，标题没有 S**E** | 标题改为 `The Disguiser S01 2015 1080p HDTV x264 AAC-JING` | 标题已核对；旧退审横幅仍在，同样记 `published_awaiting_review` |
+
+代码同步修了三处：青蛙 BDInfo 原盘的音频下拉改为“标题能认出音频就按标题选，认不出才回退 Other”（`qingwa_audio_label`）；`AVC` 不再被当成重编码标记，带 BDInfo 的 `Blu-ray AVC` 原盘会勾「原生原盘」；青蛙剧集标题补 `S01` 和年份，再按“S01 在年份前”排序。两条站点编辑都用 `edit-seed.py` 先只读演练再 `--apply`，详情页复核通过；未发站内信。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
@@ -841,7 +854,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | ptsbao | 烧包 | ptsbao.club | NexusPHP | 是 | — | — | ok | processing_sel[1] 未选 | ok | 1 | 2026-11-23 已实发 135787，`0b0087…`；`source_sel[1]` 二级分类已自动填 `剧集-大陆`；站点改写 hash，已加入白名单，挂回校验 100%；表单无“完结”标签需人工补；2026-11-27 草稿 82 已落 `medium_sel[1]=1`（BluRay）+ processing=Remux + source=电影-Remux |
 | ptzone | 葡萄汁 | ptzone.xyz | NexusPHP | 是 | — | — | ok | team_sel[4] 自动选 Other | ok | 1 | 2026-11-28 新发 [194730](https://ptzone.xyz/details.php?id=194730)《伪装者》，标题自动补 2015、`team_sel[4]=5`（Other）；详情页作者 `Schalkiii`、创建 13:59:41，回包 `existed=1` 但确认是新发；已挂回 qB、校验 100%，tracker 仍 `status=1`，覆盖 `verifying`。历史 190916 曾五项检查全过；早期 `audiocodec_sel` 未选和详情页超时已补 |
 | qilin | 麒麟 | hdkyl.in | NexusPHP | 是 | — | — | ok | processing_sel[4] 未选 | ok | 8 | 479362 已补挂 qB；2026-11-28 复核站内信：354775 管理员 `白小纯` 审核通过，354776 同时间编辑，354778 同时间“因断种过久，被系统自动删除”，魔力值未扣。qB 同内容 `bd348dfc…` 的 tracker 现在回 `Torrent not exists`，是死条目，由外部清理工具处理，不能再记做种；覆盖记录保持 `gone_from_site`。重发前必须重新构造该站专属种子并确保挂回后 tracker 回包。2026-11-26：480763 首次挂回被“非目标站 tracker”拒绝、落“已发但未挂回”，原因是 tracker 别名识别缺口——页面域 `www.hdkyl.in`，站点种子 tracker 在 `www.hdkylin.top`；补别名后才挂回（详见 `SITE-DEBUG.md` 6.16） |
-| qingwa | 青蛙 | qingwapt.com | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 2 | announce 别名 `tracker.qingwapt.org` 已补；2026-11-24 Poirot 合集被站点判 `torrent_too_large`（要求改走 `offers.php` 候选），程序记 `pending_offers`（待走候选入口），不算失败、不自动重试，`status` 单列待跟进；同站《伪装者》发 `208575` 并挂回，校验 100%（构造 `c78e9cb2…`，站上 `d1eeec5c…`），当晚 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图）；《知否》回包“已存在！”且 qB 已在做种（见 2.3）。2026-11-26：[208804](https://qingwapt.com/details.php?id=208804) 复核标题已是 `BluRay`、Remux 标签已勾、页面无审核标记，回访干净、`reseeded`，没有重复提交；[208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 仍审核没过、等站点重审，是历史待跟进；2026-11-27 已补“已存在！”精确识别，真实回包未复测。2026-11-28 复核：两条编辑后约 30 小时仍 `( 禁止 )`，没有新审核消息，按站点“修改后自动进复审”继续等；`posterFirst` 已加到程序，下一轮发种会自动把海报提到最前 |
+| qingwa | 青蛙 | qingwapt.com | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 2 | announce 别名 `tracker.qingwapt.org` 已补；2026-11-24 Poirot 合集被站点判 `torrent_too_large`（要求改走 `offers.php` 候选），程序记 `pending_offers`（待走候选入口），不算失败、不自动重试，`status` 单列待跟进；同站《伪装者》发 `208575` 并挂回，校验 100%（构造 `c78e9cb2…`，站上 `d1eeec5c…`），当晚 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图）；《知否》回包“已存在！”且 qB 已在做种（见 2.3）。2026-11-26：[208804](https://qingwapt.com/details.php?id=208804) 复核标题已是 `BluRay`、Remux 标签已勾、页面无审核标记，回访干净、`reseeded`，没有重复提交；[208692](https://qingwapt.com/details.php?id=208692)、[208575](https://qingwapt.com/details.php?id=208575) 已按退审原因改字段，现等复审；2026-11-27 已补“已存在！”精确识别，真实回包未复测。2026-12-05：208692 音频改 `DTS-HD MA`、补「原生原盘」，208575 标题补 `S01 2015`；两条旧退审横幅仍在，按 24 小时旧横幅宽限保持 `published_awaiting_review`。`posterFirst` 已加到程序，下一轮发种会自动把海报提到最前 |
 | railgun | Railgun | bilibili.download | NexusPHP | 是 | — | — | ok |  | ok | 2 | 2026-11-23 首次实发 60632（`72889498…`）并补挂校验 100%；站上改写 hash，已加入白名单 |
 | sbpt | SBPT | sbpt.link | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 | 2026-11-25 核对：广告狂人 `21767`、A Touch of Zen `21768`、知否 `21764` 已做种；绿里奇迹 `21780`、Aquarela `21782`、我们的父辈 `21783`、The Intern `21784` 已校验 100%；详情页作者均为本站账号，不是别人发的可辅种（见 2.5.1）；Aquarela、The Intern 缺“中字”标签需手动补 |
 | shuioudao | 下水道 | sewerpt.com | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 |  |

@@ -325,11 +325,26 @@ pub fn build_upload_fields_for_site(
         rewrite_audiences_mediainfo_tag(&mut fields);
     }
     if site_id == "qingwa" && is_bdinfo_block(&site_info.mediainfo) {
-        // 青蛙站规：蓝光原盘/DIY 交 BDInfo 时，音频下拉要选 Other；具体音轨信息让审核看 BDInfo。
-        if let Some((field, label)) =
-            force_select_label(&mut fields, page, "audiocodec_sel", &["Other", "其他"])
-        {
-            notes.push(format!("{field}：按青蛙蓝光规则选「{label}」"));
+        // 青蛙站规：蓝光原盘/DIY 交 BDInfo 时，音频下拉通常选 Other，具体音轨
+        // 让审核看 BDInfo。但站点会自动比对标题里的音频关键字：标题写了
+        // `DTS-HD MA` 而下拉选 `Other` 会被退审（Bitter Moon 208692 现场）。
+        // 所以标题能认出的音频优先按标题选，认不出才回退 Other。
+        let title_audio = qingwa_audio_label(&site_info.name);
+        let selected = title_audio
+            .and_then(|label| {
+                force_select_label(&mut fields, page, "audiocodec_sel", &[label])
+                    .map(|(field, label)| (field, label, true))
+            })
+            .or_else(|| {
+                force_select_label(&mut fields, page, "audiocodec_sel", &["Other", "其他"])
+                    .map(|(field, label)| (field, label, false))
+            });
+        if let Some((field, label, from_title)) = selected {
+            if from_title {
+                notes.push(format!("{field}：按标题音频关键字选「{label}」"));
+            } else {
+                notes.push(format!("{field}：按青蛙蓝光规则选「{label}」"));
+            }
         }
     }
     if site_id == "ubits" {
@@ -374,6 +389,34 @@ pub fn build_upload_fields_for_site(
     (fields, picked, notes)
 }
 
+/// 青蛙音频下拉的文案与标题里的常见写法。顺序从长到短，避免 `DTS-HD MA`
+/// 先被 `DTS` 命中、`DDP` 先被 `DD` 命中。
+fn qingwa_audio_label(name: &str) -> Option<&'static str> {
+    const RULES: &[(&[&str], &str)] = &[
+        (&["DTS-HD MA"], "DTS-HD MA"),
+        (&["DTS-HD HRA"], "DTS-HD HRA"),
+        (&["DTS:X", "DTS-X"], "DTS:X"),
+        (&["TRUEHD ATMOS", "TRUEHD/ATMOS"], "TrueHD Atmos"),
+        (&["TRUEHD"], "TrueHD"),
+        (&["DDP", "E-AC3", "EAC3", "DD+"], "DDP/E-AC3"),
+        (&["DTS"], "DTS"),
+        (&["LPCM", "PCM"], "LPCM"),
+        (&["DOLBY DIGITAL", "AC3", "AC-3", "DD "], "DD/AC3"),
+        (&["FLAC"], "FLAC"),
+        (&["AAC"], "AAC"),
+        (&["APE"], "APE"),
+        (&["WAV"], "WAV"),
+        (&["MP3"], "MP3"),
+        (&["M4A"], "M4A"),
+        (&["OPUS"], "OPUS"),
+    ];
+    let upper = name.to_ascii_uppercase().replace(['.', '_'], " ");
+    RULES
+        .iter()
+        .find(|(needles, _)| needles.iter().any(|needle| upper.contains(needle)))
+        .map(|(_, label)| *label)
+}
+
 /// LuckPT 的 `team_sel[4]` 留 0（请选择）不符合站规；源组不是驻站组时选 Other。
 fn fill_luckpt_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
     if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
@@ -401,10 +444,13 @@ pub(super) fn fill_luckpt_tag_note(page: &str, picked: &[String], notes: &mut Ve
 pub(super) fn title_for_site(info: &ReleaseInfo, site_id: &str) -> String {
     let mut site_info = info.clone();
     site_info.name = normalize_title_for_site(&site_info.name, site_id);
-    if matches!(site_id, "ptzone" | "qilin" | "dragonhd") {
+    if matches!(
+        site_id,
+        "ptzone" | "qilin" | "dragonhd" | "qingwa" | "novahd"
+    ) {
         site_info.name = add_release_year(&site_info);
     }
-    if matches!(site_id, "qilin" | "dragonhd") {
+    if matches!(site_id, "qilin" | "dragonhd" | "qingwa" | "novahd") {
         site_info.name = add_series_marker(&site_info);
     }
     if matches!(site_id, "qingwa" | "novahd") {
