@@ -87,7 +87,7 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-05 葡萄汁 5xx 回包修正后核对）**：`cargo test --workspace` 共 **927 条**全绿
+**当前基线（2026-12-05 候选/待审状态回写修正后核对）**：`cargo test --workspace` 共 **927 条**全绿
 （核心库 791、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
@@ -100,7 +100,7 @@ CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --
 - **账号与做种证据**：NexusPHP `#userlink` / `#curuser` 识别；同伴表纯文本显示名能匹配；某一轮没看到自己不能把已确认的 `reseeded` / `assisted` 降级。
 - **截图和豆影**：自动清单 `auto: true` 才允许覆盖；首图宽高支持 PNG/JPEG/GIF/WebP/AVIF/HEIC；手工超限默认报错，显式 `--shrink-oversize` 才改图；豆影接口 5xx/429 重试、403/404 不重试。
 - **上传和挂回**：损坏索引在请求前阻断、同清单不同 pieces 不自动推送、上传最多一次 POST、302/303 与 307/308 分流、HTTP 200 未识别回包先站内核对、5xx 但正文仍是上传表单也按未确认（葡萄汁 200341 现场）、`existed` 和候选区区分。
-- **候选区入口**：上传页（含表单外提示）明写“只进候选区/不支持直接发布”时，普通模式 `G1 发布入口` 直接 Block；`--candidate --yes` 只允许这种页面，普通上传页即使有 `waitcheck` 也会被 Block。候选模式支持两种入口：页面有 `waitcheck` 时勾选后提交（audiences 等），或站点单独的 `isoffer=1` 候选表单（北洋园 `upload.php?isoffer=1` → `takeupload.php?isoffer=1`，没有 `waitcheck`）直接提交原字段；候选页抓取和候选表单提交都有假服务端测试。候选回包跳 `details.php` 时按详情页标题 `@待审核` 或详情表 `rowhead` 的“候选种子”标记落 `candidate_pending`，不会误记成正式发布；北洋园候选提交后会把候选种子下回来挂进 qB 以满足“候选期间保持做种”，但状态仍是 `candidate_pending`。回包没有任何候选证据时落“结果未确认”的 `candidate_pending`，不会掉进正式发布分支。覆盖候选门禁放行、普通页拒绝、缺 `waitcheck` 拒绝、`isoffer=1` 候选表单、`waitcheck=0` 覆盖、候选跳转 `offers.php`、候选提示页、候选详情页、无候选证据、`CandidatePending` 回访保持与放行后收尾；简繁体/简繁混排和普通页面不受影响。
+- **候选区入口**：上传页（含表单外提示）明写“只进候选区/不支持直接发布”时，普通模式 `G1 发布入口` 直接 Block；`--candidate --yes` 只允许这种页面，普通上传页即使有 `waitcheck` 也会被 Block。候选模式支持两种入口：页面有 `waitcheck` 时勾选后提交（audiences 等），或站点单独的 `isoffer=1` 候选表单（北洋园 `upload.php?isoffer=1` → `takeupload.php?isoffer=1`，没有 `waitcheck`）直接提交原字段；候选页抓取和候选表单提交都有假服务端测试。候选回包跳 `details.php` 时按详情页标题 `@待审核` 或详情表 `rowhead` 的“候选种子”标记落 `candidate_pending`，不会误记成正式发布；北洋园候选提交后会把候选种子下回来挂进 qB 以满足“候选期间保持做种”，但状态仍是 `candidate_pending`。回包没有任何候选证据时落“结果未确认”的 `candidate_pending`，不会掉进正式发布分支。覆盖候选门禁放行、普通页拒绝、缺 `waitcheck` 拒绝、`isoffer=1` 候选表单、`waitcheck=0` 覆盖、候选跳转 `offers.php`、候选提示页、候选详情页、无候选证据、`CandidatePending` 回访保持与放行后收尾；简繁体/简繁混排和普通页面不受影响。**`bsend pull` 也读详情页审核标记**：候选/待审/拒绝不会被挂回结果里的 `Verifying` 覆盖，`seeded=false` 时保留原来的 `verifyHash`；`review_hold_and_seeding_outcomes_persist_distinct_cells` 和 `same_hash_pull_keeps_verify_hash_for_next_seed_check` 覆盖。
 - **候选 CLI/GUI**：CLI 解析 `--candidate` 必须带 `--yes`、候选模式进入配置加载、`status` 输出候选待审分组、`audit` 输出候选待审并压掉旧的误判行；GUI 覆盖“候选待审”chip、结果文案矩阵和标签唯一性。真实候选提交走 CLI；GUI 当前只展示候选状态和结果，不提供候选提交按钮。站点侧另有“候选标记只认详情页标题里的 `@待审核`、详情表 `rowhead` 里的‘候选种子’，或明写的‘种子状态为候选’”的反例测试，避免侧边栏/导航的泛字样把正式种误判成候选，也避免把已发布种子详情页里残留的“候选提示”历史评论当成当前候选；`bsend stats` 和 `bsend audit` 各有一条“旧 posted 行被后补 candidate_pending 压掉”的统计口径测试。
 - **CLI 报表**：`sites` 的 JSON 字段、Markdown 表头/竖线转义、人读表头都有真实二进制断言；`stats` 用临时 `auto-audit.jsonl` 证明候选不进正式发种；`cookies` 覆盖已过期、鉴权字段、缺失站点和非法 `--from`；`report` 覆盖空索引提示、站点行和 JSON 落盘。这四组测试不连 qB、不请求外网。
 - **杏坛图床**：CSRF 标签大小写、登录页单双引号 action、`strategy_id` 的 hidden/select、禁用项、属性边界、回包相对地址/`key` 兜底/主机大小写、文件名与 MIME 兜底、简介字段优先级都有断言；`imagebed.rs` 行覆盖从 51.9% 升到 66.2%。
@@ -139,7 +139,7 @@ CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --
 ## 6. 当前缺口
 
 - `qbittorrent.rs`：全量列表已走 `all_torrents()` 分页，50,001 条假服务端用例覆盖；tracker `status` 已能读，但扫描 4 万条种子的批量路径还没逐条核对 status。
-- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 32 + `cli_smoke.rs` 14 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置、`preflight` 缺配置五条退出路径，以及本地假上传页跑完整 `gatecheck --json`（真实配置加载、构造字段、落 `gatecheck.json`）、`audit` 候选统计输出、`sites` 的 JSON/Markdown/人读三种输出、`stats` 的候选排除、`cookies` 的过期/鉴权/缺失站点、`report` 的空索引提示和单条内容报表/JSON；真实站点网络命令仍缺。
+- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 32 + `cli_smoke.rs` 19 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置、`preflight` 缺配置五条退出路径，以及本地假上传页跑完整 `gatecheck --json`（真实配置加载、构造字段、落 `gatecheck.json`）、`audit` 候选统计输出、`sites` 的 JSON/Markdown/人读三种输出、`stats` 的候选排除、`cookies` 的过期/鉴权/缺失站点、`report` 的空索引提示和单条内容报表/JSON；真实站点网络命令仍缺。
 - `bsend-gui`：状态文案、审核配色、配置路径、审阅凭据、结果映射、坏索引快照和 Cookie 文件保护已有 22 条纯状态/文件测试；真实窗口渲染与按钮可用性仍没有自动化。
 - `kimi.rs`：已有“标签页在后台”提示的单测；`prepare_search_page` 的 40 轮等待和真实 Turnstile 回包仍缺，不能把“有提示测试”当成浏览器流程已覆盖。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。

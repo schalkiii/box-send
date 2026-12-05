@@ -3575,8 +3575,19 @@ pub fn pull_published(
         }
         None => {
             log(&format!("拉取目标种：{detail_url}"));
-            let page = tgt.fetch_torrent_page(detail_url)?;
-            tgt.download_torrent(&page, detail_url)?
+            let (page, review) = tgt.fetch_torrent_page_marked(detail_url)?;
+            let data = tgt.download_torrent(&page, detail_url)?;
+            return pull_with_data(
+                cfg,
+                qb,
+                site_id,
+                detail_url,
+                content_key,
+                &data,
+                review,
+                index,
+                log,
+            );
         }
     };
     pull_with_data(
@@ -3586,6 +3597,7 @@ pub fn pull_published(
         detail_url,
         content_key,
         &tdata,
+        None,
         index,
         log,
     )
@@ -3601,6 +3613,7 @@ pub(crate) fn pull_with_data(
     detail_url: &str,
     content_key: Option<&str>,
     tdata: &[u8],
+    review: Option<(ReviewMark, String)>,
     index: &mut ContentIndex,
     log: &mut dyn FnMut(&str),
 ) -> Result<(CoverageStatus, String)> {
@@ -3638,6 +3651,26 @@ pub(crate) fn pull_with_data(
     let status = push_target_torrent(
         cfg, qb, &req, &name, detail_url, tdata, None, member, index, log,
     )?;
+    // 候选种也能下载、也能挂回 qB；做种状态不能盖掉页面上的候选标记，
+    // 否则候选待审会被写成“做种待确认”，回访时看不出它还没过审。
+    if let Some((mark, why)) = review {
+        if !matches!(mark, ReviewMark::Approved) {
+            let seeded = status == CoverageStatus::Reseeded;
+            let out = review_seeding_outcome(
+                index,
+                &req.content_key,
+                site_id,
+                detail_url,
+                mark,
+                &why,
+                seeded,
+                log,
+            )?;
+            if let ReseedOutcome::Duplicate(d) = out {
+                return Ok((d.status, detail_url.to_string()));
+            }
+        }
+    }
     index.save()?;
     Ok((status, detail_url.to_string()))
 }
@@ -4751,6 +4784,7 @@ fn run_reseed_inner(
                 &reported_url,
                 mark,
                 &why,
+                true,
                 log,
             ),
             None => Ok(ReseedOutcome::Posted(reported_url)),
@@ -4768,23 +4802,36 @@ fn run_reseed_inner(
         // `Ok(other) => Posted`，界面写“转种完成”，实际站点还没看见做种。
         Ok(CoverageStatus::Verifying) => {
             if let Some((mark, why)) = &page_mark {
-                log(&format!(
-                    "站点页面标着审核结论（{}：{why}）；本轮还没确认做种，等回访时再记",
-                    mark.label()
-                ));
+                review_seeding_outcome(
+                    index,
+                    &req.content_key,
+                    &req.target_site,
+                    &reported_url,
+                    *mark,
+                    why,
+                    false,
+                    log,
+                )
+            } else {
+                log("发后挂回·尚未确认做种：站上已发布，种子已加入 qB，tracker/校验还没确认；下一轮复核");
+                Ok(ReseedOutcome::PostedVerifying(reported_url))
             }
-            log("发后挂回·尚未确认做种：站上已发布，种子已加入 qB，tracker/校验还没确认；下一轮复核");
-            Ok(ReseedOutcome::PostedVerifying(reported_url))
         }
         Ok(CoverageStatus::Seeding) => {
             if let Some((mark, why)) = &page_mark {
-                log(&format!(
-                    "站点页面标着审核结论（{}：{why}）；本轮格子是 {}，等回访时再记",
-                    mark.label(),
-                    CoverageStatus::Seeding.label()
-                ));
+                review_seeding_outcome(
+                    index,
+                    &req.content_key,
+                    &req.target_site,
+                    &reported_url,
+                    *mark,
+                    why,
+                    true,
+                    log,
+                )
+            } else {
+                Ok(ReseedOutcome::Posted(reported_url))
             }
-            Ok(ReseedOutcome::Posted(reported_url))
         }
         // 当前只有 Seeding 会走到这里。以后新增挂回状态必须在这里显式处理，
         // 不能再用 `Ok(other) => Posted` 把未知结果包成发布成功。

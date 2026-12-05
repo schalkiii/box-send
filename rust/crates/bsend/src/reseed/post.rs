@@ -1174,6 +1174,7 @@ pub(super) fn review_hold_outcome(
 /// 站点让下载、种子也挂回 qB 在做种了，但页面上还标着审核结论（tey：`title="未审"`；
 /// 麒麟：“审核不通过，原因：…”）。做种不受影响，可这条种子留不留得下来要看审核，
 /// 所以格子按审核结论落，等回访收尾。
+#[allow(clippy::too_many_arguments)] // 内部管道：格子写入需要的键、站点、地址、审核结论、做种状态和日志都要显式传入
 pub(super) fn review_seeding_outcome(
     index: &mut ContentIndex,
     key: &str,
@@ -1181,20 +1182,33 @@ pub(super) fn review_seeding_outcome(
     detail_url: &str,
     mark: ReviewMark,
     why: &str,
+    seeded: bool,
     log: &mut dyn FnMut(&str),
 ) -> Result<ReseedOutcome> {
+    let seed_state = if seeded {
+        "种子已挂回 qB 做种"
+    } else {
+        "种子已挂回 qB，做种待确认"
+    };
+    // write_cell 会把格子整个换掉；做种待确认时先把上一步留下的目标种 hash
+    // 取出来，写回后补上，下一轮才有凭据继续核对 tracker。
+    let previous_verify = index
+        .contents
+        .get(key)
+        .and_then(|e| e.coverage.get(site))
+        .and_then(|c| c.verify_hash.clone());
     let (status, note) = match mark {
         ReviewMark::Pending => (
             CoverageStatus::PendingReview,
-            format!("站上已发布，种子已挂回 qB 做种；站点页面还标着“{why}”，等审核结果"),
+            format!("站上已发布，{seed_state}；站点页面还标着“{why}”，等审核结果"),
         ),
         ReviewMark::Candidate => (
             CoverageStatus::CandidatePending,
-            format!("候选已提交，种子已挂回 qB 做种；站点页面还标着“{why}”，等候选审核结果"),
+            format!("候选已提交，{seed_state}；站点页面还标着“{why}”，等候选审核结果"),
         ),
         ReviewMark::Rejected => (
             CoverageStatus::ReviewRejected,
-            format!("站点审核没过：{why}；种子已挂回 qB，仍在做种"),
+            format!("站点审核没过：{why}；{seed_state}"),
         ),
         // 调用前已经把“通过”滤掉了；标着通过就是正常发布完成，格子不动
         ReviewMark::Approved => return Ok(ReseedOutcome::Posted(detail_url.to_string())),
@@ -1208,6 +1222,11 @@ pub(super) fn review_seeding_outcome(
         Some(detail_url.to_string()),
         &note,
     );
+    if !seeded {
+        if let Some(hash) = previous_verify {
+            set_verify_hash(index, key, site, &hash);
+        }
+    }
     index.save()?;
     Ok(ReseedOutcome::Duplicate(DuplicateOutcome {
         mounted: true,

@@ -7060,7 +7060,7 @@ fn review_hold_and_seeding_outcomes_persist_distinct_cells() {
         "source": null,
         "forbidReseed": false
     });
-    let seed = serde_json::json!({ "contents": { "m:held": entry, "m:seed": entry.clone(), "m:ok": entry } });
+    let seed = serde_json::json!({ "contents": { "m:held": entry, "m:seed": entry.clone(), "m:ok": entry.clone(), "m:cand": entry } });
     std::fs::write(&path, seed.to_string()).unwrap();
     let mut index = ContentIndex::load(&path);
     let mut log = |_l: &str| {};
@@ -7096,6 +7096,7 @@ fn review_hold_and_seeding_outcomes_persist_distinct_cells() {
         url,
         ReviewMark::Rejected,
         "审核不通过，原因：缺少海报或截图（图片少于 2 张）",
+        true,
         &mut log,
     )
     .unwrap();
@@ -7107,6 +7108,39 @@ fn review_hold_and_seeding_outcomes_persist_distinct_cells() {
         .as_deref()
         .is_some_and(|n| n.contains("缺少海报或截图")));
 
+    // 候选种子已挂回 qB 但做种还没确认：格子仍是候选待审，不能落成做种待确认
+    write_cell(
+        &mut index,
+        "m:cand",
+        "tjupt",
+        CoverageStatus::Verifying,
+        Some(url.to_string()),
+        "校验到 100%，tracker 还没回包",
+    );
+    set_verify_hash(&mut index, "m:cand", "tjupt", "cand-hash");
+    let out = review_seeding_outcome(
+        &mut index,
+        "m:cand",
+        "tjupt",
+        url,
+        ReviewMark::Candidate,
+        "@待审核",
+        false,
+        &mut log,
+    )
+    .unwrap();
+    assert_eq!(out.audit_result(), "candidate_pending");
+    let cell = &index.contents["m:cand"].coverage["tjupt"];
+    assert_eq!(cell.status, CoverageStatus::CandidatePending);
+    assert_eq!(cell.verify_hash.as_deref(), Some("cand-hash"));
+    assert!(
+        cell.note
+            .as_deref()
+            .is_some_and(|n| n.contains("候选") && n.contains("做种待确认")),
+        "{:?}",
+        cell.note
+    );
+
     // 页面标着“通过”＝正常发布完成：返回已发布，格子不动
     let out = review_seeding_outcome(
         &mut index,
@@ -7115,6 +7149,7 @@ fn review_hold_and_seeding_outcomes_persist_distinct_cells() {
         url,
         ReviewMark::Approved,
         "通过",
+        true,
         &mut log,
     )
     .unwrap();

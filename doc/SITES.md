@@ -766,6 +766,22 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **北洋园候选入口没有新的真实提交**：tjupt 当前草稿仍只有 Poirot 294GB、周星驰合集两条超大条目；254GB 级别的上传此前已有 5 分钟空回包记录，不拿它们试候选。显式候选页抓取和 `isoffer=1` 字段构造已由单测覆盖，等有合适的小体量剧集草稿再真发；654512 仍是候选待审，不能写成正式发布。
 
+### 2.29 2026-12-05 晚：ITZMX、hdfans 继续补发，候选/待审状态不再被挂回覆盖
+
+这一轮挑低发种站的小体积新种继续真发，同时用新编译的二进制验证“候选/待审状态写回”修复。三条新种都按 pieces + 文件清单核对后挂回 qB，校验 100%；tracker 都还没回包，不能写“站点已确认做种”。
+
+| 站点 | 新种 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| itzmx | [13197](https://pt.itzmx.com/details.php?id=13197)《十二怒汉 12 Angry Men》 | 已发布，做种待确认 | 14.6GiB；标题 `12 Angry Men 1957 1080p BluRay x264 FLAC-DON`；源 hdfans 10269；1 张海报 + 3 张本机截图；目标 hash `5a528ccb…`，构造 `201e0210…`，站点改写标题/hash，pieces 和文件清单一致；覆盖 `published_checking_seed` |
+| hdfans | [288747](http://hdfans.org/details.php?id=288747)《天才瑞普利 The Talented Mr. Ripley》 | 已发布，等审核 | 13.0GiB；标题 `The Talented Mr Ripley 1999 1080p BluRay x265 10bit DTS-HD MA 5.1-BeiTai`；源 ptcafe 571；3 张 pixhost 图；目标 hash `273498d1…`，构造 `c75970ba…`；上传回包未识别，按名称+总大小找到 288747；页面标 `title="未审"`；旧二进制先写成 `published_checking_seed`，新二进制回访已纠正为 `published_awaiting_review`，note 写“仍在做种” |
+| hdfans | [288748](http://hdfans.org/details.php?id=288748)《马耳他之鹰 The Maltese Falcon》 | 已发布，等审核/做种待确认 | 4.71GiB；标题 `The Maltese Falcon 1941 1080p BluRay x265 10bit MNHD-FRDS`；源 1ptba 42845；源简介唯一图不可用，`--auto-images` 从本地视频抽 1 张海报 + 4 张截图并上传 pixhost；目标 hash `d32910cc…`，构造 `7307bb19…`，站点改写标题/hash；页面标 `title="未审"`；覆盖 `published_awaiting_review`，note 写“种子已挂回 qB，做种待确认”，`verifyHash` 保留 `d32910cc…` |
+
+**候选/待审状态写回的现场验证**：hdfans 288747、288748 都是“页面标未审、qB 校验 100%、tracker 还没回包”。旧逻辑会在挂回时按 `Verifying` 写成 `published_checking_seed`，把审核状态盖掉；新逻辑在挂回阶段读详情页审核标记，候选写 `candidate_pending`、未审写 `published_awaiting_review`、拒绝写 `published_review_rejected`，并保留 `verifyHash`。288748 的覆盖记录正是 `published_awaiting_review` + “做种待确认” + `verifyHash`，说明这条链路已按预期工作。北洋园 655183、655185 的覆盖记录也已人工纠正为 `candidate_pending`，候选期间保持做种。
+
+**一次误操作和 CLI 提示修正**：`reseed --draft 31 --yes` 没带 `--site itzmx`，草稿序号落到全局列表第 31 条，实际处理的是 Mad Men S01-S07 → tjupt [356456](https://www.tjupt.org/details.php?id=356456)。程序判重命中 tjupt 已有同分片，把目标种加入 qB 做辅种，没有上传；审计落 `skipped_duplicate`，覆盖 `published_checking_seed`，qB `progress=1`、单 tracker、`status=1`。这是合法辅种，但不是本轮目标。CLI 现在按站列草稿时提示 `bsend reseed --site <site> --draft N`；真实发种优先用 `--only <名称片段>`，避免站点列表序号和全局列表序号混用。
+
+**低发种站阻塞（本轮复核）**：gtk、muxuege 草稿仍只有 Poirot S01-S13、Mad Men S01-S07、Lost S01-S06 这类多季合集，站规只允许整季打包，不发；haoxue 回访只选出 1 条仍在等审核，没有审完可挂回的条目；UBits《绝世天劫》已有两次 `Disallowed Content Detected`，不再重发；ITZMX《An Inspector Calls》源页标“禁转”且 `standard_sel` 未选，预检阻断。hdfans 站内搜索接口已从 502 恢复 200，Ripley 和 Maltese 两条因此能完成目标站判重。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。

@@ -717,10 +717,15 @@ pub(super) fn cmd_reseed(
         return Ok(());
     }
     if draft.is_none() && only.is_none() {
-        print_draft_list(
-            &candidates,
-            "`bsend reseed --draft N` 审阅第 N 条，加 `--yes` 真提交：",
-        );
+        // 按站点筛选时序号只在该站列表里有效；提示里带上同一站，避免复制命令后
+        // 落到全局列表的第 N 条，发到别的站。
+        let hint = match site.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => {
+                format!("`bsend reseed --site {s} --draft N` 审阅第 N 条，加 `--yes` 真提交：")
+            }
+            None => "`bsend reseed --draft N` 审阅第 N 条，加 `--yes` 真提交：".to_string(),
+        };
+        print_draft_list(&candidates, &hint);
         return Ok(());
     }
     let d = pick_draft(&candidates, draft, only)?;
