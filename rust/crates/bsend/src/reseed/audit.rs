@@ -241,6 +241,10 @@ pub(super) fn candidate_only_notice(page: &str) -> Option<&'static str> {
         || page.contains("不支援直接發布")
         || page.contains("不支援直接发布")
         || page.contains("不支持直接發布")
+        // tjupt 的单独候选表单：页面标题“添加候选”，提交地址 `takeupload.php?isoffer=1`。
+        // 这不是“上传后可能进候选”的普通页，而是明确的候选入口。
+        || page.contains("<h1>添加候选</h1>")
+        || page.contains("takeupload.php?isoffer=1")
     {
         Some("站点提示当前账号不能直接发布，提交会进入候选区等待审核；自动发种不能把候选回包当正式发布，真发前先人工核对")
     } else {

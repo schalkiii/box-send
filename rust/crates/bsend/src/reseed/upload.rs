@@ -3,7 +3,7 @@
 use super::*;
 
 pub fn prepare_upload(target: &NexusPhp, info: &ReleaseInfo) -> Result<PreparedUpload> {
-    prepare_upload_inner(None, target, info)
+    prepare_upload_inner(None, target, info, false)
 }
 
 /// 带配置的上传准备。SPA 站需要配置里的接口地址/Cookie 拉分类和 facet；
@@ -13,18 +13,56 @@ pub fn prepare_upload_with_config(
     target: &NexusPhp,
     info: &ReleaseInfo,
 ) -> Result<PreparedUpload> {
-    prepare_upload_inner(Some(cfg), target, info)
+    prepare_upload_inner(Some(cfg), target, info, false)
+}
+
+/// 候选入口的上传准备。tjupt 的候选表单在 `upload.php?isoffer=1`，
+/// 提交地址是 `takeupload.php?isoffer=1`；其他站没有这个页面时回退普通上传页。
+pub fn prepare_upload_candidate_with_config(
+    cfg: &Config,
+    target: &NexusPhp,
+    info: &ReleaseInfo,
+) -> Result<PreparedUpload> {
+    prepare_upload_inner(Some(cfg), target, info, true)
+}
+
+/// 抓站点单独的候选表单（tjupt 的 `upload.php?isoffer=1`）。
+/// 只有页面确实是静态上传表单、提交地址带 `isoffer=1` 时才认；
+/// 其他站没有这个入口就回退普通上传页，避免把普通页强行当候选页。
+fn fetch_candidate_upload_page(target: &NexusPhp) -> Option<(String, Url)> {
+    let candidate_url = resolve_url("upload.php?isoffer=1", &target.base);
+    let (html, final_url) = target
+        .fetch_html_with_url(&candidate_url, target.base.as_str())
+        .ok()?;
+    if classify_upload_page(&html) != UploadPageKind::StaticForm {
+        return None;
+    }
+    let action = form_action(&html, &target.base).ok().flatten()?;
+    if !action.to_ascii_lowercase().contains("isoffer=1") {
+        return None;
+    }
+    Some((html, final_url))
 }
 
 fn prepare_upload_inner(
     cfg: Option<&Config>,
     target: &NexusPhp,
     info: &ReleaseInfo,
+    candidate: bool,
 ) -> Result<PreparedUpload> {
-    let form_url = resolve_url("upload.php", &target.base);
-    let (form_html, final_form_url) = target
-        .fetch_html_with_url(&form_url, target.base.as_str())
-        .context("抓目标站上传表单失败")?;
+    let normal_url = resolve_url("upload.php", &target.base);
+    let (form_html, final_form_url) = if candidate {
+        match fetch_candidate_upload_page(target) {
+            Some(page) => page,
+            None => target
+                .fetch_html_with_url(&normal_url, target.base.as_str())
+                .context("抓目标站上传表单失败")?,
+        }
+    } else {
+        target
+            .fetch_html_with_url(&normal_url, target.base.as_str())
+            .context("抓目标站上传表单失败")?
+    };
     let form_url = final_form_url.to_string();
     let kind = classify_upload_page(&form_html);
     if kind == UploadPageKind::SpaApi {
@@ -280,15 +318,27 @@ pub fn submit_upload_candidate_with_config(
 }
 
 pub(super) fn candidate_fields(prep: &PreparedUpload) -> Result<Vec<(String, String)>> {
-    if !form::form_has(&prep.form_html, "waitcheck") {
-        bail!("[candidate] 上传页没有 waitcheck 复选框，不能走候选提交");
-    }
+    // 两种候选入口：
+    // 1. 普通上传页带 `waitcheck` 复选框（audiences 等），勾上才进候选；
+    // 2. tjupt 单独的候选表单 `upload.php?isoffer=1`，提交地址本身带 `isoffer=1`，
+    //    没有 waitcheck 复选框，不能再按第 1 种硬要复选框。
     let mut fields = prep.fields.clone();
-    match fields.iter_mut().find(|(name, _)| name == "waitcheck") {
-        Some((_, value)) => *value = "1".to_string(),
-        None => fields.push(("waitcheck".to_string(), "1".to_string())),
+    if form::form_has(&prep.form_html, "waitcheck") {
+        match fields.iter_mut().find(|(name, _)| name == "waitcheck") {
+            Some((_, value)) => *value = "1".to_string(),
+            None => fields.push(("waitcheck".to_string(), "1".to_string())),
+        }
+        return Ok(fields);
     }
-    Ok(fields)
+    if is_offer_candidate_form(prep) {
+        return Ok(fields);
+    }
+    bail!("[candidate] 上传页既没有 waitcheck 复选框，也不是 isoffer=1 候选表单，不能走候选提交")
+}
+
+fn is_offer_candidate_form(prep: &PreparedUpload) -> bool {
+    prep.action.to_ascii_lowercase().contains("isoffer=1")
+        || prep.form_url.to_ascii_lowercase().contains("isoffer=1")
 }
 
 fn submit_form_upload(

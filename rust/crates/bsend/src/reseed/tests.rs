@@ -1201,6 +1201,48 @@ fn official_preview_candidate_blocks_before_takeupload() {
 }
 
 #[test]
+fn candidate_prepare_uses_tjupt_isoffer_page() {
+    let server = MockServer::start(|method, path| {
+        match (method, path) {
+        ("GET", "/upload.php?isoffer=1") => raw_http_response(
+            200,
+            r#"<html><body><h1>添加候选</h1><form method="post" action="takeupload.php?isoffer=1" enctype="multipart/form-data"><input type="file" name="file"><textarea name="descr"></textarea></form></body></html>"#
+                .as_bytes(),
+        ),
+        _ => raw_http_response(404, b"not found"),
+    }
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "tjupt",
+        "北洋园",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let info = ReleaseInfo {
+        name: "The Fall 2006".into(),
+        descr: "简介".into(),
+        ..Default::default()
+    };
+
+    let prep = prepare_upload_candidate_with_config(&test_config(), &target, &info)
+        .expect("应抓到 isoffer=1 候选表单");
+
+    assert!(
+        prep.form_url.contains("upload.php?isoffer=1"),
+        "{}",
+        prep.form_url
+    );
+    assert!(
+        prep.action.contains("takeupload.php?isoffer=1"),
+        "{}",
+        prep.action
+    );
+    assert!(prep.form_html.contains("<h1>添加候选</h1>"));
+}
+
+#[test]
 fn candidate_submit_requires_waitcheck_checkbox() {
     let server = MockServer::start(|_, _| raw_http_response(200, b"posted"));
     let target = crate::sites::nexusphp::NexusPhp::new(
@@ -1224,6 +1266,62 @@ fn candidate_submit_requires_waitcheck_checkbox() {
     .expect_err("没有 waitcheck 复选框不能走候选提交");
     assert!(format!("{error:#}").contains("waitcheck"), "{error:#}");
     assert_eq!(server.post_count(), 0, "缺候选复选框时不能发任何 POST");
+}
+
+#[test]
+fn candidate_submit_accepts_tjupt_isoffer_form_without_waitcheck() {
+    // tjupt 的候选入口是单独页面 `upload.php?isoffer=1`，提交地址本身带
+    // `isoffer=1`，没有 waitcheck 复选框；不能按 audiences 的复选框规则拒绝。
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/takeupload.php?isoffer=1") => {
+            redirect_http_response(303, "/details.php?id=654512&uploaded=1")
+        }
+        ("GET", "/details.php?id=654512&uploaded=1") => raw_http_response(
+            200,
+            "<html><body><h1 class=\"pagetitle\"><span>@待审核</span>-[美国][坠落]</h1>\
+             <table><tr><td class=\"rowfollow\"><br />候选提示：<br />\
+             发布者在当前分类下已发布的现存种子不足3个</td></tr></table></body></html>"
+                .as_bytes(),
+        ),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "tjupt",
+        "北洋园",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_url = format!("{}/upload.php?isoffer=1", server.base);
+    prep.action = format!("{}/takeupload.php?isoffer=1", server.base);
+    prep.form_html = r#"<html><body><h1>添加候选</h1><form method="post" action="takeupload.php?isoffer=1" enctype="multipart/form-data"><input type="file" name="file"><textarea name="descr"></textarea></form></body></html>"#.into();
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("isoffer=1 候选表单必须能提交");
+
+    assert!(up.candidate, "必须标记为候选提交：{up:?}");
+    assert!(!up.duplicate && !up.uncertain, "{up:?}");
+    assert_eq!(
+        up.detail_url.as_deref(),
+        Some(format!("{}/details.php?id=654512&uploaded=1", server.base).as_str())
+    );
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| r.contains("POST /takeupload.php?isoffer=1")),
+        "{:?}",
+        server.requests()
+    );
 }
 
 #[test]
@@ -2924,6 +3022,12 @@ fn candidate_only_notice_is_reported_without_guessing_waitcheck() {
         candidate_only_notice("您的等級還不支援直接發布，本次發種會進入候選區等待審核").is_some()
     );
     assert!(candidate_only_notice("当前账号不支持直接發布，提交后進入候選區").is_some());
+    // tjupt 的候选页标题是“添加候选”，提交地址带 isoffer=1；没有这句“进入候选区”提示。
+    assert!(candidate_only_notice("<h1>添加候选</h1>").is_some());
+    assert!(candidate_only_notice(
+        r#"<form action="takeupload.php?isoffer=1"><input type="file" name="file"></form>"#
+    )
+    .is_some());
     assert!(candidate_only_notice("普通上传页").is_none());
 }
 
