@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Fixed — UBits 简介缺海报被退（2026-12-06）
+
+- UBits 383138《天才瑞普利》只放 3 张截图，被管理员退“保持做种到完成出种；缺海报图，帮你改了，后续可以参考这个格式”。UBits 的海报是简介里的 `[ptgen]https://movie.douban.com/subject/<id>/[/ptgen]` 在详情页渲染出来的，不是独立的 `<img>` 字段；管理员改后的编辑页就是 `[quote] + [ptgen] + 3 张 pixhost 截图`。
+- 源页有豆瓣 id 时，`reseed/form.rs` 的 `rewrite_ubits_ptgen_descr` 会把简介整理成“转载/制作声明 + `[ptgen]` + 截图”，保留已有 ptgen，删掉重复的 `◎` 字段和剧情；`image_split_counts` 把 ptgen 记 1 张海报，简介里的 `[img]` 全算截图。
+- `SiteRules` 新增 `require_ptgen`，`rules_for("ubits")` 默认打开；`G3 豆瓣海报` 只在源页有豆瓣 id 时要求 ptgen，没有豆瓣条目的内容仍按“海报 + 3 张截图”的图片下限判断。UBits 图片下限改为 3 张截图 + 1 张海报。
+- 删图后遗留的连续空行会压成一个空行，不再把一张死图剪掉后留一长串空白。
+- 383138 覆盖记录补上“缺海报图，管理员已帮改成 ptgen 格式”，状态仍是 `published_review_rejected`，qB 继续做种等完成/复审，不重发、不私信。
+- 全量 Rust 测试 933 条（核心库 797、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 32、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 候选/待审状态挂回时被覆盖（2026-12-05）
 
 - `bsend pull` 现在读详情页的审核标记：候选种、未审种、被拒种挂回 qB 后仍分别记 `candidate_pending` / `published_awaiting_review` / `published_review_rejected`，不再被挂回结果的 `Verifying` 改写成“做种待确认”；做种是否确认只写进 note，原来的 `verifyHash` 保留，下一轮还能继续核对 tracker。

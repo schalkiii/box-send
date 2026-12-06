@@ -276,6 +276,11 @@ impl CoverageSettings {
             // Encode 合集被管理员按“禁转合集”删除，这条必须由代码硬拦。
             rules.collection_untouched_only = Some(true);
         }
+        if site == "ubits" {
+            // UBits 的海报由简介 `[ptgen]` 豆瓣标签渲染；只放截图会被审核
+            // 以“缺海报图”退回（383138 现场，管理员明确要求参考 ptgen 格式）。
+            rules.require_ptgen = Some(true);
+        }
         if rules.category_rules.is_empty() {
             rules.category_rules = crate::gates::category_rules_default(site);
         }
