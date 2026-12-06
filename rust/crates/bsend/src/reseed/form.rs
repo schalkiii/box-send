@@ -922,6 +922,14 @@ fn fill_city13_quality_fields(
             }
         }
     }
+    // 制作组默认「请选择一项」；源组不是站内组时选 Other，不能留 0。
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按城市 13 规则选「Other」（源组不在站内）"));
+        }
+    }
 }
 
 /// 只填当前为空/0 的同前缀下拉；选项文案必须真实存在。
