@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 城市 13 标题地区顺序与制作组 Other（2026-12-06）
+
+- 城市 13 的实站标题把地区放在片源前（`1080p USA Blu-ray AVC ...`），`normalize_title_for_site` 里的 `longpt_region_before_source` 改名为 `region_before_source`，对 `longpt` 和 `city13` 都执行；通用“分辨率 → 片源 → 地区”顺序不再套到这两站。
+- 城市 13 上传页的 `team_sel[4]` 默认是 `0`（请选择一项）；`fill_city13_quality_fields` 在字段为空或 0、选项里有 `Other` 时回填，不再把制作组留空。
+- 新增 `city13_fills_other_team_when_group_not_listed`，原 LongPT 标题测试扩成 `longpt_and_city13_move_region_before_source`；全量 Rust 测试 934 条（核心库 798、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 32、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 真实发布：城市 13 连发五条（《鬼妈妈》BD50 88900、《苦月亮》原盘 88901、《下一个素熙》法国版原盘 88902、《Liar Game》S01 4K 88903、《怪宴》DIY 原盘 88904），青蛙《Liar Game》S01 4K 209982，HDVideo《广告狂人》S01-S07 79604；七条都挂回 qB 校验 100%，站点页面仍“未审”，覆盖记 `published_awaiting_review`。
+
 ### Fixed — UBits 简介缺海报被退（2026-12-06）
 
 - UBits 383138《天才瑞普利》只放 3 张截图，被管理员退“保持做种到完成出种；缺海报图，帮你改了，后续可以参考这个格式”。UBits 的海报是简介里的 `[ptgen]https://movie.douban.com/subject/<id>/[/ptgen]` 在详情页渲染出来的，不是独立的 `<img>` 字段；管理员改后的编辑页就是 `[quote] + [ptgen] + 3 张 pixhost 截图`。

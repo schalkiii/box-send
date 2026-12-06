@@ -308,7 +308,7 @@ pwsh scripts/live-smoke.ps1 -SkipFollowup
 **第一层：站点规则和账号状态**
 
 - 当前账号等级能不能发、今天在不在发布窗口（gtk 的 User 只能周六 12:00–周日 23:59；LongPT 也只限周末，但带有效登录态时 `upload.php` 有 `takeupload.php` 真表单，2026-11-29 已真发 [51416](https://longpt.org/details.php?id=51416)，不再按 `no-form` 中止；LongPT 还要看标签：60fps 勾「高帧」、HDR 勾「HDR」、豆瓣 8 分以上勾「高分」；51416 漏「高分」被退审，补标签后站点自动重审，08:15 页面已无审核标记、同伴表看到做种、覆盖 `reseeded`）。
-- LongPT 标题按站点习惯把地区放在片源前（`Coraline 2009 1080p USA Blu-ray …`），程序用 `longpt_region_before_source` 只对该站生效；别直接把通用顺序套上去。
+- LongPT、城市 13 的标题按站点习惯把地区放在片源前（`Coraline 2009 1080p USA Blu-ray …`），程序用 `region_before_source` 只对 `longpt` 和 `city13` 生效；别直接把通用顺序套上去。城市 13 的 `team_sel[4]` 留空或 0 时会回填 `Other`，不能留“请选择一项”。
 - 目标站要哪些字段和图片：海报/截图是独立字段还是简介图，最低几张，是否必须 MediaInfo、IMDb/豆瓣/TMDB 链接、中字/Remux/方舟等标签。
 - 站内先搜同片、同剧、同版本：`existed=1` 是“站上已有同 `info hash`”，不是“这次新发”；同名不同总大小、不同集数、不同编码/音频版本要按“其他版本可发”判断，不能只凭标题像就跳过。
 - 站点搜索可能不完整：sbpt 搜 `Ghajini` 没结果，但 21785 确实存在；搜不到不能当成没有。

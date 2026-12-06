@@ -782,6 +782,26 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **低发种站阻塞（本轮复核）**：gtk、muxuege 草稿仍只有 Poirot S01-S13、Mad Men S01-S07、Lost S01-S06 这类多季合集，站规只允许整季打包，不发；haoxue 回访只选出 1 条仍在等审核，没有审完可挂回的条目；UBits《绝世天劫》已有两次 `Disallowed Content Detected`，不再重发；ITZMX《An Inspector Calls》源页标“禁转”且 `standard_sel` 未选，预检阻断。hdfans 站内搜索接口已从 502 恢复 200，Ripley 和 Maltese 两条因此能完成目标站判重。
 
+### 2.30 2026-12-06 城市 13 连发五条，青蛙、HDVideo 各一条
+
+这一轮把城市 13 的标题地区顺序和制作组 `Other` 回填补进程序，然后连续真发五条；另在青蛙、HDVideo 各发一条同源内容。七条都从 qB 导出源种、改写目标站专属 `info.source` 后上传，站点改写标题或 hash 的，均按 pieces 指纹和文件清单核对通过后挂回 qB，校验 100%。站点页面都还标着“未审”，覆盖统一记 `published_awaiting_review`。
+
+| 站点 | 新种 | 内容/字段 | qB hash | 当前状态 |
+| --- | --- | --- | --- | --- |
+| 城市 13 city13 | [88900](https://13city.org/details.php?id=88900) | 《鬼妈妈 Coraline》BD50；`Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE`；43.71GB；`type=405` 动漫、`medium_sel=1` Blu-ray、`codec_sel=1` AVC、`audiocodec_sel=3` DTS-HD、`processing_sel=6` 欧美、`team_sel=11` Other；4 图 | `c8db2ef44a4c3c2cf3e21bdb2a283c8c5cf535bd` | 上传回包 HTTP 200 未识别，按名称+总大小站内命中 88900；站点改写 `info.source` 和 hash，pieces/文件清单一致；页面 `未审`，做种 1 / 下载 3 |
+| 城市 13 city13 | [88901](https://13city.org/details.php?id=88901) | 《苦月亮 Bitter Moon》原盘；`Bitter Moon 1992 1080p ESP Blu-ray AVC DTS-HD MA 2.0`；40.17GB；电影、Blu-ray、AVC、DTS-HD、欧美、Other；4 图 | `b1d8f60fb10f31c24212eb418e48840e2f4bd518` | 上传回包未识别，站内命中 88901；挂回校验 100%；页面 `未审`，做种 1 / 下载 3 |
+| 城市 13 city13 | [88902](https://13city.org/details.php?id=88902) | 《下一个素熙 About Kim Sohee》法国版原盘；源题 `Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro`，站点实际种名 `About.Kim.Sohee.2022.MULTi.COMPLETE.FR.BLURAY-Psaro`；5 张本机截图、无海报；电影、Blu-ray、DTS-HD、韩国、Other | `6b745643ac1efd0aa1ec8ef20ba0ddc44c558b6d` | 上传回包未识别，站内命中 88902；pieces/文件清单一致；页面 `未审`，做种 1 / 下载 3 |
+| 城市 13 city13 | [88903](https://13city.org/details.php?id=88903) | 《Liar Game》S01 4K；`Liar Game S01 2007 2160p WEB-DL H.264 AAC-ADWeb`；剧集、WEB-DL、AVC、4K、AAC、日本、ADWeb；7 图 | `8f483c4b809aaa6923d4d7174cd48b32c9b8ee9a` | 上传回包未识别，站内命中 88903；页面 `未审`，做种 1 / 下载 3 |
+| 城市 13 city13 | [88904](https://13city.org/details.php?id=88904) | 《怪宴 Murder by Death》DIY 原盘；`Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome`；电影、Blu-ray、AVC、DTS-HD、欧美、Other；4 图 | `de99faf8c06cbecbafbfb8fcb1c3a6e70634e7d0` | 上传回包未识别，站内命中 88904；页面 `未审`，做种 1 / 下载 0 |
+| 青蛙 qingwa | [209982](https://qingwapt.com/details.php?id=209982) | 《Liar Game》S01 4K；`Liar Game S01 2007 2160p WEB-DL H.264 AAC-ADWeb`；7 图 posterFirst；标签「中字/完结」 | `bc975c5234b37fe68470eaa01f2867a2b152302d` | 上传回包“发布成功（跳转详情页）”；站点改写 `info.source`/标题，pieces/文件清单一致；页面 `未审`，做种待确认 |
+| HDVideo hdvideo | [79604](https://hdvideo.top/details.php?id=79604) | 《广告狂人》S01-S07；`Mad Men S01-S07 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS`；剧集、Encode、HEVC、1080p、DD/AC3；14 图；标签「完结/中字」、地区/剧情档 | `ad5d09a89947425d66722dbcc0268b55a4810d6b` | 上传回包“发布成功”；站点改写 `info.source`/标题，pieces/文件清单一致；页面 `未审`，做种待确认 |
+
+**城市 13 代码修复**：`normalize_title_for_site` 里的 `longpt_region_before_source` 改名为 `region_before_source`，对 `longpt` 和 `city13` 都把地区移到片源前；`fill_city13_quality_fields` 在 `team_sel` 为空或 0、选项含 `Other` 时回填 `Other`，不再留“请选择一项”。新增 `city13_fills_other_team_when_group_not_listed`，并把原 LongPT 标题测试扩成两站共用。
+
+**qB tracker 仍是 1**：五条城市 13 新种在 qB 里都是 `stalledUP`、`progress=1`、上传 0，tracker `status=1`（未联系），`reannounce`、暂停再恢复、强制做种都没有让 qB 发出 announce。直接用 `https://tracker.13city.org/announce.php?passkey=<...>` 按各目标 hash、端口 44091、`left=0` 手工报到，tracker 返回成功 bencode，随后站点详情页五条都显示 1 个做种者。只能写“站点已见 1 个做种者（手工 announce），qB tracker 仍 1”，不能写成 tracker 已确认。
+
+**没发成的**：城市 13《妇女参政论者》站内已有 `Suffragette 2015 1080p Blu-ray AVC TrueHD 7.1-lullabyevil`（21.91GB，中字），同片同分辨率原盘、不同音轨/DIY 字幕，判为重复；4K《绿里奇迹》草稿的源 URL 指向 1ptba 60441，实际页是 1080p CMCT，审阅输出 1080p 且地区误选日本，源页映射错误，未发；HDTime《妇女参政论者》审阅通过但判重时站点回“访问过于频繁”，无法确认是否已有，未发；Cyanbug《伪装者》审阅通过但标题没有年份、只有 3 张图，暂未提交。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。

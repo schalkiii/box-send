@@ -3842,16 +3842,18 @@ fn reorder_release_title_keeps_group_after_split_audio_tail() {
 }
 
 #[test]
-fn longpt_moves_region_before_source() {
+fn longpt_and_city13_move_region_before_source() {
     // 实站标题：Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE。
-    // 通用重排会先排片源再排地区；LongPT 这一站要把地区挪回片源前。
-    assert_eq!(
-        normalize_title_for_site(
-            "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE",
-            "longpt"
-        ),
-        "Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE"
-    );
+    // 通用重排会先排片源再排地区；LongPT、13City 要把地区挪回片源前。
+    for site in ["longpt", "city13"] {
+        assert_eq!(
+            normalize_title_for_site(
+                "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE",
+                site
+            ),
+            "Coraline 2009 1080p USA Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE"
+        );
+    }
     // 地区本来就在片源前时不动；其他站也不跟着改。
     assert_eq!(
         normalize_title_for_site(
@@ -6028,6 +6030,25 @@ fn city13_fills_region_in_processing_field() {
             .find(|(n, _)| n == "processing_sel[4]")
             .map(|(_, v)| v.as_str()),
         Some("6")
+    );
+}
+
+#[test]
+fn city13_fills_other_team_when_group_not_listed() {
+    let info = ReleaseInfo {
+        name: "Coraline.2009.1080p.USA.Blu-ray.AVC.DTS-HD.MA.5.1-PIXELPOLICE".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="text" name="name" value="">
+<select name="team_sel[4]"><option value="0">请选择一项</option><option value="6">FRDS</option><option value="11">Other</option></select>
+</form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "city13");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "team_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("11")
     );
 }
 

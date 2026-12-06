@@ -1006,9 +1006,9 @@ fn space_ma_audio_tail(name: &str) -> String {
     out
 }
 
-/// LongPT 的实站标题把地区写在片源前：`1080p USA Blu-ray AVC ...`。
-/// 通用重排按“分辨率 → 片源 → 地区”排，到了这个站再把地区挪回片源前。
-fn longpt_region_before_source(name: &str) -> String {
+/// LongPT、13City 的实站标题把地区写在片源前：`1080p USA Blu-ray AVC ...`。
+/// 通用重排按“分辨率 → 片源 → 地区”排，到了这些站再把地区挪回片源前。
+fn region_before_source(name: &str) -> String {
     let Some(sep) = release_title_separator(name) else {
         return name.to_string();
     };
@@ -1033,8 +1033,8 @@ fn longpt_region_before_source(name: &str) -> String {
 /// 大小写（`Blu-ray`/`Blu-Ray`/`BLU-RAY`/`blu-ray`）、连字符/空格（`Blu ray`）、
 /// 无分隔（`BLURAY`）变体都归一到 `BluRay`。
 fn normalize_title_for_site(name: &str, site_id: &str) -> String {
-    if site_id == "longpt" {
-        return longpt_region_before_source(name);
+    if site_id == "longpt" || site_id == "city13" {
+        return region_before_source(name);
     }
     if site_id != "qingwa" {
         return name.to_string();
