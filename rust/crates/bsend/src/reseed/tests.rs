@@ -4126,6 +4126,16 @@ fn prune_dead_images_keeps_reachable_only() {
 }
 
 #[test]
+fn prune_dead_images_collapses_blank_lines_left_behind() {
+    // UBits Armageddon 现场：源简介 21 张图，17 张被判死图，剪完只剩一长串空行
+    let html = "[img]https://ok/1.jpg[/img]\n\n[img]https://dead/2.jpg[/img]\n\n\n\n[img]https://dead/3.jpg[/img]\n\n\n\n[img]https://ok/4.jpg[/img]";
+    let (out, n) = prune_dead_images_with(html, &mut |u| u.contains("ok"));
+    assert_eq!(n, 2);
+    assert!(!out.contains("\n\n\n"), "空行没有压缩：{out:?}");
+    assert!(out.contains("ok/1.jpg") && out.contains("ok/4.jpg"));
+}
+
+#[test]
 fn prune_known_hotlink_and_imgur_even_when_probe_says_ok() {
     let html = r#"正文<img src="https://hdsky.me/a.jpg"><img src="https://i.imgur.com/b.jpg"><img src="https://img3.pixhost.to/images/1/c.jpg">"#;
     let (out, n) =
@@ -6308,6 +6318,120 @@ fn image_split_counts_poster_first_rest_screenshots() {
         spa: None,
     };
     assert_eq!(image_split_counts(&prep2), (1, 2));
+}
+
+#[test]
+fn image_split_counts_treats_ptgen_as_poster() {
+    // UBits：ptgen 渲染海报，3 张 [img] 全是截图；不能把第一张截图误算海报
+    let prep = PreparedUpload {
+        action: "https://x/takeupload.php".into(),
+        form_url: "https://x/upload.php".into(),
+        fields: vec![(
+            "descr".into(),
+            "[ptgen]https://movie.douban.com/subject/1295045/[/ptgen]\n[img]https://a/1.jpg[/img]\n[img]https://a/2.jpg[/img]\n[img]https://a/3.jpg[/img]"
+                .into(),
+        )],
+        picked_tags: vec![],
+        tag_warn: None,
+        select_notes: vec![],
+        required_gaps: vec![],
+        form_html: "<html><body><form></form></body></html>".into(),
+        poster_field: None,
+        screenshot_field: None,
+        spa: None,
+    };
+    assert_eq!(image_split_counts(&prep), (1, 3));
+}
+
+#[test]
+fn ubits_descr_rewritten_to_ptgen_keeps_quote_and_screenshots() {
+    let info = ReleaseInfo {
+        name: "The Talented Mr Ripley 1999 1080p BluRay x265 10bit DTS-HD MA 5.1-BeiTai".into(),
+        subtitle: String::new(),
+        descr: "[quote]\n[b]转自BeiTai，感谢原制作者发布。[/b]\n[/quote]\n\n◎译　　名　天才瑞普利\n◎片　　名　The Talented Mr. Ripley\n\n◎简　　介\n\n剧情正文。\n\n[img]https://a/1.jpg[/img]\n[img]https://a/2.jpg[/img]\n[img]https://a/3.jpg[/img]".into(),
+        mediainfo: String::new(),
+        imdb: Some("tt0134119".into()),
+        douban: Some("1295045".into()),
+        tmdb: None,
+        completed_hint: false,
+        repost: RepostPolicy::Allowed,
+    };
+    let mut fields = vec![("descr".to_string(), info.descr.clone())];
+    rewrite_ubits_ptgen_descr(&mut fields, &info);
+    let got = &fields[0].1;
+    assert!(got.contains("[quote]")); // 转载引用保留
+    assert!(got.contains("[ptgen]https://movie.douban.com/subject/1295045/[/ptgen]"));
+    assert!(!got.contains("◎译　　名")); // 豆瓣字段交给 ptgen，不能重复
+    assert!(!got.contains("剧情正文")); // 剧情也交给 ptgen
+    assert_eq!(got.matches("[img]").count(), 3); // 3 张截图都保留
+    assert!(got.find("[ptgen]").unwrap() < got.find("[img]").unwrap());
+    assert!(
+        got.find("[quote]").unwrap() < got.find("[ptgen]").unwrap(),
+        "转种声明应排在 ptgen 前：{got}"
+    );
+    // 已有 ptgen 的简介（管理员改过的）不再重复插入
+    let mut fields2 = vec![("descr".to_string(), got.clone())];
+    rewrite_ubits_ptgen_descr(&mut fields2, &info);
+    assert_eq!(fields2[0].1, *got);
+}
+
+#[test]
+fn ubits_descr_rewrite_keeps_html_fieldset_quote() {
+    // luckpt 这类源站用 HTML `<fieldset><legend>引用</legend>` 写声明，不是 BBCode；
+    // 必须先转 BBCode 再抽 quote，否则会把制作组声明整段丢掉。
+    let info = ReleaseInfo {
+        name: "Armageddon 1998 1080p BluRay AVC DTS-HD MA 5.1-CMCT".into(),
+        subtitle: String::new(),
+        descr: r#"<fieldset><legend> 引用 </legend><b>CMCT官组作品，感谢原制作者发布。</b></fieldset><br /><br /><fieldset><legend> 引用 </legend><b>制作说明：全码DTS国语</b></fieldset><br /><br /><img src="https://a/poster.jpg" /><br /><img src="https://a/1.jpg" /><br /><img src="https://a/2.jpg" /><br /><img src="https://a/3.jpg" />"#.into(),
+        mediainfo: String::new(),
+        imdb: Some("tt0120591".into()),
+        douban: Some("1292769".into()),
+        tmdb: None,
+        completed_hint: false,
+        repost: RepostPolicy::Allowed,
+    };
+    let mut fields = vec![("descr".to_string(), info.descr.clone())];
+    rewrite_ubits_ptgen_descr(&mut fields, &info);
+    let got = &fields[0].1;
+    assert!(
+        got.contains("[quote]") && got.contains("CMCT官组作品"),
+        "{got}"
+    );
+    assert!(got.contains("制作说明"), "{got}");
+    assert!(got.contains("[ptgen]https://movie.douban.com/subject/1292769/[/ptgen]"));
+    assert!(!got.contains("◎译　　名"));
+    assert_eq!(got.matches("[img]").count(), 4);
+    assert!(
+        got.find("[quote]").unwrap() < got.find("[ptgen]").unwrap(),
+        "quote 应在 ptgen 前：{got}"
+    );
+}
+
+#[test]
+fn ubits_descr_rewrite_keeps_quote_when_metadata_comes_first() {
+    // 源站把 ◎ 字段放在转载 quote 前：删正文时不能把 quote 一起删掉
+    let info = ReleaseInfo {
+        name: "Armageddon 1998 1080p BluRay AVC DTS-HD MA 5.1-CMCT".into(),
+        subtitle: String::new(),
+        descr: "◎译　　名　绝世天劫\n◎片　　名　Armageddon\n\n[quote]\n[b]CMCT官组作品，感谢原制作者发布。[/b]\n[/quote]\n\n剧情正文。\n\n[img]https://a/1.jpg[/img]\n[img]https://a/2.jpg[/img]\n[img]https://a/3.jpg[/img]".into(),
+        mediainfo: String::new(),
+        imdb: Some("tt0120591".into()),
+        douban: Some("1292769".into()),
+        tmdb: None,
+        completed_hint: false,
+        repost: RepostPolicy::Allowed,
+    };
+    let mut fields = vec![("descr".to_string(), info.descr.clone())];
+    rewrite_ubits_ptgen_descr(&mut fields, &info);
+    let got = &fields[0].1;
+    assert!(got.contains("[quote]")); // 源站声明必须保留
+    assert!(got.contains("CMCT官组作品"));
+    assert!(!got.contains("◎译　　名"));
+    assert!(
+        got.find("[quote]").unwrap() < got.find("[ptgen]").unwrap(),
+        "quote 应在 ptgen 前：{got}"
+    );
+    assert_eq!(got.matches("[img]").count(), 3);
 }
 
 #[test]

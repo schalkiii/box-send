@@ -306,7 +306,77 @@ fn rewrite_audiences_mediainfo_tag(fields: &mut [Field]) {
     *descr = next;
 }
 
-/// 站点专属的静态字段补齐。tjupt 的剧集分类在 `showcategorydetail.php?catid=402`
+/// UBits 的站规格式：简介 = 转载引用 + `[ptgen]豆瓣链接[/ptgen]` + 截图。
+/// 详情页的海报和豆瓣字段都由 `[ptgen]` 渲染；只贴源站全文和截图会被审核
+/// 判“缺海报图”（2026-12-06 383138 现场，管理员改完要求参考这个格式）。
+/// 已有 `[ptgen]` 时沿用原标签再按同一格式整理；没有豆瓣 id 时不动。
+pub(super) fn rewrite_ubits_ptgen_descr(fields: &mut [Field], info: &ReleaseInfo) {
+    let Some((_, descr)) = fields.iter_mut().find(|(name, _)| name == "descr") else {
+        return;
+    };
+    // 源简介自带 ptgen 时沿用它的豆瓣链接；没有才按豆瓣 id 生成。
+    let existing = extract_ptgen_tag(descr);
+    let tag = if let Some(tag) = existing {
+        tag
+    } else if let Some(douban) = info
+        .douban
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        format!("[ptgen]https://movie.douban.com/subject/{douban}/[/ptgen]")
+    } else {
+        return;
+    };
+    // UBits 的标准格式就是「转载/制作声明 + ptgen + 截图」，源站整段豆瓣字段和
+    // 剧情由 ptgen 重新生成。这里只保留 quote 块和图片，避免和 ptgen 重复。
+    // 源站用 HTML `<fieldset>` 写声明时先转 BBCode，否则会把整段声明一起丢掉。
+    let normalized = super::html_to_bbcode(descr);
+    let quotes = extract_quote_blocks(&normalized);
+    let mut without_quotes = normalized.clone();
+    for quote in &quotes {
+        without_quotes = without_quotes.replacen(quote, "", 1);
+    }
+    let images = image_urls_from_descr(&without_quotes);
+    let mut parts = quotes;
+    parts.push(tag);
+    parts.extend(images.iter().map(|url| format!("[img]{url}[/img]")));
+    let mut text = parts.join("\n\n");
+    while text.contains("\n\n\n") {
+        text = text.replace("\n\n\n", "\n\n");
+    }
+    *descr = text.trim().to_string();
+}
+
+/// 取出已有的 `[ptgen]...[/ptgen]` 整块（大小写不敏感）。
+fn extract_ptgen_tag(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let start = lower.find("[ptgen]")?;
+    let close = lower[start..].find("[/ptgen]")?;
+    let end = start + close + "[/ptgen]".len();
+    Some(text[start..end].to_string())
+}
+
+/// 按出现顺序取出 `[quote]...[/quote]` 整块（含首尾标签）。
+fn extract_quote_blocks(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = text[pos..].find("[quote") {
+        let start = pos + rel;
+        let Some(open_rel) = text[start..].find(']') else {
+            break;
+        };
+        let body_start = start + open_rel + 1;
+        let Some(close_rel) = text[body_start..].find("[/quote]") else {
+            break;
+        };
+        let end = body_start + close_rel + "[/quote]".len();
+        out.push(text[start..end].to_string());
+        pos = end;
+    }
+    out
+}
+
 /// 动态插入 `cname` / `ename` / `specificcat`，上传页静态 HTML 里没有这三个控件；
 /// 只提交通用字段会被 takeupload.php 以“上传失败！”拒绝。
 pub fn build_upload_fields_for_site(
@@ -348,6 +418,7 @@ pub fn build_upload_fields_for_site(
         }
     }
     if site_id == "ubits" {
+        rewrite_ubits_ptgen_descr(&mut fields, &site_info);
         fill_ubits_quality_fields(&mut fields, &site_info, page);
     }
     if site_id == "lajidui" {
@@ -1418,21 +1489,29 @@ pub(super) fn fill_image_fields(
 /// 从构造结果拆出（海报张数，截图张数）：独立字段有值按字段算；没有独立字段时
 /// 第一张简介图算海报，其余算截图。门禁按站点底线分别核对。
 pub fn image_split_counts(prep: &PreparedUpload) -> (usize, usize) {
-    let descr_imgs = image_urls_from_descr(submitted_descr(prep, "")).len();
+    let descr = submitted_descr(prep, "");
+    let descr_imgs = image_urls_from_descr(descr).len();
+    // UBits 这类站的海报由 `[ptgen]` 豆瓣标签渲染，不在 `[img]` 里；
+    // 有 ptgen 时把它算 1 张海报，简介里的图全部算截图。
+    let has_ptgen = descr.to_ascii_lowercase().contains("[ptgen]");
     let poster = prep
         .poster_field
         .as_deref()
         .and_then(|f| field_lookup(&prep.fields, f))
         .filter(|v| !v.trim().is_empty())
         .map(|_| 1)
-        .unwrap_or(usize::from(descr_imgs > 0));
+        .unwrap_or(usize::from(has_ptgen || descr_imgs > 0));
     let shots = prep
         .screenshot_field
         .as_deref()
         .and_then(|f| field_lookup(&prep.fields, f))
         .filter(|v| !v.trim().is_empty())
         .map(|v| v.lines().filter(|l| !l.trim().is_empty()).count())
-        .unwrap_or(descr_imgs.saturating_sub(poster));
+        .unwrap_or(if has_ptgen {
+            descr_imgs
+        } else {
+            descr_imgs.saturating_sub(poster)
+        });
     (poster, shots)
 }
 
@@ -3251,7 +3330,27 @@ pub fn prune_dead_images_with_site(
 ) -> (String, usize) {
     let (html_out, html_removed) = prune_dead_html_images_with_site(html, site_url, &mut *probe);
     let (bb_out, bb_removed) = prune_dead_bbcode_images_with_site(&html_out, site_url, &mut *probe);
-    (bb_out, html_removed + bb_removed)
+    // 删图后原来的空行分隔会留在原地，一张图被剪就多一串空行；统一压成一个空行。
+    (collapse_blank_lines(&bb_out), html_removed + bb_removed)
+}
+
+/// 连续空行压成一个（最多保留一个空行）。
+pub(super) fn collapse_blank_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pending_blank = false;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            pending_blank = true;
+            continue;
+        }
+        if pending_blank && !out.is_empty() {
+            out.push('\n');
+        }
+        pending_blank = false;
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.trim_end().to_string()
 }
 
 pub(super) fn prune_dead_html_images_with_site(

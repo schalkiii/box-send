@@ -142,6 +142,9 @@ pub struct SiteRules {
     pub require_poster: Option<usize>,
     /// 简介截图最低张数（硬规则，由 [`image_floor_detail`] 按站点覆盖；None = 不要求拆分）
     pub require_screenshots: Option<usize>,
+    /// 简介必须带 `[ptgen]` 豆瓣简介标签（UBits 实测：海报由 ptgen 渲染，
+    /// 只放截图会被审核以“缺海报图”退回；None/false = 不要求）
+    pub require_ptgen: Option<bool>,
     /// 简介格式：缺省 `bbcode` = 提交前把 HTML 转 BBCode（NexusPHP 的简介框是
     /// BBCode 编辑器，原样提交 HTML 会被转义成字面 `<fieldset>`）；显式 `html`
     /// 才保持 HTML 原样（仅用于确认支持 HTML 的站）。
@@ -199,6 +202,7 @@ pub struct ImageFloor {
 
 /// 各站实测站规口径：
 /// - 藏宝阁 / 优堡 / 太乙 / 麒麟：3 张（死图剪掉后不够就拦；只看总图数，不拆海报/截图）
+/// - UBits：3 张截图 + `[ptgen]` 海报（站规要求海报；2026-12-06 383138 缺海报被退）
 /// - 熊猫：4 张（站规更严，且要求分段顺序；只看总图数）
 /// - 财神：4 张 = 1 张海报 + 3 张截图（站规明写）
 /// - ptlgs：4 张 = 1 张海报 + 3 张截图（独立字段 `cover` / `screenshots`）
@@ -206,10 +210,17 @@ pub struct ImageFloor {
 /// - tjupt：至少 1 张图（管理要求补海报，按总图兜底，不拆海报/截图）
 pub fn image_floor_detail(site_id: &str) -> Option<ImageFloor> {
     match site_id {
-        "cangbao" | "ubits" | "tey" | "qilin" => Some(ImageFloor {
+        "cangbao" | "tey" | "qilin" => Some(ImageFloor {
             min_total: 3,
             min_poster: 0,
             min_screenshots: 0,
+        }),
+        // UBits 的海报由简介里的 `[ptgen]` 豆瓣标签渲染，不算进 `[img]` 张数；
+        // 仍然要求 3 张实拍截图。`image_split_counts` 会把 ptgen 记成 1 张海报。
+        "ubits" => Some(ImageFloor {
+            min_total: 3,
+            min_poster: 1,
+            min_screenshots: 3,
         }),
         "panda" => Some(ImageFloor {
             min_total: 4,
@@ -379,6 +390,8 @@ pub struct GateInput<'a> {
     pub screenshot_count: usize,
     /// 官方预审结论：None = 站点无预审；Some(false) = 未通过
     pub audit_passed: Option<bool>,
+    /// 源页有豆瓣条目 id；UBits 这类站的 `[ptgen]` 海报只在有豆瓣条目时强制
+    pub has_douban: bool,
     /// 源页种子级禁转声明（标题标签、详情行、发布者声明）
     pub forbid_repost: bool,
     /// 源页种子级限转声明（需先确认目标站在允许范围）
@@ -524,6 +537,21 @@ pub fn evaluate(input: &GateInput<'_>) -> Vec<GateResult> {
                     "截图仅 {} 张 < 站点要求 {min_shots}（补截图）",
                     input.screenshot_count
                 )
+            },
+        );
+    }
+    // UBits 的海报不在 `[img]` 里，而是由 `[ptgen]` 豆瓣标签在详情页渲染。
+    // 有豆瓣条目时必须带这个标签，否则 3 张截图会被判“缺海报图”（383138 现场）。
+    // 没有豆瓣条目的内容仍按“海报 + 3 张截图”的图片下限走，不硬塞 ptgen。
+    if input.rules.require_ptgen.unwrap_or(false) && input.has_douban {
+        let has_ptgen = input.descr.to_ascii_lowercase().contains("[ptgen]");
+        add(
+            "G3 豆瓣海报",
+            has_ptgen,
+            if has_ptgen {
+                "简介含 [ptgen] 豆瓣简介，详情页会渲染海报".into()
+            } else {
+                "简介缺少 [ptgen] 豆瓣简介标签，详情页没有海报（站点会按缺海报退回）".into()
             },
         );
     }
@@ -979,6 +1007,7 @@ mod tests {
             poster_count: 0,
             screenshot_count: 0,
             audit_passed: Some(true),
+            has_douban: false,
             forbid_repost: false,
             limited_repost: false,
         }
@@ -1338,6 +1367,12 @@ mod tests {
             ),
             (3, 0, 0)
         );
+        // UBits：3 张截图 + ptgen 海报；只放 3 张截图会被退“缺海报图”
+        let ubits = image_floor_detail("ubits").unwrap();
+        assert_eq!(
+            (ubits.min_total, ubits.min_poster, ubits.min_screenshots),
+            (3, 1, 3)
+        );
         let panda = image_floor_detail("panda").unwrap();
         assert_eq!(
             (panda.min_total, panda.min_poster, panda.min_screenshots),
@@ -1454,6 +1489,43 @@ mod tests {
         // 绿：海报 1、截图 1
         input.screenshot_count = 1;
         let out = evaluate(&input);
+        assert!(all_passed(&out), "{out:?}");
+    }
+
+    #[test]
+    fn ubits_requires_ptgen_poster_tag() {
+        let rules = SiteRules {
+            require_poster: Some(1),
+            require_screenshots: Some(3),
+            require_ptgen: Some(true),
+            ..Default::default()
+        };
+        // 红：有豆瓣条目、3 张截图、没有 ptgen（383138 就是这样被退“缺海报图”）
+        let mut input = base_input(&rules);
+        input.has_douban = true;
+        input.poster_count = 1;
+        input.screenshot_count = 3;
+        input.descr =
+            "[img]https://a/1.jpg[/img]\n[img]https://a/2.jpg[/img]\n[img]https://a/3.jpg[/img]";
+        let out = evaluate(&input);
+        let gate = out
+            .iter()
+            .find(|r| r.gate == "G3 豆瓣海报")
+            .expect("UBits 必须出现 ptgen 海报门禁");
+        assert_eq!(gate.verdict, Verdict::Block);
+        assert!(gate.message.contains("ptgen"));
+        // 绿：加上 ptgen 后通过
+        input.descr = "[ptgen]https://movie.douban.com/subject/1295045/[/ptgen]\n[img]https://a/1.jpg[/img]\n[img]https://a/2.jpg[/img]\n[img]https://a/3.jpg[/img]";
+        let out = evaluate(&input);
+        assert!(all_passed(&out), "{out:?}");
+        // 没有豆瓣条目的内容不硬塞 ptgen，仍按图片下限（海报 + 3 张截图）判断
+        input.has_douban = false;
+        input.descr = "[img]https://a/poster.jpg[/img]\n[img]https://a/1.jpg[/img]\n[img]https://a/2.jpg[/img]\n[img]https://a/3.jpg[/img]";
+        let out = evaluate(&input);
+        assert!(
+            out.iter().all(|r| r.gate != "G3 豆瓣海报"),
+            "无豆瓣条目不出现 ptgen 门禁：{out:?}"
+        );
         assert!(all_passed(&out), "{out:?}");
     }
 

@@ -197,6 +197,7 @@ pub fn evaluate_publish_gates(
         poster_count,
         screenshot_count,
         audit_passed,
+        has_douban: info.douban.as_deref().is_some_and(|s| !s.trim().is_empty()),
         forbid_repost: info.repost == RepostPolicy::Forbidden,
         limited_repost: info.repost == RepostPolicy::Limited,
     });

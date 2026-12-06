@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 918 条（2026-12-04 禁转门禁后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 933 条（2026-12-06 UBits ptgen 修复后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -96,6 +96,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **熊猫 DIY 发布必须勾 DIY 标签（2026-12-02）**：标题或副标题明写 `DIY` 时，`tags.rs` 会对熊猫当前标签组补 `tags[4][]=4`；142607《怪宴》因漏勾被 NoCaps 退审，补勾后拒绝标记消失，标签变为 `DIY` + `中字`。其他站不跟着变，普通发布也不补。
 - **上传页标签必须逐个有判据（2026-12-03）**：所有 `tags...` 复选框由 `reseed/tags.rs` 判定，能从标题/副标题/简介/MediaInfo 推的内容标签自动勾，声明/题材/制作组/站点运营类明确不勾并写理由；页面出现没映射的标签文案时，`formcheck` 记 `tagUnknown`，真发写进 `required_gaps` 并硬拦，不能静默留空。多标签组站点只按当前分类字段组勾（`crabpt`/`panda`/`ptba`/`iloli`/`ptfans` 用 `tags[4][]`，`ptsbao` 用 `tags[1][]`），其余组不猜。**熊猫的横竖屏标签是例外：只有标题/副标题明写“横屏/横版”或“竖屏/竖版”才勾，普通 16:9 影片即使 MediaInfo 是横版也不勾「横屏HOR」**；其他站仍按 MediaInfo 宽高判断。2026-12-03 全量演练 46 个自动发种站中 43 个取到表单、39 个有标签、730 个选项、去重 217 个文案（62 个内容判据、155 个明确不勾），未知 0；cspt/hdbao/gtk 当次没取到上传页。
 - **HDR 要先看否定声明，原盘要认结构标记（2026-12-03）**：MediaInfo 的 x265 `Encoding settings` 会出现 `no-hdr`、`no-hdr-opt`、`no-hdr10`、`no-dhdr10`，这些是“没有 HDR”，不能因为字符串里有 `hdr` 就勾「HDR 真彩」。原盘只认 `BD25/BD50/BD66/BD100/BDMV/ISO/原盘` 或 MediaInfo 的 BDMV/Blu-ray Video，`Bluray x265` 是重编码，不能勾「原盘」。Poirot 1080p Blu-ray x265 是现场。
+- **UBits 有豆瓣条目的简介必须用 `[ptgen]` 海报格式（2026-12-06）**：383138《天才瑞普利》只放 3 张截图，被管理员退“缺海报图，帮你改了，后续可以参考这个格式”。UBits 详情页的海报是 `[ptgen]https://movie.douban.com/subject/<id>/[/ptgen]` 渲染出来的，不是 `<img>` 字段。`reseed/form.rs` 的 `rewrite_ubits_ptgen_descr` 会把简介整理成“转载/制作声明 + `[ptgen]` + 截图”，保留已有 ptgen、删掉重复的 `◎` 字段和剧情；`image_split_counts` 把 ptgen 记 1 张海报，简介里的 `[img]` 全算截图。`gates.rs` 的 `G3 豆瓣海报` 只在源页有豆瓣 id 时要求 ptgen；没有豆瓣条目的内容仍按“海报 + 3 张截图”的图片下限判断，不能硬塞 ptgen。UBits 图片下限是 3 张截图 + 1 张海报，imgbox 仍按死图处理。管理员帮改过的 383138 仍是 `(拒绝)`，保持 qB 做种等完成/复审，不重发、不私信。
 - **当前账号识别不能只认“欢迎回来”（2026-12-03）**：NexusPHP 页眉可能把账号放在 `<span id="userlink">` 或点赞区 `<span id="curuser">`，没有欢迎语；`page_current_user` 要认这两个容器。同伴表里“自己”可能没有主页链接，只剩第一列纯文本显示名；`parse_peerlist` 要按当前展示名精确匹配。南洋、麒麟、UBits 是现场。
 - **`existed` 可能是候选区条目，不是已发布种子（2026-12-03）**：pthome 285413 的“该种子已存在”实际是 `offers.php` 候选，不是正式种子；遇到 `existed` 先查 `offers.php?search=` 和 `details.php?id=`，候选也要下载目标种、核对 pieces 后挂回 qB，不能停在 `manual_check_pending`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。
 - **上传页明写只能进候选区时，发布门禁默认拦；只有显式 `--candidate` 才走受控候选提交（2026-12-04）**：`analyze_form` 同时看表单内和整页，出现“进入候选区/候选区等待审核/不支持直接发布”及其繁体/简繁混排写法时记 `candidate_only`，`gatecheck` 和普通真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 直接 Block。`bsend reseed --candidate` 必须同时带 `--yes`，并且只允许 `candidate_only=true` 的页面；普通页即使有 `waitcheck` 也不能强制降级。候选模式只在上传页确有 `waitcheck` 复选框时提交，已有 `waitcheck=0` 也强制改成 `1`；提交成功落 `candidate_pending`，不下载、不挂 qB、不占正式发种额度。候选回包跳 `details.php` 时还要看详情表 `rowhead` 是否写“候选种子”，不能只看 URL；没有候选证据就按“候选提交结果未确认”落候选待审，不能掉进正式发布分支。候选只能算候选待审，不能当正式发布。要验证候选流程优先走受控入口，不再让程序在普通模式里硬发。
