@@ -1631,6 +1631,9 @@ mod tests {
         assert!(is_discriminating_token("x264"));
         assert!(is_discriminating_token("s01"));
         assert!(is_discriminating_token("e12"));
+        assert!(is_discriminating_token("s01e01"));
+        assert!(is_discriminating_token("s01e01e41"));
+        assert!(is_discriminating_token("s01s13"));
         assert!(is_discriminating_token("1080p"));
         assert!(is_discriminating_token("2006"));
         assert!(is_discriminating_token("4k"));
@@ -1825,6 +1828,45 @@ mod tests {
         assert!(
             search_name_in_results(only_two, &names, &base, false, Some(1024 * 1024 * 1024))
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn relaxed_search_matches_reordered_technical_title_same_size() {
+        let base = Url::parse("https://pt.gtkpw.xyz/torrents.php?search=x").unwrap();
+        let names = vec![
+            "Agatha Christies Poirot S01-S13 Collection 1080p Bluray x265 10bit MNHD-FRDS"
+                .to_string(),
+        ];
+        let html = r#"
+        <table>
+        <tr><td><a href="details.php?id=7696" title="Agatha Christies Poirot S01-S13 Collection Bluray 1080p x265 10bit MNHD-FRDS">Agatha Christies Poirot S01-S13 Collection Bluray 1080p x265 10bit MNHD-FRDS</a></td><td>274.06 GB</td></tr>
+        </table>"#;
+        let expected = (274.06_f64 * 1024.0 * 1024.0 * 1024.0) as i64;
+
+        // 严格归一化互含会被技术参数换序挡住，这正是 gtk 7696 漏判的原因。
+        assert!(
+            search_name_in_results(html, &names, &base, false, Some(expected)).is_none(),
+            "严格模式不应命中换序标题"
+        );
+        // 判重允许词元容忍，但大小仍卡在 0.01 个显示单位内。
+        let hit = search_name_in_results(html, &names, &base, true, Some(expected)).unwrap();
+        assert_eq!(hit.detail_url, "https://pt.gtkpw.xyz/details.php?id=7696");
+    }
+
+    #[test]
+    fn relaxed_search_rejects_different_episode_range_same_size() {
+        let base = Url::parse("https://cyanbug.net/torrents.php?search=x").unwrap();
+        let names = vec!["The.Disguiser.2015.S01E01-E41.1080p.HDTV.x264.AAC-JING".to_string()];
+        let html = r#"
+        <table>
+        <tr><td><a href="details.php?id=109200">The.Disguiser.2015.S01E01-E20.1080p.HDTV.x264.AAC-JING</a></td><td>82.83 GB</td></tr>
+        </table>"#;
+        let expected = (82.83_f64 * 1024.0 * 1024.0 * 1024.0) as i64;
+        // 集数范围不同：relaxed 也不能当同一条，否则会把另一段合集误拦。
+        assert!(
+            search_name_in_results(html, &names, &base, true, Some(expected)).is_none(),
+            "不同集数范围不应命中"
         );
     }
 

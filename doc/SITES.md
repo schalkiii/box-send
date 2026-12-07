@@ -807,6 +807,12 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 - **pthome**：《怪宴》`Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome` 预检原本通过，真发时站点直接退回“禁止转载发布HDHome资源”。`rules.php` 明写禁发 FGT、HDHome 任一官组、Mp4Ba、RARBG 的资源；已在 `rules_for("pthome")` 加 `banned_keywords`，复跑预检 `G4 禁发词` 命中 `hdhome`，`ready=false`，以后不会再提交。该条没有在 pthome 留下种子。
 - **Cyanbug**：站规电视剧标题是“名称 [年份] S**E**”。`title_for_site` 对 `cyanbug` 补年份和 `S01E01-EN`，`team_sel[4]` 回填 Other。真实预检字段为 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`、`type=402`、`medium=5` HDTV、`codec=1` AVC、`audio=6` AAC、`standard=1` 1080p、`team=5` Other、3 张截图、判重 0 命中。上传回包“发布成功”，站点改写标题/hash，pieces 和文件清单一致后挂回 qB；详情页 [109308](https://cyanbug.net/details.php?id=109308) 仍标“未审”，qB `stalledUP`、`progress=1`、tracker `status=1`，覆盖 `published_awaiting_review`。站点页当前 82.83 GB、41 集、标签「国语/中字」。
 
+### 2.32 2026-12-07 修判重换序后发麒麟《Aquarela》
+
+- **判重修复**：GTK《大侦探波洛》合集站内已有 [7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)，标题把 `1080p Bluray` 写成 `Bluray 1080p`，旧预检按严格互含报“没有命中”。`check_target_duplicate` 改为同大小下的词元容忍匹配；同时把 `S01E01-E41`、`S01-S13` 识别为季集形状，防止不同集数范围被 relaxed 误拦。修复后 GTK 预检 `ready=false`，阻断指向 7696；Tjupt 236519 仍按严格判重命中；这两条都没有上传、没有写覆盖。
+- **麒麟《Aquarela》**：源站 soulvoice 91484，1080p Blu-ray AVC TrueHD 7.1-DIY@TTG，28.26 GB。原预检只有 1 张图，用 `--auto-images` 从本地 `BDMV/STREAM/00001.m2ts` 抽 3 张截图并转存 pixhost，最终 4 张图；标题 `Aquarela 2018 1080p Blu-ray AVC TrueHD 7.1-DIY@TTG`，`type=401`、`medium=25` Blu-ray、`codec=1` AVC、`audio=9` TrueHD、`standard=1` 1080p、`team=5` Other，标签 DIY/中字/Blu-ray，判重 0 命中。真实提交成功，详情页 [486911](https://www.hdkyl.in/details.php?id=486911) 仍标“未审”，站点页 0 做种者/0 下载者；qB 目标 hash `668a194a6e915d3284400d2fb5ca36673eefe2b0`，`stalledUP`、`progress=1`、`uploaded=0`、tracker `status=1`；覆盖 `published_awaiting_review`。
+- **其他低发种站**：Tey 的《大侦探波洛》上传页 `medium_sel[4]` 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 档，不能硬发；Tjupt《周星驰合集》预检干净但站规把 MNHD 列为电影类禁发，且只允许按套装售卖的高清合集，未提交；Qilin《黑夜告白》命中站内 378135，Tjupt Poirot 命中 236519，均判重阻断；Muxuege 上传页仍跳登录，cookie 可能失效。
+
 ## 3. 全部站点（148 个）
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。

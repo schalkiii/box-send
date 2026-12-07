@@ -463,7 +463,11 @@ fn check_target_duplicate(
     let scan = match tgt.search_sized(
         &review.info.name,
         &review.info.subtitle,
-        false,
+        // 判重按同大小做最后一道筛。站内标题常把技术参数换序
+        // （`Collection Bluray 1080p` vs `Collection 1080p Bluray`），
+        // 严格归一化互含会漏掉；这里允许词元容忍，但大小必须仍在
+        // 0.01 个显示单位内，关键编码/分辨率字元对不上仍不命中。
+        true,
         imdb.unwrap_or(""),
         carry.page.size_bytes,
         &mut gate,

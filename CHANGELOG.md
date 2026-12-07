@@ -4,12 +4,20 @@
 
 ## [Unreleased]
 
+### Fixed — 站内判重漏掉技术参数换序（2026-12-07）
+
+- 目标站标题把 `1080p Bluray` 换成 `Bluray 1080p` 时，严格归一化互含会漏判。`check_target_duplicate` 的站内检索改为同大小下的词元容忍匹配；大小仍卡 0.01 个显示单位，关键编码、分辨率、季集字元对不上仍不命中。
+- `S01E01-E41`、`S01-S13` 这类连写季集/季范围现在按季集形状识别，relaxed 模式不能把不同集数范围误判成同一条。
+- 新增 2 条回归（GTK 7696 换序标题、不同集数范围同大小反例），全量 Rust 测试 940 条（核心库 804、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 32、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 修复后 GTK《大侦探波洛》预检从 `ready=true` 变为 `ready=false`，阻断指向 https://pt.gtkpw.xyz/details.php?id=7696&hit=1；未上传、未写覆盖。
+- 真实发布：麒麟《Aquarela》https://www.hdkyl.in/details.php?id=486911 ，1080p Blu-ray AVC TrueHD 7.1-DIY@TTG，28.26 GB，4 张图，标签 DIY/中字/Blu-ray；站点页面仍“未审”，种子已挂回 qB 校验 100%，tracker 还没回包，覆盖记 `published_awaiting_review`。
+
 ### Fixed — 大青虫电视剧标题与 pthome 禁发组（2026-12-07）
 
 - 大青虫的电视剧标题规范是“名称 [年份] S**E**”。`title_for_site` 对 `cyanbug` 补发行年份；副标题写“全 N 集/共 N 集”时再补 `S01E01-EN`，已有 `SxxExx` 不重复补。`fill_cyanbug_quality_fields` 在 `team_sel[4]` 为空/0 且选项有 `Other` 时回填，不能把“请选择一项”直接提交。
 - `has_episode_marker` 现在能识别 `S01E01` 这类连写季集标记；旧逻辑只认 `S01` 后面不是字母，遇到 E 会漏判，可能重复补季集。
 - pthome 的 `rules.php` 明写禁发 FGT、HDHome 任一官组、Mp4Ba、RARBG 的资源。`rules_for("pthome")` 把 `fgt`、`hdhome`、`mp4ba`、`rarbg` 加进 `banned_keywords`，`G4 禁发词` 在预检和真发前直接拦。2026-12-07《怪宴》`DiY@HDHome` 被站点退回后已按这条收口，不再重试。
-- 新增 4 条回归用例（大青虫年份+季集、已有 SxxExx 不重复、大青虫 Other、pthome 禁发组门禁），并在现有配置测试里补 pthome 禁发词断言；全量 Rust 测试 938 条（核心库 802、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 32、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 新增 4 条回归用例（大青虫年份+季集、已有 SxxExx 不重复、大青虫 Other、pthome 禁发组门禁），并在现有配置测试里补 pthome 禁发词断言；该次提交时全量 Rust 测试 938 条（核心库 802、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 32、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
 - 真实发布：大青虫《伪装者》全 41 集 https://cyanbug.net/details.php?id=109308 ，标题 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`、3 张截图、制作组 Other；站点页面仍“未审”，种子已挂回 qB 校验 100%，tracker 还没回包，覆盖记 `published_awaiting_review`。
 
 ### Fixed — 城市 13 标题地区顺序与制作组 Other（2026-12-06）
