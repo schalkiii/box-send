@@ -214,6 +214,35 @@ fn is_shape_token(t: &str) -> bool {
     {
         return true;
     }
+    // 连续季集/季范围：S01E01-E41 去掉连字符后是 s01e01e41，
+    // S01-S13 是 s01s13。不能把这种整段当普通词元放过去，
+    // 否则 relaxed 判重会把不同集数范围当成同一条。
+    if b[0] == b's' && b.len() >= 4 {
+        let mut groups = 0usize;
+        let mut digits_in_group = 0usize;
+        let mut valid = true;
+        for &c in &b[1..] {
+            if c.is_ascii_digit() {
+                digits_in_group += 1;
+                if digits_in_group > 3 {
+                    valid = false;
+                    break;
+                }
+            } else if (c == b'e' || c == b's') && digits_in_group > 0 {
+                groups += 1;
+                digits_in_group = 0;
+            } else {
+                valid = false;
+                break;
+            }
+        }
+        if valid && digits_in_group > 0 {
+            groups += 1;
+        }
+        if valid && groups >= 2 {
+            return true;
+        }
+    }
     // 19\d{2} | 20\d{2}
     if b.len() == 4 && (t.starts_with("19") || t.starts_with("20")) && digits(&b[2..]) {
         return true;
