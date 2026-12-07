@@ -4360,14 +4360,20 @@ pub(super) fn strip_cross_site_boilerplate(descr: &str, form_url: &str) -> (Stri
             "您的保种是",
             "免责声明",
             "小提示",
+            "csauto",
+            "工具自动发布",
         ]
         .iter()
         .any(|p| lower.contains(p));
         let mut foreign = false;
         // 源站常见“本站所有资源均为网友上传”“您的保种是PT站…”这类固定声明，
         // 即使没写源站域名/英文名，也只在块里没有目标站标识时按源站残留清掉。
-        let generic_source_promo =
-            lower.contains("本站所有资源均为网友上传") || lower.contains("您的保种是pt站");
+        let generic_source_promo = lower.contains("本站所有资源均为网友上传")
+            || lower.contains("您的保种是pt站")
+            // CSAUTO / 其他自动发布工具会在源站简介里留工具签名；
+            // 这类引用块不是内容说明，跨站复制时整段清掉。
+            || lower.contains("csauto")
+            || lower.contains("工具自动发布");
         if has_promo {
             if generic_source_promo && !lower.contains(&target_label.to_lowercase()) {
                 foreign = true;

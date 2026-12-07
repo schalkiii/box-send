@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 940 条（2026-12-07 判重换序修复后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 941 条（2026-12-07 判重换序与跨站工具签名清洗后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -61,7 +61,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **上传页没有 file input / textarea 就不算上传表单**：`form_action` 找不到上传表单时必须返回空，不能退回整页取第一个 `<form>`；只有 hidden/number 的捐款、搜索、登录表单归 `NoForm`。LongPT 的旧结论已纠正：带有效登录态时 `upload.php` 同时有 `bonusrain.php` 捐款表单和 `takeupload.php` 真表单（file input + textarea），没有登录态才会落到登录页；`takeupload.php` 单独 GET 回“上传失败！”不能当成没有入口。2026-11-29 已按 `takeupload.php` 真发 51416，不得再把 LongPT 报成 `no-form` 或 POST 到捐款接口。
 - 标题含 REMUX 时，`medium_sel` 先精确找 `UHD Remux`（4K）或 `BD Remux`/`Blu-ray Remux`/`Remux`（非 4K），站点没有再回退 `BluRay`/`Blu-ray`；不能让 `Blu-ray` 泛匹配把 `BD原盘`/`BD DIY`/`BD Remux` 算成歧义留空。
 - 标题按站点规范重排：完结剧集去掉 `Complete`，技术参数按“分辨率 → 片源 → 视频编码 → 音频编码”的顺序；站点改写标题时同样按这套顺序生成，不再把 `USA`、`MA`、`5.1` 塞到音频后面。**LongPT、城市 13 是例外：站点习惯把地区放在片源前（`1080p USA Blu-ray AVC …`），`region_before_source` 只对 `longpt` 和 `city13` 生效，别把通用顺序直接套上去；城市 13 的 `team_sel[4]` 留空/0 且选项里有 `Other` 时回填 `Other`，不能留“请选择一项”。** 青蛙的 Remux 标题片源必须写 `BluRay`（不要 `Blu-ray` 的横杠），并勾「Remux」标签。**青蛙、AGSVPT 的海报必须在简介文字之前**，程序用 `posterFirst` 自动把第一张图提到最前；LongPT 的 60fps 要「高帧」、HDR 要「HDR」、豆瓣评分 8 分以上要「高分」，MediaInfo 有 `Text ... English` 要「英字」、副标题出现“特效字幕”要「特效」、4K ≥15 Mb/s / 1080p ≥9 Mb/s / 720p ≥4 Mb/s 要「高码」，由 `tags.rs` 的上传页标签逐项判据推导（旧的 `wanted_tags_for_site` 只留在测试里做对照，不再参与生产），不能等站点退回再手补；`Menu` 段里的 `Language: English` 是章节菜单，不算英文字幕。LongPT 的 FAQ 写明只有授权用户能发布，`User` 等级只能在周六 12:00–周日 23:59 发布；带登录态 `upload.php` 有 `takeupload.php` 真表单，程序正常构造，不再按 `no-form` 中止。LongPT 表单没有「原生原盘」复选框，通用警告里“请发布后手动补”对这条没有可执行动作。
-- **跨站整体复制的简介要先洗源站残留**：源站常把 `[quote] ... 本站(1PTBA) ... [/quote]` 的免责声明、保种提示和源站死图一起带过来。提交前用 `strip_cross_site_boilerplate` 删掉“引用块里有源站 bare host”的整段；CarPT 这类不带括号的“本站所有资源均为网友上传……”“您的保种是PT站……”也要按固定声明删掉，再逐图剪死图；不能只换图、留着源站广告。目标站自己的 `[quote]` 要保留。凤凰 39168 和 LongPT 51416 就是这条的真实回放。
+- **跨站整体复制的简介要先洗源站残留**：源站常把 `[quote] ... 本站(1PTBA) ... [/quote]` 的免责声明、保种提示和源站死图一起带过来。提交前用 `strip_cross_site_boilerplate` 删掉“引用块里有源站 bare host”的整段；CarPT 这类不带括号的“本站所有资源均为网友上传……”“您的保种是PT站……”也要按固定声明删掉；`CSAUTO`、`工具自动发布` 这类工具签名引用块同样按源站残留清掉，再逐图剪死图；不能只换图、留着源站广告。目标站自己的 `[quote]` 要保留。凤凰 39168 和 LongPT 51416 就是这条的真实回放。
 - **pthome 禁发四个制作组的资源（2026-12-07）**：`rules.php` 明写禁发 FGT、HDHome 任一官组、Mp4Ba、RARBG 的资源。`rules_for("pthome")` 已把 `fgt`、`hdhome`、`mp4ba`、`rarbg` 加进 `banned_keywords`，标题/副标题/简介命中就在 `G4 禁发词` 直接拦。2026-12-07《怪宴》`DiY@HDHome` 上传被站点退回“禁止转载发布HDHome资源”，补门禁后预检已能提前拦住。
 - **大青虫电视剧标题要年份和季集（2026-12-07）**：`rules.php` 的电视剧标题规范是“名称 [年份] S**E**”。`title_for_site` 对 `cyanbug` 补发行年份；副标题写“全 N 集/共 N 集”时再补 `S01E01-EN`（41 集就是 `S01E01-E41`），已有 `SxxExx` 不重复补。`fill_cyanbug_quality_fields` 在 `team_sel[4]` 为空/0 且选项有 `Other` 时回填，不能把“请选择一项”直接提交。2026-12-07《伪装者》按 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING` 发布。
 - **简介以源站文字为底稿，豆影只补缺**：不改写、不重排源简介。只有正文没有像样剧情（去掉图片、`◎` 字段和 MediaInfo 行后不足 40 个汉字或没有句末标点）时，才用豆影在末尾补一段；已有剧情不重复补。默认走免 Key 网页接口 `https://doubaninfo.com/api.php`（POST `url` + `douban=1`），配了 `assist.doubaninfoKey` 就先走带 Key 的 JSON 接口（Key 放 `X-API-KEY` 请求头，不拼 URL）；Key 失效、额度用完或没返回剧情时自动退回免 Key 网页接口。海报先试豆影，失败再退回豆瓣。接口失败或返回空只记日志，不挡发布。

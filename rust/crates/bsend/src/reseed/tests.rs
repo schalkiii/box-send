@@ -6912,6 +6912,17 @@ fn cross_site_boilerplate_is_stripped_but_target_site_quote_is_kept() {
 }
 
 #[test]
+fn csauto_tool_quote_is_stripped_for_pthome() {
+    // 黑夜告白源页简介开头是 CSAUTO 工具签名和 Pterclub 官组致谢，
+    // 两段都带 By CSAUTO；跨站发到 pthome 前必须整段清掉。
+    let src = "[quote]\n[b]CSAUTO工具自动发布，有错误请评论或举报反馈。[/b]\n[/quote]\n\n[quote]\n[b]Pterclub官组作品，感谢原制作者发布。By CSAUTO[/b]\n[/quote]\n\n[img]https://img.pterclub.net/x.jpg[/img]\n\n正文";
+    let (out, removed) = strip_cross_site_boilerplate(src, "https://www.pthome.net/takeupload.php");
+    assert_eq!(removed, 2, "{out}");
+    assert!(!out.to_lowercase().contains("csauto"), "{out}");
+    assert!(out.contains("正文"), "{out}");
+}
+
+#[test]
 fn unmatched_quote_closer_is_removed_without_touching_balanced_quotes() {
     let src = "[quote]来源说明[/quote]\n\n[/quote]\n\n正文\n\n[quote]字幕说明[/quote]";
     let (out, removed) = drop_unmatched_quote_closers(src);

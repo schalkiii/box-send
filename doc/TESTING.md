@@ -87,8 +87,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-07 判重换序修复后核对）**：`cargo test --workspace` 共 **940 条**全绿
-（核心库 804、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-07 判重换序修复后核对）**：`cargo test --workspace` 共 **941 条**全绿
+（核心库 805、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
@@ -98,6 +98,7 @@ CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --
 - **标签判据**：每个复选框都有“自动勾/明确不勾”结论，未知标签阻断；多标签组只勾当前分类组；熊猫横竖屏不能只按 MediaInfo；HDR 否定声明和 `Bluray x265` 不能误判。
 - **源种转载权限**：禁转/限转只认种子级标题、详情行、NexusPHP 标签行、pter 标签链接和简介行首；ptsbao/hdvideo 的站点通用提示不能误拦；真实 pter/monika 详情页有固定断言，门禁对禁转、限转、无标记三态都有覆盖。
 - **站内判重换序**：同大小允许技术参数换序的词元容忍匹配，`S01E01-E41`/`S01-S13` 按季集形状卡死，不让不同集数范围误命中；GTK 7696 和同大小不同集数反例都有回归。
+- **跨站工具签名清洗**：`CSAUTO`、`工具自动发布` 引用块按源站残留清掉；pthome 的 `By CSAUTO` 不再进入提交简介。
 - **站点专属标题与禁发组**：大青虫电视剧补年份和 `S01E01-EN`，已有 `SxxExx` 不重复；`has_episode_marker` 认连写季集；`team_sel` 空/0 时有 Other 就回填；pthome 的 FGT/HDHome/Mp4Ba/RARBG 禁发词在预检和真发前拦截。
 - **账号与做种证据**：NexusPHP `#userlink` / `#curuser` 识别；同伴表纯文本显示名能匹配；某一轮没看到自己不能把已确认的 `reseeded` / `assisted` 降级。
 - **截图和豆影**：自动清单 `auto: true` 才允许覆盖；首图宽高支持 PNG/JPEG/GIF/WebP/AVIF/HEIC；手工超限默认报错，显式 `--shrink-oversize` 才改图；豆影接口 5xx/429 重试、403/404 不重试。
