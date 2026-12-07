@@ -675,6 +675,17 @@ pub fn review_reseed(
     review_reseed_with_options(cfg, req, log, throttle, false)
 }
 
+/// 自动截图只在最终简介图片不足目标站底线时补；没有硬性底线的站也至少
+/// 留 3 张。源图已经够用时不能再无条件抽三张、重复上传图床。
+pub(crate) fn needs_auto_screenshots(
+    target_site: &str,
+    final_images: usize,
+    all_pruned: bool,
+) -> bool {
+    let wanted = crate::gates::image_floor(target_site).unwrap_or(0).max(3);
+    final_images < wanted || all_pruned
+}
+
 /// 审阅时是否先准备本地截图。自动发种的真实轮次传 true；演练/人工审阅传 false，
 /// 避免只看字段时也去上传图床。
 pub fn review_reseed_with_options(
@@ -711,16 +722,15 @@ pub fn review_reseed_with_options(
     // 这时清单存在但图片仍低于站点底线。审阅阶段按最终提交字段再查一次，
     // 只重抽自动清单（auto: true），手工清单保留不动，避免覆盖人工挑图。
     if auto_images {
-        let floor = crate::gates::image_floor(&req.target_site).unwrap_or(0);
-        // 没有硬性图数门槛的站也至少留 3 张：自动截图本来就是这个目标，
-        // 源图被剪掉后只剩 1–2 张时仍值得补一次，不能只盯有 floor 的站。
-        let wanted = floor.max(3);
         let final_images = crate::gates::image_count(submitted_descr(&prepared, ""));
         let all_pruned = prepared
             .required_gaps
             .iter()
             .any(|gap| gap.contains("简介图片全被剪掉"));
-        if final_images < wanted || all_pruned {
+        if needs_auto_screenshots(&req.target_site, final_images, all_pruned) {
+            let wanted = crate::gates::image_floor(&req.target_site)
+                .unwrap_or(0)
+                .max(3);
             let override_info = extra_images_for(cfg, &req.content_key);
             let auto_owned = match &override_info {
                 None => true,
