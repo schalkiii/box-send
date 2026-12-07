@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed — 大青虫电视剧标题与 pthome 禁发组（2026-12-07）
+
+- 大青虫的电视剧标题规范是“名称 [年份] S**E**”。`title_for_site` 对 `cyanbug` 补发行年份；副标题写“全 N 集/共 N 集”时再补 `S01E01-EN`，已有 `SxxExx` 不重复补。`fill_cyanbug_quality_fields` 在 `team_sel[4]` 为空/0 且选项有 `Other` 时回填，不能把“请选择一项”直接提交。
+- `has_episode_marker` 现在能识别 `S01E01` 这类连写季集标记；旧逻辑只认 `S01` 后面不是字母，遇到 E 会漏判，可能重复补季集。
+- pthome 的 `rules.php` 明写禁发 FGT、HDHome 任一官组、Mp4Ba、RARBG 的资源。`rules_for("pthome")` 把 `fgt`、`hdhome`、`mp4ba`、`rarbg` 加进 `banned_keywords`，`G4 禁发词` 在预检和真发前直接拦。2026-12-07《怪宴》`DiY@HDHome` 被站点退回后已按这条收口，不再重试。
+- 新增 4 条回归用例（大青虫年份+季集、已有 SxxExx 不重复、大青虫 Other、pthome 禁发组门禁），并在现有配置测试里补 pthome 禁发词断言；全量 Rust 测试 938 条（核心库 802、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 32、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 真实发布：大青虫《伪装者》全 41 集 https://cyanbug.net/details.php?id=109308 ，标题 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`、3 张截图、制作组 Other；站点页面仍“未审”，种子已挂回 qB 校验 100%，tracker 还没回包，覆盖记 `published_awaiting_review`。
+
 ### Fixed — 城市 13 标题地区顺序与制作组 Other（2026-12-06）
 
 - 城市 13 的实站标题把地区放在片源前（`1080p USA Blu-ray AVC ...`），`normalize_title_for_site` 里的 `longpt_region_before_source` 改名为 `region_before_source`，对 `longpt` 和 `city13` 都执行；通用“分辨率 → 片源 → 地区”顺序不再套到这两站。

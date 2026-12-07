@@ -454,6 +454,9 @@ pub fn build_upload_fields_for_site(
     if site_id == "ptlgs" {
         fill_ptlgs_quality_fields(&mut fields, page, &mut notes);
     }
+    if site_id == "cyanbug" {
+        fill_cyanbug_quality_fields(&mut fields, page, &mut notes);
+    }
     if site_id == "luckpt" {
         fill_luckpt_quality_fields(&mut fields, page, &mut notes);
     }
@@ -517,9 +520,12 @@ pub(super) fn title_for_site(info: &ReleaseInfo, site_id: &str) -> String {
     site_info.name = normalize_title_for_site(&site_info.name, site_id);
     if matches!(
         site_id,
-        "ptzone" | "qilin" | "dragonhd" | "qingwa" | "novahd"
+        "ptzone" | "qilin" | "dragonhd" | "qingwa" | "novahd" | "cyanbug"
     ) {
         site_info.name = add_release_year(&site_info);
+    }
+    if site_id == "cyanbug" {
+        site_info.name = add_complete_series_range(&site_info);
     }
     if matches!(site_id, "qilin" | "dragonhd" | "qingwa" | "novahd") {
         site_info.name = add_series_marker(&site_info);
@@ -585,6 +591,18 @@ fn fill_ptlgs_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Ve
     }
 }
 
+/// 大青虫的 `team_sel[4]` 默认「请选择一项」；源组 JING 不在站内列表，
+/// 按站内规则选 Other，不能把 0 直接提交。
+fn fill_cyanbug_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
+    if let Some(name) = select_field_names(fields, "team_sel").into_iter().next() {
+        if field_lookup(fields, &name).is_some_and(|v| v.is_empty() || v == "0")
+            && fill_select_by_label(fields, page, "team_sel", "Other")
+        {
+            notes.push(format!("{name}：按大青虫规则选「Other」（源组不在站内）"));
+        }
+    }
+}
+
 /// qilin / dragonhd 的剧集标题规范是「名称 年份 S**E** ...」；源标题只有
 /// `Complete`、正规化时又被去掉时，补一个 `S01`，避免整季合集发成没有季集的标题。
 /// 副标题里没有「全 N 集 / 第 N 季 / SxxExx」这类信号就保持原样，不猜。
@@ -639,6 +657,64 @@ fn add_release_year(info: &ReleaseInfo) -> String {
     };
     parts.insert(at, year.to_string());
     parts.join(&sep.to_string())
+}
+
+/// Cyanbug 的电视剧标题规范是「名称 [年份] S**E**」。整季合集源标题常只有
+/// 英文名和 `Complete`，没有季集信息；副标题写「全 41 集」时补成
+/// `S01E01-E41`，避免站点按“标题命名不明确”退回。没有整季集数信号就保持原样。
+fn add_complete_series_range(info: &ReleaseInfo) -> String {
+    let name = info.name.trim();
+    if name.is_empty() || has_episode_marker(name) {
+        return name.to_string();
+    }
+    let Some(range) = complete_series_range(&info.subtitle) else {
+        return name.to_string();
+    };
+    let sep = if name.contains(' ') {
+        ' '
+    } else if name.contains('.') {
+        '.'
+    } else {
+        return name.to_string();
+    };
+    let mut parts: Vec<String> = name
+        .split(sep)
+        .filter(|t| !t.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    let Some(at) = parts.iter().position(|t| super::tech_rank(t).is_some()) else {
+        return name.to_string();
+    };
+    parts.insert(at, range);
+    parts.join(&sep.to_string())
+}
+
+/// 从副标题里读「全 41 集 / 共 41 集」这类整季集数，返回 `S01E01-E41`。
+/// 只认 `全/共` 紧跟数字再跟「集」，不拿简介里的分集表或年份猜。
+fn complete_series_range(subtitle: &str) -> Option<String> {
+    let chars: Vec<char> = subtitle.chars().collect();
+    for i in 0..chars.len() {
+        if !matches!(chars[i], '全' | '共') {
+            continue;
+        }
+        let mut j = i + 1;
+        while j < chars.len() && chars[j].is_whitespace() {
+            j += 1;
+        }
+        let start = j;
+        while j < chars.len() && chars[j].is_ascii_digit() {
+            j += 1;
+        }
+        if j == start || j >= chars.len() || chars[j] != '集' {
+            continue;
+        }
+        let total: usize = chars[start..j].iter().collect::<String>().parse().ok()?;
+        if total < 2 {
+            return None;
+        }
+        return Some(format!("S01E01-E{total:02}"));
+    }
+    None
 }
 
 /// qilin 的 `processing_sel[4]` 是发行年代，不是文件容器；留 0 会被站点
@@ -2340,12 +2416,19 @@ pub(super) fn has_episode_marker(hay: &str) -> bool {
             if i > 0 && b[i - 1].is_ascii_alphanumeric() {
                 continue;
             }
-            if i + 2 < b.len()
-                && b[i + 1].is_ascii_digit()
-                && b[i + 2].is_ascii_digit()
-                && (i + 3 >= b.len() || !b[i + 3].is_ascii_alphanumeric())
-            {
-                return true;
+            if i + 2 < b.len() && b[i + 1].is_ascii_digit() && b[i + 2].is_ascii_digit() {
+                // `S01` 本身就是季标记；`S01E01` 的 S 后面紧跟 E，
+                // 不能因为 E 是字母就把整段判成没有集数标记。
+                if i + 3 >= b.len() || !b[i + 3].is_ascii_alphanumeric() {
+                    return true;
+                }
+                if (b[i + 3] | 0x20) == b'e'
+                    && i + 5 < b.len()
+                    && b[i + 4].is_ascii_digit()
+                    && b[i + 5].is_ascii_digit()
+                {
+                    return true;
+                }
             }
         }
     }

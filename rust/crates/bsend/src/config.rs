@@ -281,6 +281,14 @@ impl CoverageSettings {
             // 以“缺海报图”退回（383138 现场，管理员明确要求参考 ptgen 格式）。
             rules.require_ptgen = Some(true);
         }
+        if site == "pthome" {
+            // pthome 站规明写禁发 FGT、HDHome 任一官组、Mp4Ba、RARBG 的资源；
+            // 2026-12-07《怪宴》DiY@HDHome 上传被站点直接退回
+            // “禁止转载发布HDHome资源”。按标题/副标题/简介命中即拦，不再人工看后缀。
+            rules
+                .banned_keywords
+                .extend(["fgt", "hdhome", "mp4ba", "rarbg"].map(str::to_string));
+        }
         if rules.category_rules.is_empty() {
             rules.category_rules = crate::gates::category_rules_default(site);
         }
@@ -1753,6 +1761,16 @@ mod tests {
             settings.rules_for("cangbao").collection_untouched_only,
             None
         );
+        // pthome 禁发 FGT/HDHome/Mp4Ba/RARBG 四个制作组的资源。
+        // 2026-12-07《怪宴》DiY@HDHome 被站点以“禁止转载发布HDHome资源”退回。
+        let pthome = settings.rules_for("pthome");
+        for keyword in ["fgt", "hdhome", "mp4ba", "rarbg"] {
+            assert!(
+                pthome.banned_keywords.contains(&keyword.to_string()),
+                "pthome 缺少禁发词 {keyword}"
+            );
+        }
+        assert!(settings.rules_for("sbpt").banned_keywords.is_empty());
 
         settings.reseed_rules.insert(
             "cspt".into(),
