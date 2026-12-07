@@ -32,6 +32,17 @@ fn adapter_for_uses_site_user_agent_and_curl() {
 }
 
 #[test]
+fn auto_screenshots_only_when_final_images_below_floor() {
+    // 源图已经够 4 张时不能再无条件抽三张；pthome 没有硬性图数底线，
+    // 按通用 3 张目标即可，4 张应直接跳过自动截图。
+    assert!(!needs_auto_screenshots("pthome", 4, false));
+    assert!(needs_auto_screenshots("pthome", 2, false));
+    assert!(needs_auto_screenshots("pthome", 4, true));
+    // 熊猫有 4 张硬底线，3 张仍要补。
+    assert!(needs_auto_screenshots("panda", 3, false));
+}
+
+#[test]
 fn imdb_search_ignores_sidebar_title_without_name_match() {
     let base = Url::parse("https://13city.org/").unwrap();
     let html = r#"

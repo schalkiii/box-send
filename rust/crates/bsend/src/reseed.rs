@@ -3381,7 +3381,7 @@ fn prepare_released(
     cfg: &Config,
     req: &ReseedRequest,
     log: &mut dyn FnMut(&str),
-    auto_images: bool,
+    _auto_images: bool,
 ) -> Result<Released> {
     let src = adapter_for(cfg, &req.source_site)?;
     let tgt = adapter_for(cfg, &req.target_site)?;
@@ -3414,13 +3414,9 @@ fn prepare_released(
     info.name = normalize_title_for_site(&info.name, &req.target_site);
     // 源简介只当底稿：没有剧情时才用豆影补一段，失败只记日志，不挡发布。
     ensure_plot(cfg, &mut info, log);
-    // 源页图片不足时，先尝试从本地视频自动抽帧并上传（只影响实际发布/审阅前的准备，
-    // 失败只记日志，不挡发布），再读取程序化截图清单注入简介。
-    if auto_images && extra_images_for(cfg, &req.content_key).is_none() {
-        if let Err(e) = ensure_screenshots(cfg, req, &info, log) {
-            log(&format!("自动截图跳过：{e:#}"));
-        }
-    }
+    // 自动截图不在这里做：审阅阶段会按目标站图数下限和最终提交字段判断，
+    // 源图已经够用时不能无条件再抽三张、重复上传图床。这样也避免没有
+    // 图片缺口的种子在真实发种前卡在漫长的图床上传上。
     apply_image_override(cfg, req, &mut info, log);
     log(&format!(
         "发布要素：标题「{}」｜副标题「{}」｜MediaInfo {} 字节｜IMDb {:?}｜豆瓣 {:?}",
