@@ -5978,6 +5978,48 @@ fn qingwa_complete_series_gets_s01_and_year() {
 }
 
 #[test]
+fn cyanbug_complete_series_gets_year_and_episode_range() {
+    let info = ReleaseInfo {
+        name: "The Disguiser 1080p HDTV x264 AAC-JING".into(),
+        subtitle: "国产剧--伪装者[无台标完整版 全41集1080P]".into(),
+        descr: "◎出品时间 2015年1月".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        title_for_site(&info, "cyanbug"),
+        "The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING",
+        "大青虫电视剧标题要带年份和季集；整季手写 S01E01-E41"
+    );
+}
+
+#[test]
+fn cyanbug_keeps_existing_episode_marker() {
+    let info = ReleaseInfo {
+        name: "The.Disguiser.2015.S01E01.1080p.HDTV.x264-JING".into(),
+        subtitle: "全41集".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        title_for_site(&info, "cyanbug"),
+        "The.Disguiser.2015.S01E01.1080p.HDTV.x264-JING",
+        "标题已有 SxxExx 时不能重复补范围"
+    );
+}
+
+#[test]
+fn cyanbug_selects_other_team_instead_of_zero() {
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><select name="team_sel[4]"><option value="0">请选择一项</option><option value="5">Other</option><option value="4">WiKi</option></select></form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&drill_release(), form, &[], "cyanbug");
+    assert_eq!(
+        fields
+            .iter()
+            .find(|(n, _)| n == "team_sel[4]")
+            .map(|(_, v)| v.as_str()),
+        Some("5")
+    );
+}
+
+#[test]
 fn dragonhd_adds_year_series_and_other_team() {
     let info = ReleaseInfo {
         name: "The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING".into(),

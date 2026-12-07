@@ -1249,6 +1249,25 @@ mod tests {
     }
 
     #[test]
+    fn banned_group_blocks_pthome_hdhome_release() {
+        // pthome 站规禁发 HDHome 任一官组资源；2026-12-07《怪宴》
+        // DiY@HDHome 上传被站点退回“禁止转载发布HDHome资源”。
+        let rules = SiteRules {
+            banned_keywords: vec!["hdhome".into()],
+            ..Default::default()
+        };
+        let mut input = base_input(&rules);
+        input.name = "Murder.by.Death.1976.1080p.BluRay.AVC.DTS-HD.MA.2.0-DiY@HDHome";
+        let out = evaluate(&input);
+        let gate = out
+            .iter()
+            .find(|r| r.gate == "G4 禁发词")
+            .expect("应出现禁发词门禁");
+        assert_eq!(gate.verdict, Verdict::Block);
+        assert!(gate.message.contains("hdhome"), "{gate:?}");
+    }
+
+    #[test]
     fn title_no_cjk_blocks_chinese_main_title() {
         let rules = SiteRules {
             title_no_cjk: Some(true),

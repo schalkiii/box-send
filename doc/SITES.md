@@ -190,7 +190,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | ptba | 默认 | 站上改写 `info.source`，按 pieces + 文件清单核对（白名单仅日志）；下载目标种后核对 pieces 和文件清单，不要求标题一字不差 |
 | ptcafe | 默认（无规则） | 同 hash 先查 tracker/progress；不要把“同 hash”直接当已做种 |
 | ptfans | `medium_sel=8`（表单有两个同名 Encode，取 8） | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；表单无“完结”复选框，发布后人工补 |
-| pthome | 默认（无规则） | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；页面域带 `www.`，tracker host 要按别名归一化；2026-11-27 真实回包 285040 已挂回，tracker 16:32 变 `status=2`，见 2.10 |
+| pthome | 禁发 FGT / HDHome 任一官组 / Mp4Ba / RARBG；其余默认 | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；页面域带 `www.`，tracker host 要按别名归一化；2026-11-27 真实回包 285040 已挂回，tracker 16:32 变 `status=2`，见 2.10。2026-12-07《怪宴》`DiY@HDHome` 上传被站点退回“禁止转载发布HDHome资源”，`rules_for("pthome")` 已把四个组名写进 `banned_keywords`，预检能提前拦 |
 | ptlgs | 海报 + ≥3 张截图（总图 ≥4）；链接 + MediaInfo；无 DDP/E-AC3 | 海报和截图是独立字段 `cover` / `screenshots`，不是只放进简介；总图不足 4 张不发；2026-11-25 真发 https://ptlgs.org/details.php?id=115350 已确认详情页两个区块都有图 |
 | ptsbao | 默认 | `source_sel` 是二级分类，按 type 父类 + 标题填；按 pieces + 文件清单核对（白名单仅日志）；无“完结”复选框 |
 | ptzone | 默认 | 常规 NexusPHP，五项发布检查全过；2026-11-27 已加检索/详情页超时重试，单测过，真站复测未做 |
@@ -202,7 +202,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | city13 | 默认 | 上传可能回 HTTP 200 但页面不可识别；2026-11-27 起程序先按名称 + 总大小站内核对，找到就挂回，找不到落 `posted_unresolved`，不再直接判失败 |
 | crabpt | 默认 | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；源站 hdfans 502 时换源，不重复发 |
 | cspt | 自动审核 | 简介不收 MediaInfo 和图片外的 URL 标签；`technical_info` 单独填，不能为空；`separateMediainfo` / `descrNoMediainfo` / `descrNoLinkedImages` 三条结构门禁和 4 张图硬底线（1 张海报 + 3 张截图）都已在代码里，手动发和自动发都会硬拦；按 pieces + 文件清单核对（白名单仅日志） + `tracker.cspt.cc` 别名 |
-| cyanbug | 默认 | 判重检索可能超时；2026-11-27 已加自动重试（真站未复测）；未确认站上没有之前不得上传 |
+| cyanbug | 电视剧标题必须“名称 年份 S**E**”；整季合集补 `S01E01-EN`；`team_sel` 空/0 时有 Other 就回填；其余默认 | 判重检索可能超时；2026-11-27 已加自动重试。2026-12-07《伪装者》按 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING` 发布，3 张截图、制作组 Other，详情页 [109308](https://cyanbug.net/details.php?id=109308)，页面仍“未审”，qB 校验 100%、tracker 未回包，覆盖 `published_awaiting_review`；未确认站上没有之前不得上传 |
 | dubhe | 默认 | 判重搜索偶发 30 秒超时，重试一次；按 pieces + 文件清单核对（白名单仅日志）；无“完结”复选框 |
 | hdbao | 默认 | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；`--limit` 曾把待人工条目算进额度，已修 |
 | itzmx | 默认 | `.torrent` ≤ 266,240 bytes；按 pieces + 文件清单核对（白名单仅日志）；无“完结/中字”标签时发布后人工补 |
@@ -800,7 +800,12 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **qB tracker 仍是 1**：五条城市 13 新种在 qB 里都是 `stalledUP`、`progress=1`、上传 0，tracker `status=1`（未联系），`reannounce`、暂停再恢复、强制做种都没有让 qB 发出 announce。直接用 `https://tracker.13city.org/announce.php?passkey=<...>` 按各目标 hash、端口 44091、`left=0` 手工报到，tracker 返回成功 bencode，随后站点详情页五条都显示 1 个做种者。只能写“站点已见 1 个做种者（手工 announce），qB tracker 仍 1”，不能写成 tracker 已确认。
 
-**没发成的**：城市 13《妇女参政论者》站内已有 `Suffragette 2015 1080p Blu-ray AVC TrueHD 7.1-lullabyevil`（21.91GB，中字），同片同分辨率原盘、不同音轨/DIY 字幕，判为重复；4K《绿里奇迹》草稿的源 URL 指向 1ptba 60441，实际页是 1080p CMCT，审阅输出 1080p 且地区误选日本，源页映射错误，未发；HDTime《妇女参政论者》审阅通过但判重时站点回“访问过于频繁”，无法确认是否已有，未发；Cyanbug《伪装者》审阅通过但标题没有年份、只有 3 张图，暂未提交。
+**没发成的**：城市 13《妇女参政论者》站内已有 `Suffragette 2015 1080p Blu-ray AVC TrueHD 7.1-lullabyevil`（21.91GB，中字），同片同分辨率原盘、不同音轨/DIY 字幕，判为重复；4K《绿里奇迹》草稿的源 URL 指向 1ptba 60441，实际页是 1080p CMCT，审阅输出 1080p 且地区误选日本，源页映射错误，未发；HDTime《妇女参政论者》审阅通过但判重时站点回“访问过于频繁”，无法确认是否已有，未发；Cyanbug《伪装者》当时标题没有年份、只有 3 张图，暂未提交；2026-12-07 已补标题后发布，见 2.31。
+
+### 2.31 2026-12-07 大青虫补标题后发布，pthome 禁发组收口
+
+- **pthome**：《怪宴》`Murder by Death 1976 1080p BluRay AVC DTS-HD MA 2.0-DiY@HDHome` 预检原本通过，真发时站点直接退回“禁止转载发布HDHome资源”。`rules.php` 明写禁发 FGT、HDHome 任一官组、Mp4Ba、RARBG 的资源；已在 `rules_for("pthome")` 加 `banned_keywords`，复跑预检 `G4 禁发词` 命中 `hdhome`，`ready=false`，以后不会再提交。该条没有在 pthome 留下种子。
+- **Cyanbug**：站规电视剧标题是“名称 [年份] S**E**”。`title_for_site` 对 `cyanbug` 补年份和 `S01E01-EN`，`team_sel[4]` 回填 Other。真实预检字段为 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`、`type=402`、`medium=5` HDTV、`codec=1` AVC、`audio=6` AAC、`standard=1` 1080p、`team=5` Other、3 张截图、判重 0 命中。上传回包“发布成功”，站点改写标题/hash，pieces 和文件清单一致后挂回 qB；详情页 [109308](https://cyanbug.net/details.php?id=109308) 仍标“未审”，qB `stalledUP`、`progress=1`、tracker `status=1`，覆盖 `published_awaiting_review`。站点页当前 82.83 GB、41 集、标签「国语/中字」。
 
 ## 3. 全部站点（148 个）
 
