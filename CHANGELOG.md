@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed — 北洋园错误页按明确拒绝记失败（2026-12-09）
+
+- `extract_upload_error` 新增 `<h2>错误！</h2>` 错误页识别：正文出现“系统检测到以下禁止发布的内容”或“规则编号”时直接返回 `站点拒绝：…`，不再落到 `HTTP 200 未识别的返回` 和 `posted_unresolved`。
+- 2026-12-09 真发北洋园《周星驰作品合集》时站点按规则 47 拒绝（原因：MNHD码率过低禁止发布）。旧逻辑把这条记成“待人工确认”；已改为明确拒绝，未重投、未挂 qB。
+- 新增 `h2_error_page_is_site_rejection_not_unknown`；全量 Rust 测试 962 条（核心库 824、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 人工 pull 的 Seeding 格子能用 verifyHash 找回详情页（2026-12-08）
 
 - `seeding_candidate_kind` 不再只让 `Verifying + verify_hash` 走找回：人工 `bsend pull` 留下的 `Seeding` 格子只要带 `verify_hash`，没有详情 URL 也按名称+总大小检索、下载站点种核对 info hash，找到就写回 URL，不再直接归“需人工补记录”。

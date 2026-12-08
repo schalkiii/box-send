@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 961 条（2026-12-08 人工 pull 的 Seeding 走找回后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 962 条（2026-12-09 补北洋园错误页识别后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -59,7 +59,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **hdwing 这类 Cloudflare 站点按站点 UA + 系统 curl**：默认全局 UA 会被判 `cf-turnstile`，但正常页面本身也带 Turnstile 小组件，不能把 `cf-turnstile` 当挑战页。站点在 `overrides.userAgent` 配 Windows Chrome UA、`overrides.useCurl:true` 后，搜索/详情页/种子下载都走系统 curl；`reseed::adapter_for` 和 `sites::build_adapters` 两条构造路径都要透传，只改一条会出现“预演通、转种不通”。hdwing 详情页大小写在 `<li>` 中间，解析不能退回相关种子表格。
 - **片数超限只对 lajidui 按 8 MiB 重建**：`lajidui` 上传页上限 24,576 片，源种超过时由 `torrent_rewrite::rewrite_for_target_with_piece_rebuild` 重读 qB 保存目录、重算 pieces；2026-12-03 已用《迷失》8 MiB / 13,864 片实测通过（[86634](https://pt.lajidui.top/details.php?id=86634)）。正常站和正常片数仍原样保留源 pieces；muxuege 没实测，不能类推启用。
 - 发布不看画质：站上有同名其他版本照样发（`assist.allowOtherVersion`）；只有站点明确返回 `existed` 才不发。
-- **HTTP 回包认不出来时不能直接记失败**：`HTTP 200 未识别的返回` 或 5xx 但正文仍是上传表单时，先按发布名 + 本地总大小站内核对；找到就继续下载站点种子、核对 pieces 并挂回 qB，找不到落 `posted_unresolved` 待人工。ptzone 2026-12-05 的《绝世天劫》就是 5xx 表单回包、站点实际已建 200341；403/404、空回包和明确的站点拒绝仍按失败处理，不要把这类回包写成 `failed`。
+- **HTTP 回包认不出来时不能直接记失败**：`HTTP 200 未识别的返回` 或 5xx 但正文仍是上传表单时，先按发布名 + 本地总大小站内核对；找到就继续下载站点种子、核对 pieces 并挂回 qB，找不到落 `posted_unresolved` 待人工。ptzone 2026-12-05 的《绝世天劫》就是 5xx 表单回包、站点实际已建 200341；403/404、空回包和明确的站点拒绝仍按失败处理，不要把这类回包写成 `failed`。**站点用 `<h2>错误！</h2>` 写“系统检测到以下禁止发布的内容…规则编号：N”时是明确拒绝，不是未识别回包**：2026-12-09 北洋园《周星驰作品合集》按规则 47 拒发（MNHD 码率过低），已按 `failed` 记，不重投、不落 `posted_unresolved`。
 - **上传页没有 file input / textarea 就不算上传表单**：`form_action` 找不到上传表单时必须返回空，不能退回整页取第一个 `<form>`；只有 hidden/number 的捐款、搜索、登录表单归 `NoForm`。LongPT 的旧结论已纠正：带有效登录态时 `upload.php` 同时有 `bonusrain.php` 捐款表单和 `takeupload.php` 真表单（file input + textarea），没有登录态才会落到登录页；`takeupload.php` 单独 GET 回“上传失败！”不能当成没有入口。2026-11-29 已按 `takeupload.php` 真发 51416，不得再把 LongPT 报成 `no-form` 或 POST 到捐款接口。
 - 标题含 REMUX 时，`medium_sel` 先精确找 `UHD Remux`（4K）或 `BD Remux`/`Blu-ray Remux`/`Remux`（非 4K），站点没有再回退 `BluRay`/`Blu-ray`；不能让 `Blu-ray` 泛匹配把 `BD原盘`/`BD DIY`/`BD Remux` 算成歧义留空。
 - 标题按站点规范重排：完结剧集去掉 `Complete`，技术参数按“分辨率 → 片源 → 视频编码 → 音频编码”的顺序；站点改写标题时同样按这套顺序生成，不再把 `USA`、`MA`、`5.1` 塞到音频后面。**LongPT、城市 13 是例外：站点习惯把地区放在片源前（`1080p USA Blu-ray AVC …`），`region_before_source` 只对 `longpt` 和 `city13` 生效，别把通用顺序直接套上去；城市 13 的 `team_sel[4]` 留空/0 且选项里有 `Other` 时回填 `Other`，不能留“请选择一项”。** 青蛙的 Remux 标题片源必须写 `BluRay`（不要 `Blu-ray` 的横杠），并勾「Remux」标签。**青蛙、AGSVPT 的海报必须在简介文字之前**，程序用 `posterFirst` 自动把第一张图提到最前；LongPT 的 60fps 要「高帧」、HDR 要「HDR」、豆瓣评分 8 分以上要「高分」，MediaInfo 有 `Text ... English` 要「英字」、副标题出现“特效字幕”要「特效」、4K ≥15 Mb/s / 1080p ≥9 Mb/s / 720p ≥4 Mb/s 要「高码」，由 `tags.rs` 的上传页标签逐项判据推导（旧的 `wanted_tags_for_site` 只留在测试里做对照，不再参与生产），不能等站点退回再手补；`Menu` 段里的 `Language: English` 是章节菜单，不算英文字幕。LongPT 的 FAQ 写明只有授权用户能发布，`User` 等级只能在周六 12:00–周日 23:59 发布；带登录态 `upload.php` 有 `takeupload.php` 真表单，程序正常构造，不再按 `no-form` 中止。LongPT 表单没有「原生原盘」复选框，通用警告里“请发布后手动补”对这条没有可执行动作。

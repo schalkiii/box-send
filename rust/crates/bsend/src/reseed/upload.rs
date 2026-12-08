@@ -608,6 +608,39 @@ pub(super) fn upload_failure_detail(body: &str) -> Option<String> {
     Some(format!("站点拒绝：{line}"))
 }
 
+/// 站点用通用错误页拒绝（北洋园上传实测：`<h2>错误！</h2>` 后接
+/// “系统检测到以下禁止发布的内容 … 规则编号：47”）。这不是未知回包：
+/// 页面已经明确说不能发，必须按站点拒绝记，不能落到 `posted_unresolved`
+/// 再让人去猜是否已经建种。
+pub(super) fn site_error_page_detail(body: &str) -> Option<String> {
+    let heading_end = [
+        "<h2>错误！</h2>",
+        "<h2>错误</h2>",
+        "<h1>错误！</h1>",
+        "<h1>错误</h1>",
+    ]
+    .iter()
+    .find_map(|tag| body.find(tag).map(|i| i + tag.len()))?;
+    let tail = &body[heading_end..];
+    let end = tail
+        .find("</table>")
+        .unwrap_or_else(|| tail.len().min(2_000));
+    let text = strip_tags(&tail[..end]);
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if !lines
+        .iter()
+        .any(|line| line.contains("禁止发布") || line.contains("规则编号"))
+    {
+        return None;
+    }
+    let detail: String = lines.join("；").chars().take(300).collect();
+    Some(format!("站点拒绝：{detail}"))
+}
+
 pub(super) fn extract_upload_error(body: &str, status: u16) -> String {
     // 种子过大：NexusPHP 系不回错误框，而是回一个 `torrent_too_large` 表单自动跳
     // offers.php（候选区）。这是结构性信号，优先于空壳判断：表单本身没有可见文本，
@@ -630,6 +663,9 @@ pub(super) fn extract_upload_error(body: &str, status: u16) -> String {
         if !t.is_empty() {
             return t;
         }
+    }
+    if let Some(detail) = site_error_page_detail(body) {
+        return detail;
     }
     if let Some(detail) = upload_failure_detail(body) {
         return detail;
