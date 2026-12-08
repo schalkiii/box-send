@@ -20,11 +20,14 @@ use crate::config::Config;
 use crate::coverage::now_unix;
 use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, PeerListSummary, ReviewMark, TorrentPage};
 use crate::sites::peergo::{
-    detail_id, Facet, PeergoClient, SearchItem, SubmitInput, FACET_GENRE, FACET_REGION,
-    FACET_RESOLUTION,
+    detail_id, Facet, PeergoClient, SearchItem, SubmitInput, TorrentInfo, FACET_GENRE,
+    FACET_REGION, FACET_RESOLUTION,
 };
 
 type FacetSelection = BTreeMap<String, Vec<String>>;
+type SeedingReview = Option<(ReviewMark, String)>;
+type SeedingPage = (TorrentPage, SeedingReview);
+type RecoveredSeeding = (String, TorrentPage, SeedingReview);
 
 /// 肉丝接口的发布计划。只存字段选择，不存 Cookie/CSRF。
 #[derive(Debug, Clone)]
@@ -390,32 +393,88 @@ pub(crate) fn review_mark(
 
 /// 做种核验用：详情页内容从接口读，不抓 SPA 外壳。
 /// 返回的 `TorrentPage` 只填接口能确认的字段；认不出的字段保持 None。
-pub(crate) fn seeding_page(
-    cfg: &Config,
-    site_id: &str,
-    detail: &str,
-) -> Result<(TorrentPage, Option<(ReviewMark, String)>)> {
+pub(crate) fn seeding_page(cfg: &Config, site_id: &str, detail: &str) -> Result<SeedingPage> {
     let client = PeergoClient::from_config(cfg, site_id)?;
     let id = detail_id(detail).with_context(|| format!("肉丝详情页里没有种子 id：{detail}"))?;
-    let Some(info) = client.torrent_info(&id)? else {
-        return Err(anyhow::Error::new(NoSuchTorrent {
+    seeding_page_for_id(&client, detail, &id)?.ok_or_else(|| {
+        anyhow::Error::new(NoSuchTorrent {
             detail_url: detail.to_string(),
             what: "详情接口返回 HTTP 404".to_string(),
-        }));
+        })
+    })
+}
+
+/// 缺详情 URL 的做种核验找回：按名称+大小检索，下载站点种核对 hash 后才认。
+/// 复用同一个客户端，避免搜索、下载、详情各读一次会话。
+pub(crate) fn recover_seeding_url(
+    cfg: &Config,
+    site_id: &str,
+    name: &str,
+    total_size: i64,
+    expected_hash: &str,
+    log: &mut dyn FnMut(&str),
+) -> Result<Option<RecoveredSeeding>> {
+    let client = PeergoClient::from_config(cfg, site_id)?;
+    let items = client.search(name, 50)?;
+    log(&format!("肉丝接口找回检索：{} 条（{name}）", items.len()));
+    let Some(item) = pick_search_hit(&items, name, Some(total_size)) else {
+        log(&format!(
+            "肉丝接口找回没有同名同大小的命中（{name}，{total_size} 字节）"
+        ));
+        return Ok(None);
+    };
+    let detail = client.detail_url_for(&item.id);
+    log(&format!(
+        "肉丝接口找回命中：{}（{} 字节）→ {detail}",
+        item.name,
+        item.size_bytes.unwrap_or_default()
+    ));
+    let data = client.download_by_detail(&detail)?;
+    if crate::bencode::info_hash_v1(&data).as_deref() != Some(expected_hash) {
+        log(&format!(
+            "肉丝接口找回命中但 info hash 不一致，不能写账本（{name} → {detail}）"
+        ));
+        return Ok(None);
+    }
+    let Some((page, review)) = seeding_page_for_id(&client, &detail, &item.id)? else {
+        log(&format!("肉丝接口找回命中但详情接口 404（{detail}）"));
+        return Ok(None);
+    };
+    Ok(Some((detail, page, review)))
+}
+
+fn seeding_page_for_id(
+    client: &PeergoClient,
+    detail: &str,
+    id: &str,
+) -> Result<Option<SeedingPage>> {
+    let Some(info) = client.torrent_info(id)? else {
+        return Ok(None);
     };
     let review = review_mark_for_state(&info.state, detail)?;
-    let current_name = client.session().username.clone();
-    let page = TorrentPage {
+    Ok(Some((seeding_page_from_info(client, id, info), review)))
+}
+
+fn seeding_page_from_info(client: &PeergoClient, id: &str, info: TorrentInfo) -> TorrentPage {
+    torrent_page_from_info(client.base_url(), id, &client.session().username, info)
+}
+
+fn torrent_page_from_info(
+    base_url: &str,
+    id: &str,
+    current_name: &str,
+    info: TorrentInfo,
+) -> TorrentPage {
+    TorrentPage {
         name: info.name,
-        download_url: format!("{}/api/v1/torrents/{id}/download", client.base_url()),
+        download_url: format!("{base_url}/api/v1/torrents/{id}/download"),
         size_bytes: info.size_bytes,
         size_slack_bytes: None,
         uploader_uid: None,
         uploader_name: info.uploader_name,
         current_uid: None,
-        current_name: (!current_name.is_empty()).then_some(current_name),
-    };
-    Ok((page, review))
+        current_name: (!current_name.is_empty()).then(|| current_name.to_string()),
+    }
 }
 
 /// 做种核验用：同伴表从接口读，按会话用户名判断当前账号在不在做种。
@@ -435,7 +494,7 @@ pub(crate) fn seeding_peerlist(
     })
 }
 
-fn review_mark_for_state(state: &str, detail: &str) -> Result<Option<(ReviewMark, String)>> {
+fn review_mark_for_state(state: &str, detail: &str) -> Result<SeedingReview> {
     let why = format!("肉丝接口 state={state}");
     match state {
         "pending_review" | "pending" => Ok(Some((ReviewMark::Pending, why))),
@@ -1023,6 +1082,39 @@ mod tests {
             descr: descr.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn torrent_page_from_info_builds_api_download_and_current_user() {
+        let info = TorrentInfo {
+            id: "10571".to_string(),
+            name: "Bitter Moon 1992 1080p ESP Blu-ray AVC DTS-HD MA 2.0".to_string(),
+            size_bytes: Some(40338327962),
+            state: "published".to_string(),
+            uploader_name: Some("Schalkiii".to_string()),
+        };
+        let page = torrent_page_from_info("https://rousi.pro", "10571", "Schalkiii", info);
+        assert_eq!(
+            page.name,
+            "Bitter Moon 1992 1080p ESP Blu-ray AVC DTS-HD MA 2.0"
+        );
+        assert_eq!(
+            page.download_url,
+            "https://rousi.pro/api/v1/torrents/10571/download"
+        );
+        assert_eq!(page.size_bytes, Some(40338327962));
+        assert_eq!(page.current_name.as_deref(), Some("Schalkiii"));
+        assert_eq!(page.uploader_name.as_deref(), Some("Schalkiii"));
+
+        let info = TorrentInfo {
+            id: "2".to_string(),
+            name: "Another".to_string(),
+            size_bytes: None,
+            state: "pending".to_string(),
+            uploader_name: None,
+        };
+        let page = torrent_page_from_info("https://rousi.pro", "2", "", info);
+        assert!(page.current_name.is_none());
     }
 
     #[test]
