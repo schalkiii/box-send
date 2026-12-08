@@ -883,28 +883,17 @@ fn write_seed_url(index: &mut ContentIndex, key: &str, site: &str, url: &str) ->
 /// 和 `status=2`；qB 证据不足时直接留在“校验中”，不再用异站回包或同伴表代替。
 /// qB 条件满足后再打开站点详情页和 `viewpeerlist.php`，只有同伴表看到当前账号
 /// 才能确认。同伴表打不开、认不出当前账号、或只看到别人，都不能写成已做种。
-pub fn check_seeding(
-    cfg: &Config,
-    qb: &QBittorrent,
-    index: &mut ContentIndex,
-    opts: &SeedingCheckOptions,
+fn collect_seeding_candidates(
+    index: &ContentIndex,
+    sites: Option<&HashSet<String>>,
+    known: &HashSet<&str>,
     log: &mut dyn FnMut(&str),
-) -> Result<SeedingCheckSummary> {
-    index.ensure_loaded()?;
-    crate::lock::ensure_config_lock_owned(cfg)?;
-    let mut summary = SeedingCheckSummary::default();
-    let limit = opts.limit.unwrap_or(20);
-    if limit == 0 {
-        return Ok(summary);
-    }
+) -> (Vec<SeedingCandidate>, SeedingCheckSummary) {
     let mut items: Vec<SeedingCandidate> = Vec::new();
+    let mut summary = SeedingCheckSummary::default();
     for (key, entry) in &index.contents {
         for (site, cell) in &entry.coverage {
-            if opts
-                .sites
-                .as_ref()
-                .is_some_and(|sites| !sites.contains(site))
-            {
+            if sites.is_some_and(|sites| !sites.contains(site)) {
                 continue;
             }
             let url = cell
@@ -912,9 +901,23 @@ pub fn check_seeding(
                 .as_deref()
                 .filter(|u| !u.is_empty())
                 .map(str::to_string);
-            match seeding_candidate_kind(cell.status, url.as_deref(), cell.verify_hash.as_deref()) {
-                None => continue,
-                Some(SeedingCandidateKind::NeedsManual) => {
+            let Some(kind) =
+                seeding_candidate_kind(cell.status, url.as_deref(), cell.verify_hash.as_deref())
+            else {
+                continue;
+            };
+            // 配置里已经删掉的旧站点不算“需人工补记录”：这里连 adapter 都建不出来，
+            // 应当记成一条错误并跳过，而不是把旧站点残留格子一直算进待办。
+            if !known.contains(site.as_str()) {
+                log(&format!(
+                    "跳过 {site}：配置里没有这个站点（{}）",
+                    entry.name
+                ));
+                summary.errors += 1;
+                continue;
+            }
+            match kind {
+                SeedingCandidateKind::NeedsManual => {
                     summary.needs_manual += 1;
                     log(&format!(
                         "缺详情 URL，{}，需人工补记录（{} → {site}）",
@@ -923,7 +926,7 @@ pub fn check_seeding(
                     ));
                     continue;
                 }
-                Some(SeedingCandidateKind::CheckUrl | SeedingCandidateKind::Recover) => {}
+                SeedingCandidateKind::CheckUrl | SeedingCandidateKind::Recover => {}
             }
             items.push((
                 key.clone(),
@@ -935,6 +938,25 @@ pub fn check_seeding(
             ));
         }
     }
+    (items, summary)
+}
+
+pub fn check_seeding(
+    cfg: &Config,
+    qb: &QBittorrent,
+    index: &mut ContentIndex,
+    opts: &SeedingCheckOptions,
+    log: &mut dyn FnMut(&str),
+) -> Result<SeedingCheckSummary> {
+    index.ensure_loaded()?;
+    crate::lock::ensure_config_lock_owned(cfg)?;
+    let limit = opts.limit.unwrap_or(20);
+    if limit == 0 {
+        return Ok(SeedingCheckSummary::default());
+    }
+    let known: HashSet<&str> = cfg.sites.iter().map(|s| s.id.as_str()).collect();
+    let (mut items, mut summary) =
+        collect_seeding_candidates(index, opts.sites.as_ref(), &known, log);
     // 最久没核过的排前面；同一时间按结论时间、内容键稳定排序。
     items.sort_by_key(|(key, site, _, _, checked, at)| {
         (checked.unwrap_or(0), *at, key.clone(), site.clone())
@@ -948,7 +970,6 @@ pub fn check_seeding(
     let throttle = SiteThrottle::from_coverage(&cfg.coverage);
     // 常规每条详情页 + 同伴表两次请求；缺 URL 的对账格子还要检索、详情页和下载种子。
     throttle.add_budget(BudgetKind::Search, items.len() as i32 * 6 + 8);
-    let known: HashSet<&str> = cfg.sites.iter().map(|s| s.id.as_str()).collect();
     let mut dirty = false;
 
     for (key, site, url, current, _last, _at) in items {
@@ -961,11 +982,6 @@ pub fn check_seeding(
             .site_conf(&site)
             .and_then(|site| site.api_key_style.as_deref())
             == Some("peergo");
-        if !known.contains(site.as_str()) {
-            log(&format!("跳过 {site}：配置里没有这个站点（{name}）"));
-            summary.errors += 1;
-            continue;
-        }
         let tgt = match adapter_for(cfg, &site) {
             Ok(t) => t,
             Err(e) => {
@@ -1375,6 +1391,54 @@ mod tests {
         ] {
             assert!(!should_check_seeding(st), "{st:?}");
         }
+    }
+
+    #[test]
+    fn unknown_site_does_not_count_as_needs_manual() {
+        let mut index = ContentIndex::in_memory();
+        let mut coverage = std::collections::BTreeMap::new();
+        coverage.insert(
+            "ghost".to_string(),
+            crate::index::SiteCoverage {
+                status: CoverageStatus::Verifying,
+                at: 1,
+                url: None,
+                note: None,
+                verify_hash: None,
+                last_seed_check: None,
+                last_review_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
+            },
+        );
+        index.contents.insert(
+            "m:test".to_string(),
+            crate::index::ContentEntry {
+                name: "坠入.The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB".to_string(),
+                total_size: 1,
+                file_count: 1,
+                manifest_digest: String::new(),
+                torrents: std::collections::BTreeMap::new(),
+                tracker_hosts: Vec::new(),
+                first_seen: 0,
+                gone_since: None,
+                coverage,
+                source: None,
+                forbid_reseed: false,
+            },
+        );
+        let sites = HashSet::from(["ghost".to_string()]);
+        let known = HashSet::from(["tjupt"]);
+        let mut logs = Vec::new();
+        let (items, summary) =
+            collect_seeding_candidates(&index, Some(&sites), &known, &mut |line| {
+                logs.push(line.to_string())
+            });
+
+        assert!(items.is_empty());
+        assert_eq!(summary.errors, 1);
+        assert_eq!(summary.needs_manual, 0);
+        assert!(logs.iter().any(|line| line.contains("跳过 ghost")));
     }
 
     #[test]
