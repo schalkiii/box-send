@@ -827,11 +827,10 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 - `formcheck --sites yinghua --cookiecloud` 读到 15 个字段、8 个下拉，MediaInfo 内嵌简介；分类 `TV Series`、媒介 `HDTV`、编码 `H.264`、分辨率 `1080p`。
 - 标签能识别「完结、国语、中字」；`team_sel` 用 `Other=5` 兜底，`codec_sel` 只有 H.264 / VC-1 / Xvid / MPEG-2 / Other，x265 只能落 `Other=5`。
 - `medium_sel` 没有独立 WEB-DL 档；`standard_sel` 只有 1080p / 1080i / 720p / SD，没有 2160p。4K 内容会被质量档门禁拦下，不能硬发。
-- `gatecheck` 唯一阻断是演练样本的 3 张简介图全部不可达被剪成 0 张，不是站点没有图位；换成可达图片后可以过。
+- `gatecheck` 演练样本的 3 张简介图全部不可达，被剪成 0 张后阻断；这不是站点没有图位。用真实源种 `The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING` 审阅时，最终简介有 3 张可达图片，没有图片阻断，只剩“检测到中文字幕、按标签判据勾中字”的警告。
+- 2026-12-08 首轮 `bsend run --sites yinghua` 已把这条写成 `reseed_draft`，但 `bsend reseed --site yinghua --only ...` 当时报“没有草稿”：手动点名目标站时，草稿派生只用了 `assist.autoReseedSites`，樱花不在自动白名单就被过滤；另外 `--only` 按名称找草稿前，先被每站每日额度截断。两处已修：手动 `--site` 会把该站临时加入草稿筛选，`--only` 找单条时不套每日额度；列表预览仍按额度显示。修后同一条草稿能正常审阅，标签为「完结、国语、中字」，字段 15 个，提交地址 `https://pt.yinghuapt.top/takeupload.php`（未提交）。
 
 站规 [rules.php](https://pt.yinghuapt.top/rules.php) 明确「不要把本站的种子文件上传到其他 Tracker」。因此配置里给这个站加了 `overrides.sourceDisabled=true`：它仍能当目标站发布、审阅、挂回，也照常参与目标站覆盖扫描；但作为别的目标站的源站候选时会被跳过，避免把樱花种子转到别的站。`assist.autoReseedSites` 没有加它，等发布窗口再手动发。
-
-
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
 

@@ -537,9 +537,38 @@ pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
 }
 
 /// 读取 qB 实时缺口生成的草稿，并按目标站过滤。只读索引，不拿覆盖锁。
+fn draft_allow_sites(
+    auto_reseed_sites: &[String],
+    sites: &[bsend::config::SiteConf],
+    requested: Option<&str>,
+) -> HashSet<String> {
+    let mut allow: HashSet<String> = auto_reseed_sites.iter().cloned().collect();
+    let Some(requested) = requested.map(str::trim).filter(|s| !s.is_empty()) else {
+        return allow;
+    };
+    if let Some(conf) = sites.iter().find(|s| s.id.eq_ignore_ascii_case(requested)) {
+        // 手动点名某个目标站时，不能因为它不在自动发种白名单里就被过滤掉。
+        allow.insert(conf.id.clone());
+    }
+    allow
+}
+
+fn draft_site_limits(cfg: &Config, only: Option<&str>) -> HashMap<String, usize> {
+    if only.is_some() {
+        return HashMap::new();
+    }
+    let mut limits = HashMap::new();
+    for site in &cfg.sites {
+        let rules = cfg.coverage.rules_for(&site.id);
+        limits.insert(site.id.clone(), rules.daily_limit() as usize);
+    }
+    limits
+}
+
 fn load_draft_candidates(
     cfg: &Config,
     site: Option<&str>,
+    only: Option<&str>,
     quiet: bool,
 ) -> Result<Vec<bsend::report::DraftRow>> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
@@ -551,12 +580,8 @@ fn load_draft_candidates(
         bsend::coverage::now_unix(),
         &path_text,
     );
-    let allow: HashSet<String> = cfg.coverage.auto_reseed_sites.iter().cloned().collect();
-    let mut limits: HashMap<String, usize> = HashMap::new();
-    for site in &cfg.sites {
-        let rules = cfg.coverage.rules_for(&site.id);
-        limits.insert(site.id.clone(), rules.daily_limit() as usize);
-    }
+    let allow = draft_allow_sites(&cfg.coverage.auto_reseed_sites, &cfg.sites, site);
+    let limits = draft_site_limits(cfg, only);
     report.derive_qb_gap_drafts_from_index(&index, &cfg.sites, &allow, &limits);
     if report.drafts.is_empty() {
         if !quiet {
@@ -641,7 +666,7 @@ pub(super) fn cmd_preflight(
     auto_images: bool,
     json: bool,
 ) -> Result<()> {
-    let candidates = load_draft_candidates(cfg, site, json)?;
+    let candidates = load_draft_candidates(cfg, site, only, json)?;
     if candidates.is_empty() {
         if json {
             println!(
@@ -712,7 +737,7 @@ pub(super) fn cmd_reseed(
     } else {
         None
     };
-    let candidates = load_draft_candidates(cfg, site, false)?;
+    let candidates = load_draft_candidates(cfg, site, only, false)?;
     if candidates.is_empty() {
         return Ok(());
     }
@@ -2425,6 +2450,39 @@ mod tests {
         });
         std::fs::write(&path, root.to_string()).unwrap();
         Config::load(&path).unwrap()
+    }
+
+    #[test]
+    fn manual_site_is_allowed_even_outside_auto_reseed_list() {
+        let sites = vec![
+            bsend::config::SiteConf {
+                id: "yinghua".into(),
+                ..Default::default()
+            },
+            bsend::config::SiteConf {
+                id: "other".into(),
+                ..Default::default()
+            },
+        ];
+        let auto = vec!["other".to_string()];
+        let allow = draft_allow_sites(&auto, &sites, Some(" YINGHUA "));
+        assert!(
+            allow.contains("yinghua"),
+            "手动 --site 必须把目标站加入草稿筛选：{allow:?}"
+        );
+        assert!(allow.contains("other"));
+        assert!(!draft_allow_sites(&auto, &sites, None).contains("yinghua"));
+        assert!(!draft_allow_sites(&auto, &sites, Some("missing")).contains("missing"));
+    }
+
+    #[test]
+    fn named_draft_bypasses_per_site_limit() {
+        let cfg = cli_test_config("draft-limit");
+        assert!(draft_site_limits(&cfg, None).contains_key("nx"));
+        assert!(
+            draft_site_limits(&cfg, Some("The.Disguiser")).is_empty(),
+            "按名称挑草稿时不能先被每站额度截断"
+        );
     }
 
     #[test]
