@@ -172,8 +172,13 @@ class CoverageLockTest(unittest.TestCase):
             text=True,
         )
         try:
-            deadline = time.time() + 5
+            deadline = time.time() + 15
             while time.time() < deadline and not self.lock_path.exists():
+                if proc.poll() is not None:
+                    _, stderr = proc.communicate()
+                    self.fail(
+                        f"持锁子进程提前退出（exit={proc.returncode}）：{stderr}"
+                    )
                 time.sleep(0.02)
             if not self.lock_path.exists():
                 proc.kill()
