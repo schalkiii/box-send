@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed — 详情接口 200 解析失败不再误判为 404（2026-12-08）
+
+- `PeergoClient::torrent_info` 现在只在 HTTP 404 时返回 `None`；200 但回包缺 `id` 或标题时直接报“详情接口回包缺少 id 或标题”，不再把解析失败当成“站上已删除”。
+- `seeding_page_for_id` 保持“`None` 才是 404”的语义；解析错误走 `errors`，格子不动，不会误写 `gone_from_site`。
+- 新增 `detail_200_parse_failure_is_not_no_such_torrent`：本地 mock 依次回 200 `{}` 和 200 缺标题，断言都不是 `NoSuchTorrent`；原 404 用例继续保留。
+- 全量 Rust 测试 955 条（核心库 817、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22）；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- `doc/OPERATIONS.md`、`doc/SITES.md` 补明“200 但回包缺 id/标题算这轮没结论，不落 gone”。
+
 ### Fixed — 北洋园候选简介把 MediaInfo 放截图前并清掉副标题重复名（2026-12-08）
 
 - 新增 tjupt 专用收尾 `finalize_tjupt_fields`：简介里的 MediaInfo 改成 `[mediainfo]...[/mediainfo]`，插到第一张 `[img]` / `<img` 之前；已有的 `[mediainfo]` 或通用 `[quote][b]MediaInfo[/b]` 块先移除，避免重复。
