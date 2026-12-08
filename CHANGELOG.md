@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 肉丝 SPA 做种核验改走接口（2026-12-08）
+
+- `followup` 的发布后做种核验对 `apiKeyStyle=peergo` 的 SPA 站不再抓外壳 HTML：详情读 `GET /api/v1/torrents/{id}` 的 `title`、`total_size_bytes`、`state`、`uploader_display_name`，同伴表读 `GET /api/v1/torrents/{id}/peers` 的 `seeding_connections`、`username` / `display_name`，按会话用户名核对当前账号。
+- 详情接口 404 转成 `NoSuchTorrent`，落“站上已没有”；接口 500、空 `items`、同伴表暂时没刷新都只算“这轮没结论”，不把已确认的 `reseeded` / `assisted` 降级。普通 NexusPHP 站仍走详情页和 `viewpeerlist.php`。
+- 新增 `sites::peergo::tests::torrent_info_and_peer_summary_parse_detail_api`、`reseed::spa::tests::peergo_state_maps_to_review_marks_and_missing` 两条回归；全量 Rust 测试 948 条（核心库 810、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 只读回放用临时数据副本跑 `followup --sites rousi --dry-run`：10571《Bitter Moon》标题从接口正常读出，同伴接口返回 0 个做种者，结论留在待复核，不再出现“打不开详情页”。原数据目录当时被每 6 小时的定时回访锁占用，没有打断它。
+
 ### Fixed — 站内判重漏掉技术参数换序（2026-12-07）
 
 - 目标站标题把 `1080p Bluray` 换成 `Bluray 1080p` 时，严格归一化互含会漏判。`check_target_duplicate` 的站内检索改为同大小下的词元容忍匹配；大小仍卡 0.01 个显示单位，关键编码、分辨率、季集字元对不上仍不命中。

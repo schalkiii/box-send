@@ -171,6 +171,24 @@ pub struct SearchItem {
     pub category_id: Option<String>,
 }
 
+/// 详情接口返回的种子信息。做种核验和审核回访共用，不从 SPA 外壳猜。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentInfo {
+    pub id: String,
+    pub name: String,
+    pub size_bytes: Option<i64>,
+    pub state: String,
+    pub uploader_name: Option<String>,
+}
+
+/// `/api/v1/torrents/{id}/peers` 的汇总。只关心做种者总数和当前账号在不在里面。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PeerSummary {
+    pub seeders: Option<usize>,
+    pub leechers: Option<usize>,
+    pub self_seeding: bool,
+}
+
 /// 肉丝接口客户端。
 pub struct PeergoClient {
     base: String,
@@ -280,6 +298,20 @@ impl PeergoClient {
             .get("state")
             .and_then(Value::as_str)
             .map(str::to_string))
+    }
+
+    /// 读取详情接口；404 明确返回 None，其他错误照常上抛。
+    pub fn torrent_info(&self, id: &str) -> Result<Option<TorrentInfo>> {
+        let Some(value) = self.get_json_or_missing(&format!("/api/v1/torrents/{id}"))? else {
+            return Ok(None);
+        };
+        Ok(torrent_info_from(&value))
+    }
+
+    /// 读取同伴接口并汇总；当前账号用会话用户名核对。
+    pub fn peer_summary(&self, id: &str, self_name: &str) -> Result<PeerSummary> {
+        let value = self.get_json(&format!("/api/v1/torrents/{id}/peers"))?;
+        Ok(peer_summary_from(&value, self_name))
     }
 
     /// 抓外部图床图片。故意不带本站 Cookie：截图可能放在任意图床，
@@ -480,6 +512,40 @@ impl PeergoClient {
         self.get_json_with_query(path, &[])
     }
 
+    /// 同 `get_json`，但把 404 当作“站上已没有这条种子”，不和其他接口错误混在一起。
+    fn get_json_or_missing(&self, path: &str) -> Result<Option<Value>> {
+        let url = format!("{}{}", self.base, path);
+        let mut request = self
+            .client
+            .get(&url)
+            .header(reqwest::header::ACCEPT, ACCEPT_VALUE)
+            .header(reqwest::header::USER_AGENT, &self.user_agent);
+        if let Some(cookie) = &self.cookie {
+            request = request.header(reqwest::header::COOKIE, cookie);
+        }
+        let response = request
+            .send()
+            .with_context(|| format!("接口请求没通：{path}"))?;
+        let status = response.status().as_u16();
+        let body = response
+            .text()
+            .with_context(|| format!("接口回包读取失败：{path}"))?;
+        if status == 404 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&status) {
+            let detail = serde_json::from_str::<Value>(&body)
+                .ok()
+                .as_ref()
+                .map(api_error_message)
+                .unwrap_or_else(|| truncate(&body, 200));
+            bail!("接口请求失败（HTTP {status}）：{path}：{detail}");
+        }
+        let value =
+            serde_json::from_str(&body).with_context(|| format!("接口返回不是 JSON：{path}"))?;
+        Ok(Some(value))
+    }
+
     fn get_json_with_query(&self, path: &str, query: &[(&str, &str)]) -> Result<Value> {
         let body = self.get_text(path, query)?;
         serde_json::from_str(&body).with_context(|| format!("接口返回不是 JSON：{path}"))
@@ -654,6 +720,66 @@ fn search_item_from(value: &Value) -> Option<SearchItem> {
             .and_then(|category| category.get("id"))
             .and_then(Value::as_str)
             .map(str::to_string),
+    })
+}
+
+fn torrent_info_from(value: &Value) -> Option<TorrentInfo> {
+    Some(TorrentInfo {
+        id: value_id(value)?,
+        name: value
+            .get("title")
+            .or_else(|| value.get("content_name"))
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())?
+            .to_string(),
+        size_bytes: json_i64(value, "total_size_bytes")
+            .or_else(|| json_i64(value, "payload_size_bytes"))
+            .or_else(|| json_i64(value, "size_bytes")),
+        state: value
+            .get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        uploader_name: value
+            .get("uploader_display_name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string),
+    })
+}
+
+fn peer_summary_from(value: &Value, self_name: &str) -> PeerSummary {
+    let mut seeders = 0usize;
+    let mut leechers = 0usize;
+    let mut self_seeding = false;
+    for item in items(value) {
+        let seeding = json_i64(item, "seeding_connections").unwrap_or(0) > 0;
+        let leeching = json_i64(item, "leeching_connections").unwrap_or(0) > 0;
+        if seeding {
+            seeders += 1;
+        }
+        if leeching {
+            leechers += 1;
+        }
+        if seeding && !self_name.is_empty() {
+            let username = item.get("username").and_then(Value::as_str);
+            let display_name = item.get("display_name").and_then(Value::as_str);
+            if username == Some(self_name) || display_name == Some(self_name) {
+                self_seeding = true;
+            }
+        }
+    }
+    PeerSummary {
+        seeders: Some(seeders),
+        leechers: Some(leechers),
+        self_seeding,
+    }
+}
+
+fn json_i64(value: &Value, key: &str) -> Option<i64> {
+    value.get(key).and_then(|item| {
+        item.as_i64()
+            .or_else(|| item.as_str().and_then(|text| text.parse().ok()))
     })
 }
 
@@ -1064,6 +1190,38 @@ mod tests {
         assert!(text.contains("Schalkiii"));
         assert!(text.contains("<redacted>"));
         assert!(!text.contains("secret-token"));
+    }
+
+    #[test]
+    fn torrent_info_and_peer_summary_parse_detail_api() {
+        let info = json!({
+            "id": 10571,
+            "title": "Bitter Moon 1992 1080p ESP Blu-ray AVC DTS-HD MA 2.0",
+            "state": "published",
+            "total_size_bytes": 40338327962_i64,
+            "uploader_display_name": "Schalkiii"
+        });
+        let info = torrent_info_from(&info).unwrap();
+        assert_eq!(info.id, "10571");
+        assert_eq!(info.state, "published");
+        assert_eq!(info.size_bytes, Some(40338327962));
+        assert_eq!(info.uploader_name.as_deref(), Some("Schalkiii"));
+
+        let peers = json!({
+            "items": [
+                {"username": "Schalkiii", "display_name": "Schalkiii",
+                 "seeding_connections": 1, "leeching_connections": 0},
+                {"username": "other", "display_name": "other",
+                 "seeding_connections": 1, "leeching_connections": 0},
+                {"username": "downloader", "display_name": "downloader",
+                 "seeding_connections": "0", "leeching_connections": "1"}
+            ]
+        });
+        let summary = peer_summary_from(&peers, "Schalkiii");
+        assert_eq!(summary.seeders, Some(2));
+        assert_eq!(summary.leechers, Some(1));
+        assert!(summary.self_seeding);
+        assert!(!peer_summary_from(&peers, "nobody").self_seeding);
     }
 
     #[test]

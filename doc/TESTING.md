@@ -87,14 +87,14 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-07 判重换序修复后核对）**：`cargo test --workspace` 共 **941 条**全绿
-（核心库 805、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
-CLI 32、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --check` 和
+**当前基线（2026-12-08 肉丝 API 做种核验后核对）**：`cargo test --workspace` 共 **948 条**全绿
+（核心库 810、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+CLI 34、`cli_smoke` 19、GUI 22）；Python **83 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
 
-- **肉丝 SPA**：来源组必选、截图第一张当封面、4xx 硬失败分类、审核回访读接口 `state`、上传种只留 `announce` + `info`、`scan_dict_safe` 下标 bug；判重命中按标题 + 大小（同名不同大小不命中、缺大小按标题命中）、外部 id 从字段/URL 尾段取数字（完整 IMDb URL 不被 `https` 里的 `tt` 带偏）、临时种子文件名非法字符/120 字截断/Windows 保留名/结尾点/空标题兜底、临时目录 stem 清洗且同秒连续调用不撞目录。
+- **肉丝 SPA**：来源组必选、截图第一张当封面、4xx 硬失败分类、审核回访读接口 `state`、发布后做种核验读 `/api/v1/torrents/{id}` 和 `/peers`（标题/大小/state/上传者/做种者/当前账号匹配，404 不误判成普通网络错误）、上传种只留 `announce` + `info`、`scan_dict_safe` 下标 bug；判重命中按标题 + 大小（同名不同大小不命中、缺大小按标题命中）、外部 id 从字段/URL 尾段取数字（完整 IMDb URL 不被 `https` 里的 `tt` 带偏）、临时种子文件名非法字符/120 字截断/Windows 保留名/结尾点/空标题兜底、临时目录 stem 清洗且同秒连续调用不撞目录。
 - **标签判据**：每个复选框都有“自动勾/明确不勾”结论，未知标签阻断；多标签组只勾当前分类组；熊猫横竖屏不能只按 MediaInfo；HDR 否定声明和 `Bluray x265` 不能误判。
 - **源种转载权限**：禁转/限转只认种子级标题、详情行、NexusPHP 标签行、pter 标签链接和简介行首；ptsbao/hdvideo 的站点通用提示不能误拦；真实 pter/monika 详情页有固定断言，门禁对禁转、限转、无标记三态都有覆盖。
 - **站内判重换序**：同大小允许技术参数换序的词元容忍匹配，`S01E01-E41`/`S01-S13` 按季集形状卡死，不让不同集数范围误命中；GTK 7696 和同大小不同集数反例都有回归。

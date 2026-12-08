@@ -278,9 +278,9 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 1. qB 里这条种子 `progress` 必须到 100%，且状态是 `uploading / stalledUP / forcedUP`；暂停、停止、排队、重新校验都不算正在做种；
 2. 只看**目标站** tracker：qB 里同时挂着的别站 tracker 不算；`status=2` 是已回包，`status=1` 只是还没联系上，继续走第 3 步；tracker 明确回 `Banned Client` / `Anti-Cheater` 时提前停在 `published_checking_seed`；
-3. 打开详情页认当前登录账号（页眉“欢迎回来 / 歡迎回來”、`#userlink` / `#curuser` 容器或“用户信息”图标），再打 `viewpeerlist.php?id=<种子 id>`，只看第一张做种者表，确认当前账号在里面；自己那一行可能没有主页链接，按第一列纯文本显示名精确匹配。
+3. 打开详情页认当前登录账号（页眉“欢迎回来 / 歡迎回來”、`#userlink` / `#curuser` 容器或“用户信息”图标），再打 `viewpeerlist.php?id=<种子 id>`，只看第一张做种者表，确认当前账号在里面；自己那一行可能没有主页链接，按第一列纯文本显示名精确匹配。肉丝这类 `apiKeyStyle=peergo` 的 SPA 站不解析外壳：详情读 `/api/v1/torrents/{id}` 的标题、大小和 `state`，同伴表读 `/api/v1/torrents/{id}/peers`，按会话用户名核对；接口 404 才按站上已没有处理，接口 500 或其他错误仍算“这轮没结论”。
 
-qB 校验 100%、目标站 tracker 在、站点同伴表看到当前账号，才写 `reseeded`（新发种）或 `assisted`（补挂）。**已经确认过的 `reseeded / assisted` 不因一次同伴表没刷新就降级**：仍留在原状态，note 记“本轮同伴表暂未看到、下一轮复核”；只有本来就在 `published_checking_seed` 的才继续留这个状态。同伴表打不开、认不出当前账号同理，只算“这轮没结论”，不把已确认的格子打回做种待确认。详情页如果又标“未审 / 审核不通过”，核验会改回 `published_awaiting_review / published_review_rejected`；详情页说没有这条就落 `gone_from_site`；qB 里找不到挂回种子或 tracker 没回包，留 `published_checking_seed`。演练模式照样请求和判断，但不写覆盖记录。每条最多两次站点请求，和审核回访共用站点节流和请求预算。
+qB 校验 100%、目标站 tracker 在、站点同伴表看到当前账号，才写 `reseeded`（新发种）或 `assisted`（补挂）。**已经确认过的 `reseeded / assisted` 不因一次同伴表没刷新就降级**：仍留在原状态，note 记“本轮同伴表暂未看到、下一轮复核”；只有本来就在 `published_checking_seed` 的才继续留这个状态。同伴表打不开、认不出当前账号同理，只算“这轮没结论”，不把已确认的格子打回做种待确认。详情页如果又标“未审 / 审核不通过”，核验会改回 `published_awaiting_review / published_review_rejected`；详情页说没有这条就落 `gone_from_site`；qB 里找不到挂回种子或 tracker 没回包，留 `published_checking_seed`。演练模式照样请求和判断，但不写覆盖记录。普通站每条最多两次站点请求；肉丝的详情和同伴接口各自会先读一次会话，最多四次，仍共用站点节流和请求预算。
 
 ### 5.9 肉丝 SPA 上传接口
 
@@ -295,6 +295,8 @@ CLI 是 `bsend upload-api`：默认只检查，`--apply` 才真发；`--facet ke
 真实提交前还有几层结构要求。上传种子只保留 `announce`、`announce-list` 和 `info`；`announce-list` 按站点自己的形状补两级（HTTPS + `wss://`），`info` 里的 `entropy`、`ttg_tag`、`x_cross_seed` 等外站字段删掉。标题直接用种子 `info.name` 原样，不能把 `5.1`、`H.265` 拆成 `5 1`、`H 265`；`info.source` 用站内新种常见的 `ROUSI`。2026-12-03 用 Bitter Moon 草稿真实提交 HTTP 201，站点 id [10571](https://rousi.pro/torrents/10571)，state=`pending_review`，4 张截图、29 文件、40.3 GB；qB 已加入并校验 100%，tracker 还没回包。Coraline、Kim Sohee、Poirot 的 409 `torrent_already_exists` 是站内已有同 swarm/原始对象，公开搜索和当前账号 `/me/torrent-submissions` 都找不到，程序落待人工核对，不重投、不伪造详情页。
 
 审核回访也按 SPA 走：`followup` 遇到 `apiKeyStyle=peergo` 时读 `/api/v1/torrents/{id}` 的 `state`，`pending_review` 记等审核，`published` 才算审完并从 `/api/v1/torrents/{id}/download` 下载种子挂回 qB，`rejected` 记审核没过，`deleted` 记站上已没有；不去解析 SPA 外壳 HTML，也不把“页面没有审核字样”当成通过。
+
+发布后的做种核验同样不能抓 SPA 外壳：`reseed/spa.rs` 的 `seeding_page` 用 `/api/v1/torrents/{id}` 的 `title`、`total_size_bytes`、`state` 和 `uploader_display_name` 组出详情，`seeding_peerlist` 用 `/api/v1/torrents/{id}/peers` 的 `seeding_connections`、`username` / `display_name` 汇总做种者并核对当前账号。详情接口 404 转成 `NoSuchTorrent`；其他 HTTP 错误、空 `items` 或同伴表暂时没刷新都只算“这轮没结论”，不把已确认的做种状态降级。`review.rs` 只在 `apiKeyStyle=peergo` 时走这两条接口，普通 NexusPHP 站仍走 HTML 详情页和 `viewpeerlist.php`。
 
 ## 6. 一个种子只挂一个站点
 
