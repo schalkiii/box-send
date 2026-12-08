@@ -160,7 +160,7 @@ public enum SiteRegistry {
         SiteConfig(id: "soulvoice", name: "聆音", url: "https://pt.soulvoice.club/", framework: .nexusPHP, enabled: false, overrides: .nexusCN),
         SiteConfig(id: "hdu", name: "好多油", url: "https://pt.upxin.net/", framework: .nexusPHP, enabled: false, overrides: .nexusCN),
         SiteConfig(id: "xingyunge", name: "星陨阁", url: "https://pt.xingyungept.org/", framework: .nexusPHP, enabled: false, overrides: .nexusCN),
-        SiteConfig(id: "yinghua", name: "樱花", url: "http://pt.ying.us.kg/", framework: .nexusPHP, enabled: false, overrides: .nexusCN),
+        SiteConfig(id: "yinghua", name: "樱花", url: "https://pt.yinghuapt.top/", framework: .nexusPHP, enabled: false, overrides: .nexusCN),
         SiteConfig(id: "ptcafe", name: "咖啡", url: "https://ptcafe.club/", framework: .nexusPHP, enabled: false, overrides: .nexusCN),
         SiteConfig(id: "ptfans", name: "PTFans", url: "https://ptfans.cc/", framework: .nexusPHP, enabled: false, overrides: .nexusCN),
         SiteConfig(id: "pthome", name: "铂金家", url: "https://www.pthome.net/", framework: .nexusPHP, enabled: false, overrides: .pthome),

@@ -250,14 +250,15 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 
 这一轮把 147 个站逐个过了一遍：47 个没启用的站、13 个整站暂停的站、6 个动态上传界面的站、7 个表单有缺口的站。结论都是现场实测（浏览器带本机会话 / 只读 HTTP / `formcheck` / `gatecheck`），不是照抄旧结论。
 
-**① 47 个未启用站：只有 1 个能启用**
+**① 47 个未启用站：只有 1 个能启用（2026-11-26 结论；yinghua 已于 2026-12-08 换域复站，见 2.10）**
 
 | 结论 | 数量 | 站点 |
 | --- | --- | --- |
 | 可启用 | 1 | agsvpt（已启用，见第 3 节该行与 2.6） |
 | 差登录 | 3 | azusa、tlf、generationfree（CookieCloud 里没有可用 cookie；generationfree 首页跳 `/bienvenue`、`upload.php` 404，登录后还要再确认上传路径） |
 | 校外被拦 | 1 | byr（DNS 解析到 CERNET IPv6，首页和 `upload.php` 都回 403 wengine 网关「访问出错」鉴权页，本机无法适配） |
-| 已关站 | 1 | yinghua（域名解析失败 `getaddrinfo 11001`） |
+| 已关站 | 0 | 2026-12-08 复核：yinghua 已换新域复站，不在关站名单 |
+| 换域复站 | 1 | yinghua（`https://pt.yinghuapt.top/`，2026-12-08 起启用，只当目标站，见 2.10） |
 | 框架不支持 | 38 | Unit3D 13、custom 8、Gazelle 6、XBTIT 5、Blu 2、Haidan 1、YemaPT 1、Discuz 1、TNode 1 |
 | 暂停复查（见②） | 3 | momentpt、movie52、ptlao |
 
@@ -280,7 +281,8 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 摘掉 5 个：
 
 - **gtk**：实测可恢复（登录态有效、上传页 37 字段、共享 tracker `t.myaltbox.com` 有 170 条可抄 passkey），已从暂停名单摘掉；2026-11-27 配了该站按站代理后链路可达，已临时加进 `autoReseedSites`，等站点发布窗口，原因见 2.9。
-- **momentpt、movie52、ptlao、yinghua**：已确认关站（见第 5 节），不再占暂停名单；它们本来就是 `enabled:false`，留在未启用一栏即可。
+- **momentpt、movie52、ptlao**：已确认关站（见第 5 节），不再占暂停名单；它们本来就是 `enabled:false`，留在未启用一栏即可。
+- **yinghua**：2026-12-08 换域复站到 `https://pt.yinghuapt.top/`，已启用；站规不允许把本站种子转到其他 tracker，配置 `overrides.sourceDisabled=true`，只当目标站，见 2.10。
 
 **③ 6 个动态上传界面：真正"动态"的只有 3 个**
 
@@ -814,7 +816,22 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 - **pthome《黑夜告白》**：`CSAUTO` 工具签名和 `By CSAUTO` 两段引用清掉后预检干净（5 图、判重 0 命中、上传页无候选提示）。真发在 4K 截图上传阶段卡住，qB 随后在 22:15、22:33 两次重启，未提交、覆盖未写；下次先确认 qB API 恢复再做。
 - **其他低发种站**：Tey 的《大侦探波洛》上传页 `medium_sel[4]` 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 档，不能硬发；Tjupt《周星驰合集》预检干净但站规把 MNHD 列为电影类禁发，且只允许按套装售卖的高清合集，未提交；Qilin《黑夜告白》命中站内 378135，Tjupt Poirot 命中 236519，均判重阻断；Muxuege 上传页仍跳登录，cookie 可能失效。
 
-## 3. 全部站点（148 个）
+### 2.10 2026-12-08 樱花换域复站
+
+旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。
+
+账号实测是 `Schalkiii`、UID 12443、等级 **User**。站规 FAQ 写明 User 只能在每周六 12:00 至周日 23:59 发布；新手考核要求上传 10 GB、下载 5 GB、平均保种 24 小时，当前三项都是 0。2026-12-08 是周二，不在发布窗口，因此本轮没有真实发布，也没有详情页可挂。
+
+表单和门禁结论：
+
+- `formcheck --sites yinghua --cookiecloud` 读到 15 个字段、8 个下拉，MediaInfo 内嵌简介；分类 `TV Series`、媒介 `HDTV`、编码 `H.264`、分辨率 `1080p`。
+- 标签能识别「完结、国语、中字」；`team_sel` 用 `Other=5` 兜底，`codec_sel` 只有 H.264 / VC-1 / Xvid / MPEG-2 / Other，x265 只能落 `Other=5`。
+- `medium_sel` 没有独立 WEB-DL 档；`standard_sel` 只有 1080p / 1080i / 720p / SD，没有 2160p。4K 内容会被质量档门禁拦下，不能硬发。
+- `gatecheck` 唯一阻断是演练样本的 3 张简介图全部不可达被剪成 0 张，不是站点没有图位；换成可达图片后可以过。
+
+站规 [rules.php](https://pt.yinghuapt.top/rules.php) 明确「不要把本站的种子文件上传到其他 Tracker」。因此配置里给这个站加了 `overrides.sourceDisabled=true`：它仍能当目标站发布、审阅、挂回，也照常参与目标站覆盖扫描；但作为别的目标站的源站候选时会被跳过，避免把樱花种子转到别的站。`assist.autoReseedSites` 没有加它，等发布窗口再手动发。
+
+
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
 
@@ -976,7 +993,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | tlf | 吐鲁番 | pt.eastgame.org | NexusPHP | — | — | — | 未测 |  | 未测 | 0 |  |
 | torrentleech | TorrentLeech | torrentleech.cc | custom | — | — | — | 未测 |  | 未测 | 0 |  |
 | yemapt | 野马 | yemapt.org | YemaPT | — | — | — | 未测 |  | 未测 | 2 |  |
-| yinghua | 樱花 | pt.ying.us.kg | NexusPHP | — | — | — | 未测 |  | 未测 | 0 | 已关站（savept.icu 2026-09-20）：域名 pt.ying.us.kg 已无法解析 |
+| yinghua | 樱花 | pt.yinghuapt.top | NexusPHP | 是 | — | — | ok | 字段15 / 下拉8 / MediaInfo:内嵌简介；标签识别“完结、国语、中字” | 未测 | 1 | 2026-12-08 换域复站；登录态有效（Schalkiii / UID 12443，User）；表单可解析，但 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker，`overrides.sourceDisabled=true`，只当目标站，见 2.10 |
 | yzyy | YZYY | yzyy.org | Discuz | — | — | — | 未测 |  | 未测 | 0 |  |
 | zhuque | 朱雀 | zhuque.in | TNode | — | — | — | 未测 |  | 未测 | 1 |  |
 
@@ -989,7 +1006,8 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 连接不通 | hdclone、hudbt、u2、shadow、piggo、tu88 | 权限 / 登录墙 / 会话失效 / 需验证码 | 留在整站暂停；freefarm 的镜像入口都活、都已登录，单列下行 |
 | 镜像双入口 | freefarm | `pt.0ff.cc` 和 `farmm.cc` 是同一站点的镜像，配置维持 `pt.0ff.cc`、不切 `farmm.cc`；两域都已登录 Schalkiii / UID 5481（LV1 User），62 控件静态表单 | 仍在 `pausedSites`，本轮不改 URL |
 | 类目不符 | haitang、kelu、vclib、nicept、ziran、soulvoice、musopia、dicmusic、xingtan | 曲艺、有声书、音乐、电子书；xingtan 是学术教材方向，无电影/剧集类目（书籍/PDF 类目 2026-11-27 手动发成一条 456304，见 2.8） | 影视只做提示，不算表单缺口 |
-| 关站或换形态 | momentpt、ptlao、movie52、yinghua | 告别页、404、域名解析失败 | 已从暂停名单摘除，保持 `enabled:false`，备注写 `statusNote` |
+| 关站或换形态 | momentpt、ptlao、movie52 | 告别页、404、域名解析失败 | 已从暂停名单摘除，保持 `enabled:false`，备注写 `statusNote` |
+| 换域复站、只做目标站 | yinghua | 旧域 2026-09-20 关站；2026-12-08 新域 `https://pt.yinghuapt.top/` 复站，登录态有效，上传页 15 字段 / 8 下拉；账号 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker | 已启用并配 `overrides.sourceDisabled=true`；不参与源站扫描、不加 `autoReseedSites`，等发布窗口再真发，见 2.10 |
 | 源站故障/过载 | aling、hdu | aling 首页/登录页/上传页全 HTTP 500（`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站报错，不是 WAF）；hdu 四个页面都回 200 但都是 253–264 字节「服务器负载过高，正在重试，请稍后...」刷新壳，页面上的 `[EASY-UPLOAD]` 是本机浏览器扩展注入，不是站点组件 | 待恢复后复测，不伪造字段 |
 | 代理可达、等发布窗口 | gtk | 配该站 `overrides.proxy` 后走代理链路可达；波洛合集站内真重复不重发，知否字段补齐但 User 等级限周六 12:00–周日 23:59 发布，等窗口；站内已有 5 个其他版本知否，有判重风险 | 已临时加进 `autoReseedSites`，窗口内再发，见 2.9 |
 | 特定种子/入口被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换该入口允许的客户端前只记 `published_awaiting_review`/`published_checking_seed` |
@@ -1006,9 +1024,10 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | momentpt | 2026-10-29 | 全站告别页「山水有相逢 / A quiet farewell」 |
 | ptlao | 2026-10-21 | 公告原文「2026年10月20日，忘年桥PT站将永久关停」，现存页面只是交流论坛，旧 NexusPHP 路径全 404 |
 | movie52 | 2026-10-20 | 告别页「很抱歉，和大家说再见了」。注意它和 `ourbits` 都会被 Cloudflare 挑战页拦，别把「Just a moment」当关站证据 |
-| yinghua | 2026-09-20 | 域名解析失败（`getaddrinfo 11001`），经代理也是 502 |
 
-这四个站 2026-11-26 已从 `assist.pausedSites` 摘除，保持 `enabled:false`。
+yinghua 旧域 `pt.ying.us.kg` 在 2026-09-20 关站（域名解析失败 `getaddrinfo 11001`，经代理也是 502）；2026-12-08 已换到新域 `https://pt.yinghuapt.top/` 复站，登录、表单都实测可用，不再按关站处理，见 2.10。
+
+momentpt、ptlao、movie52 三个站 2026-11-26 已从 `assist.pausedSites` 摘除，保持 `enabled:false`；yinghua 已换域复站并启用，但只当目标站（`sourceDisabled=true`），见 2.10。
 
 ## 6. 重新生成这张表
 

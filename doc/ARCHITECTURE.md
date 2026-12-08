@@ -232,6 +232,8 @@ audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜
 
 **按站代理（2026-11-27 起）**：站点请求默认直连（不读系统代理）。`sourceSites[].overrides.proxy` 填了代理地址后，只有这一个站的 HTTP 客户端走该代理；qB 下载器、CookieCloud、其他站的客户端仍然直连。留空或缺省维持直连，行为不变；日志只记代理的 host:port，不回显带账号口令的地址。
 
+**只当目标站（2026-12-08 起）**：`sourceSites[].overrides.sourceDisabled=true` 时，该站仍作为目标站参与覆盖扫描、发布、审阅和挂回，但 `source_adapters` 的源种定位会跳过它，不会把它的种子转到别的站。用于站规明确禁止把本站种子转到其他 tracker 的站；樱花是第一个。开关只影响源站选择，不是整站暂停。
+
 **按站 UA 与系统 curl（2026-11-30 起）**：`sourceSites[].overrides.userAgent` 覆盖全局 UA，`overrides.useCurl=true` 让这个站的搜索页、详情页和种子下载改走系统 `curl.exe`；上传仍走 reqwest multipart。两者都只在站点级生效，不影响其他站。hdwing 实测需要 Windows Chrome UA + curl 才能稳定拿到 Cloudflare 后的页面；`reseed::adapter_for` 和 `sites::build_adapters` 两条构造路径都必须透传，否则会出现“预演通、转种不通”的半截状态。
 
 **通用拒绝的回包留档（2026-11-27 新增能力，已落地并有单测；当天 iloli 真实拒绝回包已留档实样核对）**：上传被站点拒绝、又解析不出具体原因时（通用“上传失败！”等），把回包正文原样写到系统临时目录 `bsend-upload-<站点id>-<时间戳>.html`，错误信息里带文件路径和剥掉标签后的可见文字；HTTP 200 未识别回包在转成“未确认发布”前也会先留一份。已经能解析出具体原因的失败（缺必填、重复、种子过大、会话失效等）不写临时文件。写盘失败静默忽略，不影响原错误上报。

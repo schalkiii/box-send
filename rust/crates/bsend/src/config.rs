@@ -61,6 +61,9 @@ pub struct SiteConf {
     /// 该站页面请求改走系统 curl（`overrides.useCurl`）。个别站的 Cloudflare
     /// 只放行 curl/浏览器指纹，reqwest 的 rustls 指纹会被 Turnstile 拦。
     pub use_curl: bool,
+    /// 只当目标站、不当源站（`overrides.sourceDisabled`）。站规禁止把本站种子
+    /// 转到其他 tracker 时打开；仍可发布、审阅和挂回，但不参与源站扫描/反查。
+    pub source_disabled: bool,
 }
 
 impl Default for SiteConf {
@@ -84,6 +87,7 @@ impl Default for SiteConf {
             proxy: None,
             user_agent: None,
             use_curl: false,
+            source_disabled: false,
         }
     }
 }
@@ -690,6 +694,11 @@ impl Config {
                 .and_then(|o| o.get("useCurl"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let source_disabled = s
+                .get("overrides")
+                .and_then(|o| o.get("sourceDisabled"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             sites.push(SiteConf {
                 announce_hosts,
                 announce_url,
@@ -703,6 +712,7 @@ impl Config {
                 proxy,
                 user_agent,
                 use_curl,
+                source_disabled,
                 id,
                 name: v_str(s, "name").unwrap_or_default(),
                 url,
@@ -1476,6 +1486,25 @@ mod tests {
         let cfg = Config::load(&p).unwrap();
         let ids: Vec<&str> = cfg.sites.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec!["nx"]);
+    }
+
+    #[test]
+    fn source_disabled_override_parsed() {
+        // 只当目标站：站规禁止把本站种子转到其他 tracker 时，配置层要保留这个开关。
+        let p = write_temp_isolated(
+            "source-disabled",
+            "boxsend.json",
+            r#"{
+          "sourceSites": [
+            {"id": "yinghua", "name": "樱花", "url": "https://pt.yinghuapt.top/", "framework": "NexusPHP", "enabled": true,
+             "overrides": {"sourceDisabled": true}}
+          ],
+          "downloader": {"url": "http://x"}
+        }"#,
+        );
+        let cfg = Config::load(&p).unwrap();
+        let site = cfg.sites.iter().find(|s| s.id == "yinghua").unwrap();
+        assert!(site.source_disabled);
     }
 
     #[test]

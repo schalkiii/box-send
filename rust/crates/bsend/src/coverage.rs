@@ -1025,12 +1025,14 @@ fn source_adapters<'a>(
     let mut picked: Vec<&Arc<NexusPhp>> = adapters
         .iter()
         .filter(|a| a.site_id != target_site)
+        .filter(|a| a.source_enabled)
         .filter(|a| adapter_matches_tracker(a, tracker_hosts))
         .collect();
     if picked.is_empty() {
         picked = adapters
             .iter()
             .filter(|a| a.site_id != target_site)
+            .filter(|a| a.source_enabled)
             .collect();
     }
     picked
@@ -2110,6 +2112,24 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["sbpt"]
         );
+    }
+
+    #[test]
+    fn source_adapters_skip_source_disabled_sites() {
+        let mut yinghua =
+            NexusPhp::new("yinghua", "樱花", "https://pt.yinghuapt.top/", None, None).unwrap();
+        yinghua.source_enabled = false;
+        let adapters = vec![Arc::new(yinghua), adapter("sbpt", "https://sbpt.link/")];
+        // 目标站以外的唯一候选是只当目标站的樱花，不能拿来当源站
+        let picked = source_adapters(&adapters, "other", &[]);
+        assert_eq!(
+            picked
+                .iter()
+                .map(|a| a.site_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["sbpt"]
+        );
+        assert!(source_adapters(&adapters, "sbpt", &[]).is_empty());
     }
 
     fn work_item(key: &str, rep: &str, members: &[&str]) -> WorkItem {

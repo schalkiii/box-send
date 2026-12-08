@@ -633,7 +633,7 @@ static SITE_TABLE: &[SiteDef] = &[
     SiteDef {
         id: "yinghua",
         name: "樱花",
-        url: "http://pt.ying.us.kg/",
+        url: "https://pt.yinghuapt.top/",
         framework: Framework::NexusPHP,
         default_enabled: false,
     },
@@ -1253,6 +1253,7 @@ pub fn build_adapters(
             .clone()
             .unwrap_or_else(|| cfg.user_agent.clone());
         adapter.use_curl = s.use_curl;
+        adapter.source_enabled = !s.source_disabled;
         adapter.upload_timeout_sec = cfg.coverage.rules_for(&s.id).upload_timeout_sec();
         adapter = adapter
             .with_announce_hosts(s.announce_hosts.clone())
