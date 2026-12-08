@@ -167,6 +167,10 @@ def main_english_name(name: str) -> str | None:
 def chinese_name_from_subtitle(subtitle: str) -> str | None:
     """副标题名称区第一段中文名；tjupt 的 cname 就是从这里来。"""
     head = re.split(r"[|｜]", subtitle, maxsplit=1)[0]
+    # 剧集源站常写 `国产剧--伪装者[无台标完整版 全41集1080P]`：
+    # `--` 前是分类、方括号里是版本说明，真正的中文名在中间。
+    head = head.rsplit("--", 1)[-1]
+    head = re.split(r"[\[【]", head, maxsplit=1)[0]
     for part in re.split(r"[/／、，,]", head):
         text = part.strip()
         if text and re.search(r"[\u4e00-\u9fff]", text):

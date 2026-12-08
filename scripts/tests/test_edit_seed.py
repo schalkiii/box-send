@@ -55,6 +55,14 @@ class EnglishNameTest(unittest.TestCase):
             "坠落",
         )
 
+    def test_chinese_name_skips_series_prefix_and_release_bracket(self):
+        self.assertEqual(
+            edit_seed.chinese_name_from_subtitle(
+                "国产剧--伪装者[无台标完整版 全41集1080P]"
+            ),
+            "伪装者",
+        )
+
     def test_stops_before_year_and_tech(self):
         self.assertEqual(
             edit_seed.main_english_name("The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB"),
