@@ -514,6 +514,23 @@ python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?
 - `useCurl: true` 后搜索页、详情页、种子下载都走系统 `curl.exe`；上传仍走原来的 multipart，不改变“一次任务最多一次 POST”的规则。
 - 两个字段都要能被 `reseed::adapter_for`（转种实际路径）和 `sites::build_adapters`（预演/巡检路径）读到，只改一边会出现“预演通、转种不通”。
 
+### 7.1.3 只当目标站、不当源站：`overrides.sourceDisabled`
+
+有的站站规禁止把本站种子转到其他 tracker（2026-12-08 的樱花就是这么写的）。这种站仍可以发种、审阅和挂回，但不能参与源站扫描或源种定位，否则会把它的种子传到别的站。配置里加：
+
+```json
+{
+  "id": "yinghua",
+  "name": "樱花",
+  "url": "https://pt.yinghuapt.top/",
+  "overrides": {
+    "sourceDisabled": true
+  }
+}
+```
+
+打开后，它仍会作为目标站参与覆盖扫描和发种草稿生成，但不会出现在别的目标站的源站候选里（`source_adapters` 跳过它），避免把它的种子转到其他 tracker。这个开关只影响源站选择，不等于整站暂停；不要把 `enabled` 关掉，否则连目标站也不能发。
+
 ### 7.2 简介格式：BBCode 站要转格式
 
 NexusPHP 的简介框是 BBCode 编辑器。源站简介里的 `<fieldset>`、`<img>` 原样提交，会被站点转义成字面标签，页面只显示 `<fieldset>…`，审核端也会判“简介未包含图片”。

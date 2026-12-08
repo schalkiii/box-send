@@ -53,6 +53,8 @@ pub struct NexusPhp {
     pub user_agent: String,
     /// 页面请求改走系统 curl（个别站 Cloudflare 只放行 curl 指纹）
     pub use_curl: bool,
+    /// 是否允许当源站。`false` 表示只当目标站：扫描和源种定位都会跳过。
+    pub source_enabled: bool,
     /// 该站代理的 host:port（配了 `overrides.proxy` 才有）；None = 直连。
     /// 只用于日志和测试断言，不回显带账号口令的完整代理地址。
     pub proxy_endpoint: Option<String>,
@@ -294,6 +296,7 @@ impl NexusPhp {
             cookie: cookie.filter(|s| !s.is_empty()).map(|s| s.to_string()),
             user_agent: DEFAULT_UA.to_string(),
             use_curl: false,
+            source_enabled: true,
             proxy_endpoint: None,
             proxy_url: None,
             client,

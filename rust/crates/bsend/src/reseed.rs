@@ -5407,6 +5407,7 @@ pub(crate) fn adapter_for(cfg: &Config, site_id: &str) -> Result<NexusPhp> {
         .clone()
         .unwrap_or_else(|| cfg.user_agent.clone());
     a.use_curl = s.use_curl;
+    a.source_enabled = !s.source_disabled;
     a.upload_timeout_sec = cfg.coverage.rules_for(&s.id).upload_timeout_sec();
     let a = a
         .with_announce_hosts(s.announce_hosts.clone())
