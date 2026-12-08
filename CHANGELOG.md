@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Changed — 缺 URL 的应查格子统一进 `needs_manual`（2026-12-08）
+
+- `seeding_candidate_kind` 不再只对 `Verifying` 报“需人工补记录”：只要 `should_check_seeding_cell` 为真、没有非空详情 URL，又不是 `Verifying + verifyHash` 可走接口找回的，统一返回 `NeedsManual`。覆盖 `Seeding` 人工 `pull` 带 `verifyHash`、`Reseeded` / `Assisted` 缺详情 URL 两类以前会静默消失的格子。
+- `needs_manual` 日志改成“缺详情 URL，<状态>，需人工补记录”，不再一律写“保留 Verifying”；状态用现有 `CoverageStatus::label()`。
+- `review::tests::seeding_candidate_kind_separates_url_recover_and_manual` 的期望同步改成 `NeedsManual`，并补 `Reseeded` 无 URL、`Reseeded/Assisted` 带 hash 无 URL 的断言；全量 Rust 测试仍 952 条（核心库 814、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- `doc/OPERATIONS.md`、`doc/SITES.md` 的 `needs_manual` 说明同步补上这两类；只读回放：临时副本把 10571 改成 `Seeding`、清空 URL、保留 `verifyHash`，`followup --sites rousi --limit 0 --seeding-limit 1 --dry-run` 输出“缺详情 URL，已在做种，需人工补记录”，做种核验显示“选出 0 条，需人工补记录 1”；回放后临时副本已还原。
+
 ### Fixed — 肉丝接口找回遇到详情 404 也落 `gone_from_site`（2026-12-08）
 
 - 第 5 轮只覆盖了 `state=deleted` 的删除分支：接口找回时 `seeding_page_for_id` 把详情 404 当成 `Ok(None)`，调用方只记“还没找回”，`Verifying` 会每轮重复检索、下载、请求详情，`summary.gone` 少计。现在 `seeding_page_for_id` 直接把 404 转成 `NoSuchTorrent`，普通做种核验和缺 URL 找回走同一条映射，调用方按既有 `gone_note_from_recovery` 落 `gone_from_site`。
