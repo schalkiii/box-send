@@ -59,14 +59,14 @@ pub use audit::{
     evaluate_publish_gates, pre_audit_supported, run_pre_audit, AuditDetail, AuditVerdict,
     FormDrill,
 };
-pub(crate) use form::image_urls_from_descr;
 use form::*;
 pub use form::{
     apply_site_rules, build_upload_fields, build_upload_fields_for_site, drill_select_options,
     image_split_counts, parse_form_fields, prepare_category_fields, prune_dead_images_with,
-    prune_dead_images_with_site, submitted_descr, upload_form_block, DescrOrderCtx, Field,
-    PreparedUpload, UploadResult,
+    prune_dead_images_with_site, submitted_descr, submitted_subtitle, upload_form_block,
+    DescrOrderCtx, Field, PreparedUpload, UploadResult,
 };
+pub(crate) use form::{image_urls_from_descr, main_title_names};
 use post::*;
 pub use post::{
     extract_posted_links, preflight_reseed, review_reseed, review_reseed_with_options,

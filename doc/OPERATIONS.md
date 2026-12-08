@@ -248,7 +248,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/bdinfo.py`：本地蓝光 BDInfo 工具，输入含 `BDMV` 的目录或 `.iso`，调用外部 `BDInfo.exe` 扫全盘，自动取时长最长的播放列表报告；`--playlist 00800.MPLS` 只扫指定播放列表，`--out` 写报告，`--json` 给摘要，`--dry-run` 只打印命令。BDInfo 可执行文件用 `--bdinfo` 或 `BDINFO` 环境变量指定；BDInfoCLI 是 LGPL-2.1，只调外部 exe，不打包进仓库。
 - `scripts/preflight-pressure.py`：批量发种前只读检查可用内存和 qB 登录/读种子的耗时，按 `--base-concurrency` 给出建议的 `scanConcurrency`；内存低于阈值或 qB 响应超过阈值就建议减半，不改 qB 全局参数、不改配置。`--json` 给脚本消费，`--skip-qb` 只查内存。
 - `scripts/imgbox-upload.py`：把本地海报/截图传到 imgbox，输出原图直链；匿名、无需 API key、单图 10MB。当前常规图床是 pixhost，imgbox 只作历史兼容，UBits 会把 imgbox 当死图。
-- `scripts/edit-seed.py`：只改已发布种子的标题/简介；默认演练，`--apply` 才提交，其余表单原样回填。`--processing` 改文件容器（MP4/MKV）下拉，`--team` 改制作组下拉，`--append-image <url>` 在简介末尾追加一张图（已有同链接就跳过）。站点直连不通时加 `--proxy http://127.0.0.1:7890`；LongPT 51416 补高分标签就是用这个入口提交的。
+- `scripts/edit-seed.py`：只改已发布种子的标题/简介；默认演练，`--apply` 才提交，其余表单原样回填。`--processing` 改文件容器（MP4/MKV）下拉，`--team` 改制作组下拉，`--append-image <url>` 在简介末尾追加一张图（已有同链接就跳过）。北洋园用 `--tjupt-finalize --mediainfo-file <文件>`：清旧 MediaInfo 块、把新块放到首图前、副标题去掉主标题片名；脚本会先拉 `showcategorydetail.php?torid=<id>` 回填动态 `cname`/`ename`/`district`，漏了 `takeedit` 会报“有项目没有填写”。站点直连不通时加 `--proxy http://127.0.0.1:7890`；LongPT 51416 补高分标签就是用这个入口提交的。
 - `scripts/clean-live-descr.py`：清理已发布种子的简介残留；默认只读演练，打印将删的源站 `[quote]`、图片外 `[url]` 包裹和简介里的技术参数块，逐图报 HTTP 状态，输出到 `%LOCALAPPDATA%\BoxSend\evidence\clean-descr-<站点>-<id>.txt`；`--apply` 才交给 `edit-seed.py` 提交。技术参数独立栏不动。
 - `scripts/reclassify-old-drafts.py`：把 note 命中“旧草稿 / 批量测试清理”的 `failed` 格子改成 `skipped`，一次备份。只用于早先演练草稿，不碰真实站点拒绝。
 - `scripts/replay-reseed.py`：按草稿号跑一次 `bsend reseed --draft <N>`（不提交），用 `--expect` 断言必须出现的字段/图片数，用 `--reject` 断言旧问题不能回来；修完问题先跑这个，再谈上线。

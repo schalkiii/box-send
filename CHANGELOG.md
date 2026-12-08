@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed — 北洋园评论要求进入发种流程、脚本和门禁（2026-12-08）
+
+- `finalize_tjupt_fields` 的主标题中文名改为先取副标题名称区第一段（与 tjupt `cname` 同源），不再先拿简介 `◎片名`。实际 654512 的 `◎片名 坠入` 在 `◎译名 坠落` 前面，先拿 `◎片名` 会把该留的 `坠入` 删掉。
+- `gates.rs` 新增两条 tjupt 代码硬规则：`mediainfo_before_images`（`[mediainfo]` 块必须在第一张图之前）和 `subtitle_no_main_names`（副标题名称区不得重复主标题中英文名）；配置写 false 也关不掉。`evaluate_publish_gates` 改看最终提交的 `small_descr` / `descr`，不再拿源页旧值误判。
+- `scripts/edit-seed.py` 新增 `--tjupt-finalize` 和 `--mediainfo-file`：清理旧 MediaInfo 块、把新块插到第一张图前、去掉副标题重复片名；北洋园编辑页动态加载的 `cname`/`ename`/`district` 会先拉 `showcategorydetail.php?torid=<id>` 回填，漏了 `takeedit.php` 会报“有项目没有填写”。
+- 新增回归 `tjupt_gate_sees_finalized_subtitle_and_mediainfo`、门禁单测和 15 条 Python 纯函数测试；全量 Rust 测试 960 条（核心库 822、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 2026-12-08 晚已实际修改北洋园 [654512](https://www.tjupt.org/details.php?id=654512)：副标题去掉 `坠落` / `The Fall`，简介只留 1 个 `[mediainfo]` 块并放在首图前；详情页仍 `@待审核`，站点显示 1 个做种者，同伴表看到 `Schalkiii`。没有发评论、没有给管理发 PM。
+
 ### Fixed — 未知站点不再逐格刷日志和虚增 errors（2026-12-08）
 
 - 做种核验收集候选时，配置里没有的站点按站点聚合：多个内容、多个残留格子只打一行汇总日志（形如 `跳过 1 个未知站点（ghost×2），共 2 个格子`）。
@@ -34,7 +42,7 @@
 - 副标题名称区按简介 `◎译名/中文名` 行和发布名年份前的英文名去掉同名主标题；`| 4K | 类型 | 导演` 等尾部信息保留，别名保留。
 - 新增 `tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle`，锁定 MediaInfo 在首图前、副标题不含 `坠落` / `The Fall`、别名和 4K 仍在。
 - 全量 Rust 测试 954 条（核心库 816、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22）；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
-- 北洋园 654512 只做只读核对；评论要求的站上修改尚未落站，也没有发评论或 PM。
+- 北洋园 654512 当时只做只读核对；评论要求的站上修改已在 2026-12-08 晚的后续条目完成，没有发评论或 PM。
 
 ### Fixed — 配置里没有的站点不再计入 `needs_manual`（2026-12-08）
 

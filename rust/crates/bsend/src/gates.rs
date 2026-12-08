@@ -106,6 +106,10 @@ pub struct SiteRules {
     pub separate_mediainfo: Option<bool>,
     /// 是否禁止简介里再出现 MediaInfo/BDInfo 块（缺省 false；财神 true）
     pub descr_no_mediainfo: Option<bool>,
+    /// 简介里的 `[mediainfo]` 块必须存在，且放在第一张图之前（缺省 false；tjupt true）
+    pub mediainfo_before_images: Option<bool>,
+    /// 副标题名称区不能重复主标题的中英文名（缺省 false；tjupt true）
+    pub subtitle_no_main_names: Option<bool>,
     /// 是否禁止图片外面再包一层 URL 链接（缺省 false；财神 true）
     pub descr_no_linked_images: Option<bool>,
     /// 禁发关键词（名称/副标题/简介命中即 Block）
@@ -173,6 +177,12 @@ impl SiteRules {
     }
     pub fn descr_no_mediainfo(&self) -> bool {
         self.descr_no_mediainfo.unwrap_or(false)
+    }
+    pub fn mediainfo_before_images(&self) -> bool {
+        self.mediainfo_before_images.unwrap_or(false)
+    }
+    pub fn subtitle_no_main_names(&self) -> bool {
+        self.subtitle_no_main_names.unwrap_or(false)
     }
     pub fn descr_no_linked_images(&self) -> bool {
         self.descr_no_linked_images.unwrap_or(false)
@@ -348,6 +358,57 @@ pub fn image_count(descr: &str) -> usize {
     count
 }
 
+/// 简介里第一张图的字节位置：BBCode `[img]`/`[img=…]` 与 HTML `<img>` 都算。
+fn first_image_pos(descr: &str) -> Option<usize> {
+    let lower = descr.to_ascii_lowercase();
+    let mut pos: Option<usize> = None;
+    let mut from = 0usize;
+    while let Some(p) = lower[from..].find("[img") {
+        let at = from + p + 4;
+        let next = lower.as_bytes().get(at).copied();
+        if matches!(next, Some(b']') | Some(b'=')) {
+            pos = Some(pos.map_or(p, |old| old.min(p)));
+        }
+        from = at;
+    }
+    if let Some(p) = lower.find("<img") {
+        pos = Some(pos.map_or(p, |old| old.min(p)));
+    }
+    pos
+}
+
+/// 简介里 `[mediainfo]` 块的起始位置；没有就算缺块。
+fn mediainfo_block_pos(descr: &str) -> Option<usize> {
+    descr.to_ascii_lowercase().find("[mediainfo]")
+}
+
+/// 副标题名称区里重复主标题片名的部分。名称区只取第一个 `|` / `｜` 之前；
+/// 名称之间按 `/` / `／` 切，尾部 `| 4K | 类型` 不参与比较。
+fn repeated_subtitle_names(subtitle: &str, main_names: &[String]) -> Vec<String> {
+    if main_names.is_empty() {
+        return Vec::new();
+    }
+    let head = subtitle
+        .split(['|', '｜'])
+        .next()
+        .unwrap_or(subtitle)
+        .trim();
+    let mut repeated = Vec::new();
+    for part in head.split(['/', '／']).map(str::trim) {
+        if part.is_empty() {
+            continue;
+        }
+        if main_names
+            .iter()
+            .any(|name| !name.trim().is_empty() && part.eq_ignore_ascii_case(name.trim()))
+            && !repeated.iter().any(|seen| seen == part)
+        {
+            repeated.push(part.to_string());
+        }
+    }
+    repeated
+}
+
 /// 按规则要求的标题标记顺序检查简介；返回（缺失项，顺序错误项）。
 /// 标记按字面匹配（可带中文方括号），这样正文里偶然出现的“简介”不会误判。
 pub fn descr_order_gaps(descr: &str, order: &[String]) -> (Vec<String>, Vec<String>) {
@@ -396,6 +457,8 @@ pub struct GateInput<'a> {
     pub forbid_repost: bool,
     /// 源页种子级限转声明（需先确认目标站在允许范围）
     pub limited_repost: bool,
+    /// 主标题里可识别的中英文名；用于检查副标题是否重复片名
+    pub main_title_names: &'a [String],
 }
 
 /// 跑全部门禁；返回逐条结果。全部 Pass 才算通过。
@@ -619,6 +682,45 @@ pub fn evaluate(input: &GateInput<'_>) -> Vec<GateResult> {
                 "简介里仍带 MediaInfo/BDInfo 块：技术信息只放独立栏，简介里删掉".into()
             } else {
                 "简介正文没有 MediaInfo/BDInfo 块".into()
+            },
+        );
+    }
+
+    // 北洋园：MediaInfo 必须用 [mediainfo] 包住，并放在第一张截图之前
+    if input.rules.mediainfo_before_images() {
+        let block = mediainfo_block_pos(input.descr);
+        let image = first_image_pos(input.descr);
+        let ok = match (block, image) {
+            (Some(block), Some(image)) => block < image,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        add(
+            "G3 MediaInfo 在截图前",
+            ok,
+            if ok {
+                "简介里有 [mediainfo] 块，且在第一张图之前".into()
+            } else if block.is_none() {
+                "简介里没有 [mediainfo] 块：用 [mediainfo]...[/mediainfo] 包住并放在截图前".into()
+            } else {
+                "简介里的 [mediainfo] 块位于第一张图之后：管理要求放在截图前面".into()
+            },
+        );
+    }
+
+    // 北洋园：副标题名称区不能重复主标题已有的中英文名
+    if input.rules.subtitle_no_main_names() {
+        let repeated = repeated_subtitle_names(input.subtitle, input.main_title_names);
+        add(
+            "G3 副标题不重复片名",
+            repeated.is_empty(),
+            if repeated.is_empty() {
+                "副标题名称区没有重复主标题片名".into()
+            } else {
+                format!(
+                    "副标题名称区重复主标题片名：{}；只留别名和 | 4K 等尾部信息",
+                    repeated.join(" / ")
+                )
             },
         );
     }
@@ -1010,6 +1112,7 @@ mod tests {
             has_douban: false,
             forbid_repost: false,
             limited_repost: false,
+            main_title_names: &[],
         }
     }
 
@@ -1021,6 +1124,56 @@ mod tests {
         assert_eq!(rules.upload_timeout_sec(), 300);
         rules.upload_timeout_sec = Some(0);
         assert_eq!(rules.upload_timeout_sec(), 1);
+    }
+
+    #[test]
+    fn tjupt_mediainfo_before_images_and_subtitle_names_are_blocked() {
+        let rules = SiteRules {
+            mediainfo_before_images: Some(true),
+            subtitle_no_main_names: Some(true),
+            ..Default::default()
+        };
+        let names = vec!["坠落".to_string(), "The Fall".to_string()];
+        let mut input = base_input(&rules);
+        input.main_title_names = &names;
+        input.subtitle = "坠落 / 魔幻旅程 / The Fall | 4K | 类型: 剧情";
+        input.descr =
+            "简介\n[img]https://img3.pixhost.to/a.jpg[/img]\n[mediainfo]General[/mediainfo]";
+        let out = evaluate(&input);
+        let media = out
+            .iter()
+            .find(|r| r.gate == "G3 MediaInfo 在截图前")
+            .unwrap();
+        assert_eq!(media.verdict, Verdict::Block, "{}", media.message);
+        let subtitle = out
+            .iter()
+            .find(|r| r.gate == "G3 副标题不重复片名")
+            .unwrap();
+        assert_eq!(subtitle.verdict, Verdict::Block, "{}", subtitle.message);
+        assert!(subtitle.message.contains("坠落"), "{}", subtitle.message);
+        assert!(
+            subtitle.message.contains("The Fall"),
+            "{}",
+            subtitle.message
+        );
+
+        input.subtitle = "魔幻旅程 / 墜落天使 | 4K | 类型: 剧情";
+        input.descr = "[mediainfo]General[/mediainfo]\n[img]https://img3.pixhost.to/a.jpg[/img]";
+        let out = evaluate(&input);
+        assert!(
+            out.iter()
+                .find(|r| r.gate == "G3 MediaInfo 在截图前")
+                .unwrap()
+                .verdict
+                == Verdict::Pass
+        );
+        assert!(
+            out.iter()
+                .find(|r| r.gate == "G3 副标题不重复片名")
+                .unwrap()
+                .verdict
+                == Verdict::Pass
+        );
     }
 
     #[test]
