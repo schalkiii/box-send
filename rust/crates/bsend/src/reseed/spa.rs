@@ -1117,6 +1117,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = thread::spawn(move || {
+            let mut request_lines = Vec::new();
             for (status, body) in [
                 (
                     200,
@@ -1126,13 +1127,21 @@ mod tests {
             ] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = [0u8; 4096];
-                let _ = stream.read(&mut request).unwrap();
+                let n = stream.read(&mut request).unwrap();
+                request_lines.push(
+                    String::from_utf8_lossy(&request[..n])
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .to_string(),
+                );
                 let response = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 stream.write_all(response.as_bytes()).unwrap();
             }
+            request_lines
         });
 
         let client =
@@ -1140,7 +1149,14 @@ mod tests {
         let error =
             seeding_page_for_id(&client, "https://rousi.pro/torrents/404", "404").unwrap_err();
         assert!(error.downcast_ref::<NoSuchTorrent>().is_some());
-        handle.join().unwrap();
+        let request_lines = handle.join().unwrap();
+        assert_eq!(
+            request_lines,
+            [
+                "GET /api/v1/session HTTP/1.1",
+                "GET /api/v1/torrents/404 HTTP/1.1"
+            ]
+        );
     }
 
     #[test]
