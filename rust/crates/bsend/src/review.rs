@@ -746,6 +746,36 @@ fn should_check_seeding_cell(status: CoverageStatus, verify_hash: Option<&str>) 
         || (status == CoverageStatus::Seeding && verify_hash.is_some_and(|hash| !hash.is_empty()))
 }
 
+/// 做种核验筛选的三种去向：有详情 URL 直接查；校验中但只有 hash 的走找回；
+/// 校验中既没 URL 也没 hash 的只能报“需人工补记录”，不能静默丢掉。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeedingCandidateKind {
+    CheckUrl,
+    Recover,
+    NeedsManual,
+}
+
+fn seeding_candidate_kind(
+    status: CoverageStatus,
+    url: Option<&str>,
+    verify_hash: Option<&str>,
+) -> Option<SeedingCandidateKind> {
+    if !should_check_seeding_cell(status, verify_hash) {
+        return None;
+    }
+    if url.is_some_and(|url| !url.is_empty()) {
+        return Some(SeedingCandidateKind::CheckUrl);
+    }
+    if status != CoverageStatus::Verifying {
+        return None;
+    }
+    Some(if verify_hash.is_some_and(|hash| !hash.is_empty()) {
+        SeedingCandidateKind::Recover
+    } else {
+        SeedingCandidateKind::NeedsManual
+    })
+}
+
 /// 已确认做种时回到哪个状态：跨站补挂回「已辅种」，其余（新发种、校验中）回「已转种」。
 fn confirmed_status(current: CoverageStatus, posted_here: bool) -> CoverageStatus {
     if current == CoverageStatus::Assisted || !posted_here {
@@ -871,9 +901,6 @@ pub fn check_seeding(
     let mut items: Vec<SeedingCandidate> = Vec::new();
     for (key, entry) in &index.contents {
         for (site, cell) in &entry.coverage {
-            if !should_check_seeding_cell(cell.status, cell.verify_hash.as_deref()) {
-                continue;
-            }
             if opts
                 .sites
                 .as_ref()
@@ -886,21 +913,18 @@ pub fn check_seeding(
                 .as_deref()
                 .filter(|u| !u.is_empty())
                 .map(str::to_string);
-            let can_recover = cell.status == CoverageStatus::Verifying
-                && cell
-                    .verify_hash
-                    .as_deref()
-                    .is_some_and(|hash| !hash.is_empty());
-            if url.is_none() && !can_recover {
-                if cell.status == CoverageStatus::Verifying {
+            match seeding_candidate_kind(cell.status, url.as_deref(), cell.verify_hash.as_deref()) {
+                None => continue,
+                Some(SeedingCandidateKind::NeedsManual) => {
                     summary.selected += 1;
                     summary.pending += 1;
                     log(&format!(
                         "缺详情 URL 也缺 verify_hash，保留 Verifying，需人工补记录（{} → {site}）",
                         entry.name
                     ));
+                    continue;
                 }
-                continue;
+                Some(SeedingCandidateKind::CheckUrl | SeedingCandidateKind::Recover) => {}
             }
             items.push((
                 key.clone(),
@@ -1352,6 +1376,40 @@ mod tests {
         ] {
             assert!(!should_check_seeding(st), "{st:?}");
         }
+    }
+
+    #[test]
+    fn seeding_candidate_kind_separates_url_recover_and_manual() {
+        use SeedingCandidateKind::{CheckUrl, NeedsManual, Recover};
+
+        assert_eq!(
+            seeding_candidate_kind(
+                CoverageStatus::Reseeded,
+                Some("https://rousi.pro/torrents/10571"),
+                None
+            ),
+            Some(CheckUrl)
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Verifying, Some(""), Some("hash")),
+            Some(Recover)
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Verifying, None, None),
+            Some(NeedsManual)
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Verifying, None, Some("")),
+            Some(NeedsManual)
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Seeding, None, Some("hash")),
+            None
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Seeding, None, None),
+            None
+        );
     }
 
     #[test]

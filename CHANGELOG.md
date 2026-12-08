@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Changed — 做种核验候选筛选抽成可测函数（2026-12-08）
+
+- `check_seeding` 开头“要不要查、查 URL、走找回、还是需人工补记录”的判断抽成 `seeding_candidate_kind`；有 URL 走详情页，校验中只有 hash 走接口找回，校验中既没 URL 也没 hash 报“需人工补记录”，其他状态不进候选。
+- 新增 `review::tests::seeding_candidate_kind_separates_url_recover_and_manual`，覆盖四种去重和两个跳过分支；第 6 轮的可见性行为不再只靠 dry-run。
+- 全量 Rust 测试 951 条（核心库 813、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 只读回放与第 6 轮一致：无 URL、无 `verifyHash` 的 rousi 格子仍输出“需人工补记录”，做种核验显示“选出 1 条，查了 0 条；还在等 1”。
+
 ### Fixed — 做种核验不再静默跳过缺 URL 且缺 verify_hash 的格子（2026-12-08）
 
 - `followup` 的做种核验以前在筛选阶段就把“没有详情 URL、也没有 `verify_hash`”的 `Verifying` 格子丢掉，输出里看不到；现在会记一条“缺详情 URL 也缺 verify_hash，保留 Verifying，需人工补记录”，并计入 `selected` 和 `pending`，不再无声消失。
