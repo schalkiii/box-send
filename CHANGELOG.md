@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 做种核验不再静默跳过缺 URL 且缺 verify_hash 的格子（2026-12-08）
+
+- `followup` 的做种核验以前在筛选阶段就把“没有详情 URL、也没有 `verify_hash`”的 `Verifying` 格子丢掉，输出里看不到；现在会记一条“缺详情 URL 也缺 verify_hash，保留 Verifying，需人工补记录”，并计入 `selected` 和 `pending`，不再无声消失。
+- 行为不变：这种格子不发请求、不改覆盖记录，仍保留 `Verifying`；只是从看不见变成能看见，方便人工补 URL 或 hash。
+- 验证：全量 Rust 测试 950 条（核心库 812、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 只读回放：把临时数据副本里 10571 的 rousi 格子改成 `verifying`、清空 URL 和 `verifyHash`，`followup --sites rousi --dry-run --limit 1 --seeding-limit 1` 输出“缺详情 URL 也缺 verify_hash，保留 Verifying，需人工补记录（Bitter Moon … → rousi）”，做种核验显示“选出 1 条，查了 0 条；还在等 1”。回放后临时副本已还原。
+
 ### Fixed — 肉丝缺 URL 找回遇到站上已删除时落 `gone_from_site`（2026-12-08）
 
 - `followup` 对只剩 `verifyHash` 的肉丝格子做接口找回时，如果详情接口明确返回 404 或 `state` 已是删除/移除，不再只记本轮错误、把状态留在 `Verifying` 无限重试；现在写 `gone_from_site`，note 说明“站上已找不到这条种子（做种核验找回：…）；qB 里的残留由人决定删不删”。

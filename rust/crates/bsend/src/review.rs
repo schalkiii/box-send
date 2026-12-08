@@ -874,6 +874,13 @@ pub fn check_seeding(
             if !should_check_seeding_cell(cell.status, cell.verify_hash.as_deref()) {
                 continue;
             }
+            if opts
+                .sites
+                .as_ref()
+                .is_some_and(|sites| !sites.contains(site))
+            {
+                continue;
+            }
             let url = cell
                 .url
                 .as_deref()
@@ -885,13 +892,14 @@ pub fn check_seeding(
                     .as_deref()
                     .is_some_and(|hash| !hash.is_empty());
             if url.is_none() && !can_recover {
-                continue;
-            }
-            if opts
-                .sites
-                .as_ref()
-                .is_some_and(|sites| !sites.contains(site))
-            {
+                if cell.status == CoverageStatus::Verifying {
+                    summary.selected += 1;
+                    summary.pending += 1;
+                    log(&format!(
+                        "缺详情 URL 也缺 verify_hash，保留 Verifying，需人工补记录（{} → {site}）",
+                        entry.name
+                    ));
+                }
                 continue;
             }
             items.push((
@@ -909,7 +917,7 @@ pub fn check_seeding(
         (checked.unwrap_or(0), *at, key.clone(), site.clone())
     });
     items.truncate(limit);
-    summary.selected = items.len();
+    summary.selected += items.len();
     if items.is_empty() {
         return Ok(summary);
     }
