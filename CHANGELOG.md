@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed — 人工 pull 的 Seeding 格子能用 verifyHash 找回详情页（2026-12-08）
+
+- `seeding_candidate_kind` 不再只让 `Verifying + verify_hash` 走找回：人工 `bsend pull` 留下的 `Seeding` 格子只要带 `verify_hash`，没有详情 URL 也按名称+总大小检索、下载站点种核对 info hash，找到就写回 URL，不再直接归“需人工补记录”。
+- 找回没命中、额度不足或普通失败时按原状态保留并写日志，不会把 `Seeding` 误写成 `Verifying`；找回时详情页明确 404 才落 `gone_from_site`。
+- 新增 `manual_pull_seeding_with_hash_is_recoverable_not_manual` 和更新 `seeding_candidate_kind_separates_url_recover_and_manual`；全量 Rust 测试 961 条（核心库 823、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 北洋园评论要求进入发种流程、脚本和门禁（2026-12-08）
 
 - `finalize_tjupt_fields` 的主标题中文名改为先取副标题名称区第一段（与 tjupt `cname` 同源），不再先拿简介 `◎片名`。实际 654512 的 `◎片名 坠入` 在 `◎译名 坠落` 前面，先拿 `◎片名` 会把该留的 `坠入` 删掉。

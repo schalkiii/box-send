@@ -748,8 +748,8 @@ fn should_check_seeding_cell(status: CoverageStatus, verify_hash: Option<&str>) 
         || (status == CoverageStatus::Seeding && verify_hash.is_some_and(|hash| !hash.is_empty()))
 }
 
-/// 做种核验筛选的三种去向：有详情 URL 直接查；校验中但只有 hash 的走找回；
-/// 其余该查却没有 URL 的（Seeding 人工 pull 带 hash、Reseeded/Assisted 缺 URL、
+/// 做种核验筛选的三种去向：有详情 URL 直接查；校验中或人工 pull 的 Seeding
+/// 只有 hash 的走找回；其余该查却没有 URL 的（Reseeded/Assisted 缺 URL、
 /// Verifying 缺 hash）都报“需人工补记录”，不能静默丢掉。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SeedingCandidateKind {
@@ -769,7 +769,9 @@ fn seeding_candidate_kind(
     if url.is_some_and(|url| !url.is_empty()) {
         return Some(SeedingCandidateKind::CheckUrl);
     }
-    if status == CoverageStatus::Verifying && verify_hash.is_some_and(|hash| !hash.is_empty()) {
+    if matches!(status, CoverageStatus::Verifying | CoverageStatus::Seeding)
+        && verify_hash.is_some_and(|hash| !hash.is_empty())
+    {
         return Some(SeedingCandidateKind::Recover);
     }
     Some(SeedingCandidateKind::NeedsManual)
@@ -1039,7 +1041,8 @@ pub fn check_seeding(
                     || !throttle.acquire(&site, BudgetKind::Search)
                 {
                     log(&format!(
-                        "{site}：这一轮没领到找回额度，保留 Verifying 下轮再试（{name}）"
+                        "{site}：这一轮没领到找回额度，保留{}下轮再试（{name}）",
+                        current.label()
                     ));
                     summary.no_budget += 1;
                     continue;
@@ -1067,7 +1070,8 @@ pub fn check_seeding(
                 }
                 Ok(None) => {
                     log(&format!(
-                        "还没能按名称+大小和 verify_hash 找回详情页，保留 Verifying 下轮再试（{name} → {site}）"
+                        "还没能按名称+大小和 verify_hash 找回详情页，保留{}下轮再试（{name} → {site}）",
+                        current.label()
                     ));
                     summary.pending += 1;
                     continue;
@@ -1090,7 +1094,8 @@ pub fn check_seeding(
                         continue;
                     }
                     log(&format!(
-                        "找回详情页失败，保留 Verifying（{name} → {site}）：{error:#}"
+                        "找回详情页失败，保留{}（{name} → {site}）：{error:#}",
+                        current.label()
                     ));
                     summary.errors += 1;
                     continue;
@@ -1540,7 +1545,7 @@ mod tests {
         );
         assert_eq!(
             seeding_candidate_kind(CoverageStatus::Seeding, None, Some("hash")),
-            Some(NeedsManual)
+            Some(Recover)
         );
         assert_eq!(
             seeding_candidate_kind(CoverageStatus::Reseeded, None, None),
@@ -1558,6 +1563,51 @@ mod tests {
             seeding_candidate_kind(CoverageStatus::Seeding, None, None),
             None
         );
+    }
+
+    #[test]
+    fn manual_pull_seeding_with_hash_is_recoverable_not_manual() {
+        let mut index = ContentIndex::in_memory();
+        let mut coverage = std::collections::BTreeMap::new();
+        coverage.insert(
+            "tjupt".to_string(),
+            crate::index::SiteCoverage {
+                status: CoverageStatus::Seeding,
+                at: 1,
+                url: None,
+                note: None,
+                verify_hash: Some("05b58ef93347da1d1671a5d49fa38b9f5571e893".into()),
+                last_seed_check: None,
+                last_review_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
+            },
+        );
+        index.contents.insert(
+            "m:test".to_string(),
+            crate::index::ContentEntry {
+                name: "坠入.The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB".to_string(),
+                total_size: 1,
+                file_count: 1,
+                manifest_digest: String::new(),
+                torrents: std::collections::BTreeMap::new(),
+                tracker_hosts: Vec::new(),
+                first_seen: 0,
+                gone_since: None,
+                coverage,
+                source: None,
+                forbid_reseed: false,
+            },
+        );
+        let sites = HashSet::from(["tjupt".to_string()]);
+        let known = HashSet::from(["tjupt"]);
+        let (items, summary) =
+            collect_seeding_candidates(&index, Some(&sites), &known, &mut |_| {});
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(summary.needs_manual, 0);
+        assert!(items[0].2.is_none());
+        assert_eq!(items[0].3, CoverageStatus::Seeding);
     }
 
     #[test]
