@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed — 北洋园候选链路补三处字段/门禁问题（2026-12-09）
+
+- **简介 `[mediainfo]` 不再被独立栏规则剪掉**：北洋园上传页有 `technical_info` 独立栏时，通用“有独立栏就剪简介 MediaInfo”会把站规要求的 `[mediainfo]` 整段替换成只剩图片，门禁再判“没有 [mediainfo]”形成死循环。`apply_site_rules_tail` 对 `mediainfo_before_images` 站点跳过这一步。
+- **第一张图位置改成绝对偏移**：`first_image_pos` 第二次及以后查找时用的是切片内相对位置，第二张图的偏移 0 会冒充“第一张图在开头”，把前面的 `[mediainfo]` 判成在图后。已按 `from + p` 计算，并新增多图回归。
+- **剧集 `cname` 不再取版本说明方括号**：`国产剧--伪装者[无台标完整版 全41集1080P]` 旧逻辑把方括号里的版本说明当中文名；现在跳过版本/画质类方括号，并从 `--` 后、`[` 前取真正片名，落 `cname=伪装者`。
+- 2026-12-09 北洋园真发《伪装者》落候选 [656010](https://www.tjupt.org/details.php?id=656010)：`The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`，`cname=伪装者`、`specificcat=大陆`、3 张图、MediaInfo 在截图前；候选种已下回 qB，但 tracker 未回包、站点仍 0 做种者，状态 `candidate_pending`，不是正式发布。
+- 全量 Rust 测试 965 条（核心库 827、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 北洋园错误页按明确拒绝记失败（2026-12-09）
 
 - `extract_upload_error` 新增 `<h2>错误！</h2>` 错误页识别：正文出现“系统检测到以下禁止发布的内容”或“规则编号”时直接返回 `站点拒绝：…`，不再落到 `HTTP 200 未识别的返回` 和 `posted_unresolved`。

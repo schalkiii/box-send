@@ -364,10 +364,11 @@ fn first_image_pos(descr: &str) -> Option<usize> {
     let mut pos: Option<usize> = None;
     let mut from = 0usize;
     while let Some(p) = lower[from..].find("[img") {
-        let at = from + p + 4;
+        let abs = from + p;
+        let at = abs + 4;
         let next = lower.as_bytes().get(at).copied();
         if matches!(next, Some(b']') | Some(b'=')) {
-            pos = Some(pos.map_or(p, |old| old.min(p)));
+            pos = Some(pos.map_or(abs, |old| old.min(abs)));
         }
         from = at;
     }
@@ -1124,6 +1125,15 @@ mod tests {
         assert_eq!(rules.upload_timeout_sec(), 300);
         rules.upload_timeout_sec = Some(0);
         assert_eq!(rules.upload_timeout_sec(), 1);
+    }
+
+    #[test]
+    fn first_image_pos_is_absolute_when_multiple_images_exist() {
+        // 第二个 [img] 的查找起点在第一个之后，位置必须加回 from；
+        // 否则第二张图的相对偏移 0 会冒充“第一张图在开头”，把前面的 [mediainfo] 判到图后。
+        let descr =
+            "[mediainfo]General[/mediainfo]\n\n[img]https://img3.pixhost.to/a.jpg[/img]\n[img]https://img3.pixhost.to/b.jpg[/img]";
+        assert_eq!(first_image_pos(descr), Some(descr.find("[img]").unwrap()));
     }
 
     #[test]
