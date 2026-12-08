@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed — 肉丝缺 URL 找回遇到站上已删除时落 `gone_from_site`（2026-12-08）
+
+- `followup` 对只剩 `verifyHash` 的肉丝格子做接口找回时，如果详情接口明确返回 404 或 `state` 已是删除/移除，不再只记本轮错误、把状态留在 `Verifying` 无限重试；现在写 `gone_from_site`，note 说明“站上已找不到这条种子（做种核验找回：…）；qB 里的残留由人决定删不删”。
+- 只有 `NoSuchTorrent` 才算站上删除；HTTP 500、超时这类普通错误仍记本轮失败，状态不动，下一轮再试。
+- 新增 `review::tests::only_no_such_torrent_counts_as_gone_on_recovery`；全量 Rust 测试 950 条（核心库 812、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 肉丝缺详情 URL 的做种核验找回走接口（2026-12-08）
 
 - `followup` 对 `apiKeyStyle=peergo` 且只剩 `verifyHash`、没有详情 URL 的做种核验格子，不再用 NexusPHP 的搜索和 HTML 详情页：先按内容名+总大小调 `GET /api/v1/torrents?query=...` 检索，命中后下载 `/api/v1/torrents/{id}/download` 核对 info hash，只有 hash 一致才把详情 URL 写回账本，再读详情和同伴接口。
