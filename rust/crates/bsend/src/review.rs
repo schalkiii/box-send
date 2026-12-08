@@ -9,7 +9,7 @@
 //! [`recheck_reviews`] 里，两边的单测分开写。
 
 use anyhow::{Context as _, Result};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::bencode;
 use crate::config::Config;
@@ -891,6 +891,8 @@ fn collect_seeding_candidates(
 ) -> (Vec<SeedingCandidate>, SeedingCheckSummary) {
     let mut items: Vec<SeedingCandidate> = Vec::new();
     let mut summary = SeedingCheckSummary::default();
+    // 未知站点按站点聚合，避免旧站点残留格子多时逐格刷日志、逐格虚增 errors。
+    let mut unknown_sites: BTreeMap<&str, usize> = BTreeMap::new();
     for (key, entry) in &index.contents {
         for (site, cell) in &entry.coverage {
             if sites.is_some_and(|sites| !sites.contains(site)) {
@@ -909,11 +911,7 @@ fn collect_seeding_candidates(
             // 配置里已经删掉的旧站点不算“需人工补记录”：这里连 adapter 都建不出来，
             // 应当记成一条错误并跳过，而不是把旧站点残留格子一直算进待办。
             if !known.contains(site.as_str()) {
-                log(&format!(
-                    "跳过 {site}：配置里没有这个站点（{}）",
-                    entry.name
-                ));
-                summary.errors += 1;
+                *unknown_sites.entry(site.as_str()).or_default() += 1;
                 continue;
             }
             match kind {
@@ -937,6 +935,20 @@ fn collect_seeding_candidates(
                 cell.at,
             ));
         }
+    }
+    if !unknown_sites.is_empty() {
+        let cell_count: usize = unknown_sites.values().sum();
+        let detail = unknown_sites
+            .iter()
+            .map(|(site, cells)| format!("{site}×{cells}"))
+            .collect::<Vec<_>>()
+            .join("、");
+        log(&format!(
+            "跳过 {} 个未知站点（{detail}），共 {cell_count} 个格子；这些站点不在配置里",
+            unknown_sites.len()
+        ));
+        // 一个站点只算一条错误，不随残留格子数增长。
+        summary.errors += unknown_sites.len();
     }
     (items, summary)
 }
@@ -1438,7 +1450,68 @@ mod tests {
         assert!(items.is_empty());
         assert_eq!(summary.errors, 1);
         assert_eq!(summary.needs_manual, 0);
-        assert!(logs.iter().any(|line| line.contains("跳过 ghost")));
+        assert!(logs.iter().any(|line| line.contains("未知站点")));
+        assert!(logs.iter().any(|line| line.contains("ghost×1")));
+    }
+
+    #[test]
+    fn unknown_sites_are_logged_once_per_site_and_keep_checkable_cells() {
+        let mut index = ContentIndex::in_memory();
+        let cell = |status: CoverageStatus, url: Option<&str>| crate::index::SiteCoverage {
+            status,
+            at: 1,
+            url: url.map(str::to_string),
+            note: None,
+            verify_hash: None,
+            last_seed_check: None,
+            last_review_check: None,
+            review_fixed_at: None,
+            review_fixed_reason: None,
+        };
+        let entry = |name: &str, coverage| crate::index::ContentEntry {
+            name: name.to_string(),
+            total_size: 1,
+            file_count: 1,
+            manifest_digest: String::new(),
+            torrents: std::collections::BTreeMap::new(),
+            tracker_hosts: Vec::new(),
+            first_seen: 0,
+            gone_since: None,
+            coverage,
+            source: None,
+            forbid_reseed: false,
+        };
+        let mut first = std::collections::BTreeMap::new();
+        first.insert("ghost".to_string(), cell(CoverageStatus::Verifying, None));
+        first.insert(
+            "tjupt".to_string(),
+            cell(
+                CoverageStatus::Reseeded,
+                Some("https://www.tjupt.org/details.php?id=1"),
+            ),
+        );
+        let mut second = std::collections::BTreeMap::new();
+        second.insert("ghost".to_string(), cell(CoverageStatus::Verifying, None));
+        second.insert("ghost2".to_string(), cell(CoverageStatus::Verifying, None));
+        index
+            .contents
+            .insert("m:one".to_string(), entry("第一部", first));
+        index
+            .contents
+            .insert("m:two".to_string(), entry("第二部", second));
+        let known = HashSet::from(["tjupt"]);
+        let mut logs = Vec::new();
+        let (items, summary) = collect_seeding_candidates(&index, None, &known, &mut |line| {
+            logs.push(line.to_string())
+        });
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].1, "tjupt");
+        assert_eq!(summary.errors, 2);
+        assert_eq!(summary.needs_manual, 0);
+        assert_eq!(logs.len(), 1, "两个未知站点只打一行汇总");
+        assert!(logs[0].contains("ghost×2"), "{}", logs[0]);
+        assert!(logs[0].contains("ghost2×1"), "{}", logs[0]);
     }
 
     #[test]

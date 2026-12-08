@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 未知站点不再逐格刷日志和虚增 errors（2026-12-08）
+
+- 做种核验收集候选时，配置里没有的站点按站点聚合：多个内容、多个残留格子只打一行汇总日志（形如 `跳过 1 个未知站点（ghost×2），共 2 个格子`）。
+- `summary.errors` 改为每个未知站点只加 1，不再随格子数增长；可正常核验的站点不受影响，仍会进入候选。
+- 新增 `unknown_sites_are_logged_once_per_site_and_keep_checkable_cells`：同一未知站点两个格子、另一个未知站点一个格子、再带一个可查的 tjupt 格子，断言只打一行、`errors=2`、可查格子仍在。
+- 全量 Rust 测试 958 条（核心库 820、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22）；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 北洋园副标题去重覆盖无尾部和数字片名（2026-12-08）
 
 - `tjupt_subtitle_without_main_names` 不再要求副标题里必须有 `|` 尾部：没有尾部时整段都是名称区，重复的中英文主标题照样删；名称区全是重复名时只保留尾部，不再把原文放回去。
