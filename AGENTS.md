@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 958 条（2026-12-08 未知站点聚合后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 960 条（2026-12-08 北洋园门禁与脚本收尾后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -71,6 +71,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **杏坛封面已由程序自动转存**：正式提交前 `bsend::imagebed::rehost_xingtan_cover` 会取简介第一张图；不在 `img.xingtan.one` 就用 `cookies.json` 里的登录态打开上传页、带 CSRF 和策略 id 上传，再把简介及相关字段里的旧地址换掉。登录态失效会明确中止并提示重新登录，不会静默保留外链封面；审阅/dry-run 不触发外部上传。图床请求默认直连；本机直连被挡时可在 `xingtan` 的 `overrides.proxy` 配代理。图床自动化只解决封面，不等于杏坛影视发种；杏坛仍只支持书籍/PDF 等类目。
 - **杏坛 456304 的书籍标题和专业以管理员改动为准**：现标题是 `义务教育教科书：英语，八年级上册`，保留全角冒号、逗号；专业是“人文教育”（编辑页分类显示“教育学”、勾选 `tags[40]=12`）。2026-11-28 按同系列七年级教材选“高等教育”（`type=947`）已被管理员否定，不能再按年级类推。页面仍标 `未审` 就记 `published_awaiting_review`，不能写成审核通过；书籍/PDF 是手动发种，不走影视自动链路。
 - **北洋园分类字段按简介产地补齐**：剧集 `specificcat` 先认站点快捷标签（大陆/港台/美剧/日剧/韩剧/英剧/泰剧），再按简介里带“产地/国家/地区”字样的行取国家，最后才落“其他”；电影 `district` 只按简介产地行取，不用片名地名或剧集标签顶替。片名里的地名（如《美国往事》）不算产地。652794 源页写 `◎产　　地　德国`，旧逻辑发成 `[其他]`，管理员审核时改成 `[德国]`；2026-12-01 已修剧集并补电影 `401` 的 `district`，都有回归测试。`cname` 优先取 `【中文名/英文名/别名】` 里含汉字的那一段，没有汉字才取第一段；2026-12-03 又补了无括号副标题和 `◎译名/◎片名` 行的取法，绝不扫描简介里的 `[quote]` 或 `ARDTU工具自动发布` 广告行。
+- **北洋园候选简介和副标题按管理评论收尾（2026-12-08）**：`finalize_tjupt_fields` 把 MediaInfo 改成独立的 `[mediainfo]...[/mediainfo]` 块并插到第一张图之前，清掉旧的 `[mediainfo]` 和 `[quote][b]MediaInfo[/b]` 块；副标题名称区删掉主标题已有中英文名，保留别名和 `| 4K | 类型` 尾部。主标题中文名先取副标题名称区第一段（与 tjupt `cname` 同源），不能先拿 `◎片名`，否则会把该留的别名删掉；名称区第一段不是中文时（`1917 / 一九一七`）不把后面的别名当主标题名。门禁 `mediainfo_before_images`、`subtitle_no_main_names` 对 tjupt 是代码硬规则，配置写 false 也关不掉，且必须看最终提交字段（`submitted_subtitle` / `submitted_descr`），不能看源页原值。`scripts/edit-seed.py --tjupt-finalize --mediainfo-file` 用于已发种子补改；北洋园 `cname`/`ename`/`district` 是编辑页 JS 异步加载的，脚本会先拉 `showcategorydetail.php?torid=<id>` 回填，漏了 `takeedit.php` 会报“有项目没有填写”。654512 已按评论改完，仍是候选待审。
 - **hdfans 地区档只按 `◎产地` 行取，不扫 MPAA 分级**：整段简介里的 `III(香港)` 会把意大利片选成 HK/香港；先取 `region_from_metadata`，意大利等欧洲国家映射 `EU/欧洲`，产地行认不出才退回标题+全文。2026-12-03《最佳出价》预检现场。
 - **有自动审核的站按站规补结构字段**：LuckPT 标题/简介有中文字幕必须勾「中字」（LuckPT 表单值 6；23 是「原创」，不要混）；财神 MediaInfo 必须放独立栏、简介里不能带 MediaInfo、图片外不要包 `[url]`，至少 1 张海报 + 3 张有效截图；这三条已进门禁和 `required_gaps`，手动发、自动发都会硬拦。藏宝阁审核会在提交后再查一次图，发后自检会对新种页简介再探一次并警告。能确定判定的写进门禁，主观条件只记 `doc/SITES.md`，不硬编码成所有种子。
 - 第一次向 qB 里还没有该站种子的站点发种时，抄不到该站 passkey，必须在 `sourceSites[].overrides.announceURL` 填该站完整 tracker 地址；没填会直接中止，不会伪造无 passkey 的种子。

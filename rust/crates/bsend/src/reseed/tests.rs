@@ -454,6 +454,37 @@ fn tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle() {
 }
 
 #[test]
+fn tjupt_gate_sees_finalized_subtitle_and_mediainfo() {
+    // 发种流程先跑 finalize_tjupt_fields；门禁必须看最终 small_descr 和 descr，
+    // 不能拿源页副标题/简介再判一遍，否则修完仍会被旧值拦住。
+    let form = r#"<form>
+<input type="text" name="small_descr">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB".into(),
+        subtitle: "坠落 / 魔幻旅程 / The Fall | 4K | 类型: 剧情".into(),
+        descr: "◎译　　名　坠落 / The Fall\n\n[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n[img]https://img3.pixhost.to/images/1/shot1.jpg[/img]".into(),
+        mediainfo: "General\nWidth : 3840 pixels\nHeight : 2160 pixels".into(),
+        ..Default::default()
+    };
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "tjupt");
+    let mut prep = prep_with_descr("", None);
+    prep.fields = fields;
+    let rules = crate::config::CoverageSettings::default().rules_for("tjupt");
+    let gates = evaluate_publish_gates("tjupt", "北洋园", &rules, &prep, &info, Some(true), true);
+    for gate in ["G3 MediaInfo 在截图前", "G3 副标题不重复片名"] {
+        let result = gates.iter().find(|r| r.gate == gate).expect(gate);
+        assert_eq!(
+            result.verdict,
+            crate::gates::Verdict::Pass,
+            "{gate}: {}",
+            result.message
+        );
+    }
+}
+
+#[test]
 fn tjupt_subtitle_dedupes_without_tail_and_full_duplicate() {
     let form = r#"<form>
 <input type="text" name="small_descr">

@@ -285,6 +285,13 @@ impl CoverageSettings {
             // 以“缺海报图”退回（383138 现场，管理员明确要求参考 ptgen 格式）。
             rules.require_ptgen = Some(true);
         }
+        if site == "tjupt" {
+            // 北洋园候选评论要求：MediaInfo 用 [mediainfo] 包住并放在截图前；
+            // 副标题名称区不重复主标题已有的中英文名。按代码硬规则，配置写 false
+            // 也不能关，避免候选又被管理退回。
+            rules.mediainfo_before_images = Some(true);
+            rules.subtitle_no_main_names = Some(true);
+        }
         if site == "pthome" {
             // pthome 站规明写禁发 FGT、HDHome 任一官组、Mp4Ba、RARBG 的资源；
             // 2026-12-07《怪宴》DiY@HDHome 上传被站点直接退回
@@ -1779,6 +1786,10 @@ mod tests {
         assert!(cspt.separate_mediainfo());
         assert!(cspt.descr_no_mediainfo());
         assert!(cspt.descr_no_linked_images());
+        // 北洋园候选评论要求：MediaInfo 在截图前、副标题不重复片名；按代码硬规则。
+        let tjupt = settings.rules_for("tjupt");
+        assert!(tjupt.mediainfo_before_images());
+        assert!(tjupt.subtitle_no_main_names());
         // 不要求图的站没有这道门禁
         assert_eq!(settings.rules_for("sbpt").require_images, None);
         // 观众站：合集只允许 Untouched 原盘（2026-12-04 管理员按“禁转合集”删过 Poirot）

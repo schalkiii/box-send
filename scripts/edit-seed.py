@@ -28,6 +28,16 @@ import requests
 BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
 FIX_SCRIPT = Path(__file__).with_name("fix-bbcode-descr.py")
 DESCR_FIELDS = ("descr", "release_desc", "description", "content")
+MEDIAINFO_BLOCK = re.compile(r"\[mediainfo\].*?\[/mediainfo\]\s*", re.IGNORECASE | re.DOTALL)
+MEDIAINFO_QUOTE = re.compile(
+    r"\[quote\]\s*\[b\]MediaInfo\[/b\].*?\[/quote\]\s*", re.IGNORECASE | re.DOTALL
+)
+TECH_WORDS = {
+    "2160p", "1080p", "720p", "480p", "4k", "uhd", "web", "web-dl", "webrip",
+    "bluray", "blu-ray", "bdrip", "hdtv", "x264", "x265", "h264", "h265",
+    "hevc", "avc", "aac", "dts", "truehd", "remux", "proper", "repack",
+    "complete", "internal", "diy", "10bit", "8bit",
+}
 
 
 def load_form_parser():
@@ -100,6 +110,115 @@ def find_tag_field(page: str) -> str | None:
     return None
 
 
+def torrent_name_from_edit_page(page: str) -> str | None:
+    """编辑页不显示标题输入框，但 takeedit 仍要 name；从页头标题剥掉国家/中文名。"""
+    m = re.search(r"<td class=['\"]colhead['\"][^>]*>(.*?)</td>", page, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return None
+    title = re.sub(r"<[^>]+>", "", m.group(1)).strip()
+    # 页头固定是 `[国家][中文名][发布名]`；只去掉前两段，不能把发布名也当括号段删掉。
+    parts = re.match(r"^\s*\[[^\]]*\]\s*\[[^\]]*\]\s*(.+)$", title)
+    if not parts:
+        return title or None
+    name = parts.group(1).strip()
+    if name.startswith("[") and name.endswith("]"):
+        name = name[1:-1].strip()
+    return name or None
+
+
+def fetch_category_fields(session, base_url: str, torrent_id: str, referer: str) -> dict[str, str]:
+    """北洋园编辑页的分类字段是 JS 异步加载的；takeedit 会校验，必须一起回填。"""
+    url = f"{base_url}/showcategorydetail.php?torid={torrent_id}"
+    r = session.get(url, headers={"Referer": referer}, timeout=25)
+    if r.status_code != 200:
+        print(f"分类字段读取 HTTP {r.status_code}，跳过")
+        return {}
+    # 返回的是 `<tr>` 片段，不是完整表单，FormParser 不会收；直接按 input 标签取。
+    wanted = ("cname", "ename", "district")
+    out: dict[str, str] = {}
+    for tag in re.findall(r"<input[^>]*>", r.text, re.IGNORECASE):
+        name_m = re.search(r'name=["\']([^"\']+)', tag, re.IGNORECASE)
+        if not name_m or name_m.group(1) not in wanted:
+            continue
+        value_m = re.search(r'value=["\']([^"\']*)', tag, re.IGNORECASE)
+        out[name_m.group(1)] = value_m.group(1) if value_m else ""
+    return out
+
+
+def main_english_name(name: str) -> str | None:
+    """从发布名推出年份前的英文片名；数字片名（1917/2012）也认。"""
+    tokens = [t.strip("[]()") for t in re.split(r"[._\s]+", name) if t.strip("[]()")]
+    out: list[str] = []
+    for index, token in enumerate(tokens):
+        low = token.lower()
+        if re.fullmatch(r"(19|20)\d{2}", token):
+            nxt = tokens[index + 1].lower() if index + 1 < len(tokens) else ""
+            if out and nxt in TECH_WORDS:
+                break
+            out.append(token)
+            continue
+        if low in TECH_WORDS:
+            break
+        if re.search(r"[A-Za-z]", token):
+            out.append(token)
+    return " ".join(out) or None
+
+
+def chinese_name_from_subtitle(subtitle: str) -> str | None:
+    """副标题名称区第一段中文名；tjupt 的 cname 就是从这里来。"""
+    head = re.split(r"[|｜]", subtitle, maxsplit=1)[0]
+    for part in re.split(r"[/／、，,]", head):
+        text = part.strip()
+        if text and re.search(r"[\u4e00-\u9fff]", text):
+            return text
+    return None
+
+
+def english_name_from_descr(descr: str) -> str | None:
+    """从 `◎译名/◎中文名` 行取第一段英文名，避免用 `◎片名` 的另一译名。"""
+    for line in descr.splitlines():
+        line = line.strip().lstrip("●◎").strip()
+        for label in ("译　　名", "译名", "中文名"):
+            if not line.startswith(label):
+                continue
+            rest = line[len(label) :].lstrip(":：").strip()
+            for part in re.split(r"[/／、，,]", rest):
+                text = part.strip()
+                if text and re.search(r"[A-Za-z]", text):
+                    return text
+    return None
+
+
+def subtitle_without_main_names(subtitle: str, names: list[str]) -> str:
+    """副标题名称区去掉主标题已有的中英文名，保留别名和 `| 4K` 尾部。"""
+    if not names:
+        return subtitle
+    parts = re.split(r"[|｜]", subtitle, maxsplit=1)
+    head = parts[0]
+    tail = parts[1].strip() if len(parts) > 1 else None
+    kept = []
+    for part in re.split(r"[/／]", head):
+        text = part.strip()
+        if text and not any(text.lower() == n.strip().lower() for n in names if n.strip()):
+            kept.append(text)
+    out = " / ".join(kept)
+    if tail:
+        out = f"{out} | {tail}" if out else tail
+    return out
+
+
+def embed_mediainfo(descr: str, mediainfo: str) -> str:
+    """先删旧 MediaInfo 块，再把 [mediainfo] 插到第一张图之前。"""
+    text = MEDIAINFO_BLOCK.sub("", descr)
+    text = MEDIAINFO_QUOTE.sub("", text)
+    media = f"[mediainfo]\n{mediainfo.strip()}\n[/mediainfo]\n\n"
+    positions = [p for p in (text.find("[img"), text.lower().find("<img")) if p >= 0]
+    if not positions:
+        return text.rstrip() + "\n\n" + media.rstrip() + "\n"
+    at = min(positions)
+    return text[:at] + media + text[at:]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", required=True)
@@ -123,6 +242,24 @@ def main() -> int:
     ap.add_argument("--append-image", action="append", default=[], metavar="URL", help="把图片以 [img] 追加到简介末尾，可重复")
     ap.add_argument("--name")
     ap.add_argument("--subtitle")
+    ap.add_argument(
+        "--tjupt-finalize",
+        action="store_true",
+        help="按北洋园评论要求收尾：MediaInfo 写进简介并放截图前，副标题去掉主标题片名",
+    )
+    ap.add_argument(
+        "--mediainfo-file",
+        "--mediainfo-in-descr-file",
+        dest="mediainfo_file",
+        help="MediaInfo/BDInfo 文本；配合 --tjupt-finalize 写入简介的 [mediainfo] 块",
+    )
+    ap.add_argument(
+        "--main-name",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="额外的主标题中英文名，用于副标题去重；可重复",
+    )
     ap.add_argument(
         "--extra-field",
         action="append",
@@ -162,6 +299,13 @@ def main() -> int:
         return 1
     data = dict(form.data)
     changed = []
+    if args.site == "tjupt":
+        # 北洋园编辑页的 cname/ename/district 是 JS 异步加载的，静态表单里没有；
+        # 不只 --tjupt-finalize，任何 tjupt 编辑都要回填，否则 takeedit 报“有项目没有填写”。
+        extra = fetch_category_fields(s, base_url, args.id, edit_url)
+        for key, value in extra.items():
+            data[key] = value
+            changed.append(f"{key}（编辑页动态字段）")
     tag_field = find_tag_field(r.text)
     tags = list(form.tags)
     for tag in args.add_tag:
@@ -236,6 +380,53 @@ def main() -> int:
             if "technical_info" in key:
                 data[key] = ""
                 changed.append(f"清空 {key}")
+    if args.tjupt_finalize:
+        field = next((f for f in DESCR_FIELDS if f in data), None)
+        if not field:
+            print("没有简介字段，无法按北洋园要求收尾")
+            return 1
+        if not args.mediainfo_file:
+            print("--tjupt-finalize 需要 --mediainfo-file，不能凭标题编 MediaInfo")
+            return 1
+        mediainfo = Path(args.mediainfo_file).read_text(encoding="utf-8")
+        if not mediainfo.strip():
+            print("MediaInfo 文件是空的，拒绝提交空块")
+            return 1
+        names = list(args.main_name)
+        subtitle = str(data.get("small_descr", ""))
+        descr_old = str(data.get(field, ""))
+        if not str(data.get("name", "")).strip():
+            page_name = torrent_name_from_edit_page(r.text)
+            if page_name:
+                data["name"] = page_name
+                changed.append("name（编辑页不显示，按页头标题回填）")
+        for name in (
+            chinese_name_from_subtitle(subtitle),
+            english_name_from_descr(descr_old),
+        ):
+            if name:
+                names.append(name)
+        for key in ("cname", "ename", "name"):
+            value = str(data.get(key, "")).strip()
+            if value:
+                names.extend(x.strip() for x in re.split(r"[/／]", value) if x.strip())
+                if key == "ename":
+                    en = main_english_name(value)
+                    if en:
+                        names.append(en)
+        en = main_english_name(str(data.get("name", "")))
+        if en:
+            names.append(en)
+        names = list(dict.fromkeys(n for n in names if n))
+        data["small_descr"] = subtitle_without_main_names(subtitle, names)
+        data[field] = embed_mediainfo(str(data.get(field, "")), mediainfo)
+        changed.extend(["small_descr 去掉重复片名", f"{field} 补 [mediainfo] 并放截图前"])
+        print(f"北洋园副标题：{data['small_descr']}")
+        descr_now = str(data[field])
+        media_at = descr_now.lower().find("[mediainfo]")
+        image_positions = [p for p in (descr_now.find("[img"), descr_now.lower().find("<img")) if p >= 0]
+        image_at = min(image_positions) if image_positions else -1
+        print(f"MediaInfo 位置={media_at} 第一张图位置={image_at}")
     if args.append_image:
         field = next((f for f in DESCR_FIELDS if f in data), None)
         if not field:

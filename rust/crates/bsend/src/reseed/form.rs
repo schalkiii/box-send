@@ -504,19 +504,15 @@ fn tjupt_subtitle_without_main_names(subtitle: &str, info: &ReleaseInfo) -> Stri
         Some(pos) => subtitle.split_at(pos),
         None => (subtitle, ""),
     };
-    let main_cn = chinese_name_from_descr(&info.descr);
-    let main_en = main_english_name(&info.name);
+    let main_names = main_title_names(info);
     let parts: Vec<&str> = head.split(['/', '／']).map(str::trim).collect();
     let kept: Vec<&str> = parts
         .into_iter()
         .filter(|part| {
-            let same_cn = main_cn
-                .as_deref()
-                .is_some_and(|name| part.eq_ignore_ascii_case(name));
-            let same_en = main_en
-                .as_deref()
-                .is_some_and(|name| part.eq_ignore_ascii_case(name));
-            !part.is_empty() && !same_cn && !same_en
+            let same = main_names
+                .iter()
+                .any(|name| part.eq_ignore_ascii_case(name.as_str()));
+            !part.is_empty() && !same
         })
         .collect();
     // 名称区全是主标题同名时，只留尾部，避免把重复名又原样放回去。
@@ -529,6 +525,46 @@ fn tjupt_subtitle_without_main_names(subtitle: &str, info: &ReleaseInfo) -> Stri
     } else {
         format!("{names} {}", tail.trim_start())
     }
+}
+
+/// 主标题里可识别的中英文名：中文名先取副标题名称区第一段（与 tjupt
+/// `cname` 同源），没有才回退简介 `◎译名/中文名/片名` 行；英文名取发布名
+/// 年份前那段。门禁和 tjupt 副标题去重共用这一份。
+pub(crate) fn main_title_names(info: &ReleaseInfo) -> Vec<String> {
+    let mut names = Vec::new();
+    // 中文名优先按 tjupt `cname` 的同一套来源取：先副标题名称区，再看简介。
+    // 不能直接先看 `◎片名`：实际简介里 `◎片名 坠入` 在 `◎译名 坠落` 前面，
+    // 但站上主标题用的是副标题第一段 `坠落`；搞反会把该留的别名删掉。
+    // 名称区第一段不是中文（`1917 / 一九一七`）时不能把后面的别名当主标题名。
+    let head = info
+        .subtitle
+        .split(['|', '｜'])
+        .next()
+        .unwrap_or(&info.subtitle);
+    let first = head
+        .split(['/', '／', '、', '，', ','])
+        .next()
+        .unwrap_or(head)
+        .trim();
+    let cn = first_bracket_name(&info.subtitle)
+        .filter(|name| has_cjk(name))
+        .or_else(|| {
+            if has_cjk(first) {
+                clean_chinese_name(first)
+            } else {
+                None
+            }
+        })
+        .or_else(|| chinese_name_from_descr(&info.descr));
+    if let Some(name) = cn {
+        names.push(name);
+    }
+    if let Some(name) = main_english_name(&info.name) {
+        if !names.iter().any(|seen| seen.eq_ignore_ascii_case(&name)) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 fn main_english_name(name: &str) -> Option<String> {
@@ -3512,6 +3548,16 @@ pub fn submitted_descr<'a>(prep: &'a PreparedUpload, fallback: &'a str) -> &'a s
         }
     }
     fallback
+}
+
+/// 取最终要提交的副标题；门禁必须看 `apply_site_rules` / tjupt 收尾后的值，
+/// 不能看源页原始副标题，否则重复片名被删掉后仍会按旧值误判。
+pub fn submitted_subtitle<'a>(prep: &'a PreparedUpload, fallback: &'a str) -> &'a str {
+    prep.fields
+        .iter()
+        .find(|(n, _)| n == "small_descr")
+        .map(|(_, v)| v.as_str())
+        .unwrap_or(fallback)
 }
 
 /// 按站点 `descrOrder` 装配简介所需的源站上下文。

@@ -183,10 +183,11 @@ pub fn evaluate_publish_gates(
         .find(|(name, _)| name == "type")
         .map(|(_, label)| label.clone());
     let (poster_count, screenshot_count) = image_split_counts(prep);
+    let main_names = main_title_names(info);
     let mut gates = crate::gates::evaluate(&crate::gates::GateInput {
         rules,
         name: &info.name,
-        subtitle: &info.subtitle,
+        subtitle: submitted_subtitle(prep, &info.subtitle),
         descr: submitted_descr(prep, &info.descr),
         mediainfo: &info.mediainfo,
         mediainfo_field: drill.mediainfo_field.as_deref(),
@@ -200,6 +201,7 @@ pub fn evaluate_publish_gates(
         has_douban: info.douban.as_deref().is_some_and(|s| !s.trim().is_empty()),
         forbid_repost: info.repost == RepostPolicy::Forbidden,
         limited_repost: info.repost == RepostPolicy::Limited,
+        main_title_names: &main_names,
     });
     if drill.candidate_only {
         gates.push(crate::gates::GateResult {
