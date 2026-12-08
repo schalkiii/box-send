@@ -300,12 +300,15 @@ impl PeergoClient {
             .map(str::to_string))
     }
 
-    /// 读取详情接口；404 明确返回 None，其他错误照常上抛。
+    /// 读取详情接口；只有 404 返回 None。200 但回包缺 id/标题属于接口结构错误，
+    /// 必须上抛，不能和“站上已删除”混在一起。
     pub fn torrent_info(&self, id: &str) -> Result<Option<TorrentInfo>> {
         let Some(value) = self.get_json_or_missing(&format!("/api/v1/torrents/{id}"))? else {
             return Ok(None);
         };
-        Ok(torrent_info_from(&value))
+        let info = torrent_info_from(&value)
+            .with_context(|| format!("详情接口回包缺少 id 或标题，不能当成 404（{id}）"))?;
+        Ok(Some(info))
     }
 
     /// 读取同伴接口并汇总；当前账号用会话用户名核对。

@@ -1144,6 +1144,54 @@ mod tests {
     }
 
     #[test]
+    fn detail_200_parse_failure_is_not_no_such_torrent() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            for (status, body) in [
+                (
+                    200,
+                    r#"{"csrf_token":"csrf-test","user":{"username":"tester"}}"#,
+                ),
+                (200, r#"{}"#),
+                (
+                    200,
+                    r#"{"csrf_token":"csrf-test","user":{"username":"tester"}}"#,
+                ),
+                (200, r#"{"id":"1","title":""}"#),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).unwrap();
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+
+        for (detail, id) in [
+            ("https://rousi.pro/torrents/empty", "empty"),
+            ("https://rousi.pro/torrents/no-title", "no-title"),
+        ] {
+            let client =
+                PeergoClient::new(&format!("http://{addr}"), None, "bsend-test", None).unwrap();
+            let error = seeding_page_for_id(&client, detail, id).unwrap_err();
+            assert!(
+                error.downcast_ref::<NoSuchTorrent>().is_none(),
+                "解析失败不能当成 404：{error:#}"
+            );
+            assert!(format!("{error:#}").contains("缺少 id 或标题"), "{error:#}");
+        }
+        handle.join().unwrap();
+    }
+
+    #[test]
     fn peergo_state_maps_to_review_marks_and_missing() {
         let pending = review_mark_for_state("pending", "https://rousi.pro/torrents/1")
             .unwrap()
