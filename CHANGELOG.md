@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Fixed — 北洋园副标题去重覆盖无尾部和数字片名（2026-12-08）
+
+- `tjupt_subtitle_without_main_names` 不再要求副标题里必须有 `|` 尾部：没有尾部时整段都是名称区，重复的中英文主标题照样删；名称区全是重复名时只保留尾部，不再把原文放回去。
+- 名称分隔同时接受 `/` 和全角 `／`。
+- `main_english_name` 改为按点、下划线、空格切词，跳过开头的中文词，四位年份只在已经收集到字母词后截断；`1917.2019.2160p`、`2012.1080p` 这类数字片名能正确得到 `1917` / `2012`，空格分隔的 `The Fall 2006` 也能得到 `The Fall`。
+- 新增 `tjupt_subtitle_dedupes_without_tail_and_full_duplicate`：覆盖无尾部、全重复只留尾部、数字片名、全角斜杠四种情况。
+- 新增 `tjupt_mediainfo_replaces_old_blocks_and_handles_html_images`：真正构造旧 `[mediainfo]` 和 `[quote][b]MediaInfo[/b]` 块，断言只留一份、旧内容清掉、图片保留；同时覆盖 HTML `<img>` 和无图片追加两种分支。
+- 全量 Rust 测试 957 条（核心库 819、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22）；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+
 ### Fixed — 详情接口 200 解析失败不再误判为 404（2026-12-08）
 
 - `PeergoClient::torrent_info` 现在只在 HTTP 404 时返回 `None`；200 但回包缺 `id` 或标题时直接报“详情接口回包缺少 id 或标题”，不再把解析失败当成“站上已删除”。

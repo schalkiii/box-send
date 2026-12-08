@@ -454,6 +454,107 @@ fn tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle() {
 }
 
 #[test]
+fn tjupt_subtitle_dedupes_without_tail_and_full_duplicate() {
+    let form = r#"<form>
+<input type="text" name="small_descr">
+<textarea name="descr"></textarea>
+</form>"#;
+    let cases = [
+        // 没有 `|` 尾部：整段都是名称区，重复的中文名和英文名都要去掉。
+        (
+            "The Fall 2006 2160p WEB-DL H265 AAC-HHWEB",
+            "◎译　　名　坠落 / The Fall",
+            "坠落 / 魔幻旅程 / The Fall",
+            "魔幻旅程",
+        ),
+        // 名称区全是主标题同名：不能把原文放回去，尾部保留。
+        (
+            "The Fall 2006 2160p WEB-DL H265 AAC-HHWEB",
+            "◎译　　名　坠落 / The Fall",
+            "坠落 / The Fall | 4K | 类型: 剧情",
+            "4K | 类型: 剧情",
+        ),
+        // 数字片名：1917 不能被当成空标题，副标题里的 1917 要删掉。
+        (
+            "1917.2019.2160p.BluRay.x264-GRP",
+            "◎译　　名　1917",
+            "1917 / 一九一七 | 4K",
+            "一九一七 | 4K",
+        ),
+        // 全角斜杠也当名称分隔符。
+        (
+            "The Fall 2006 2160p WEB-DL H265 AAC-HHWEB",
+            "◎译　　名　坠落 / The Fall",
+            "坠落／魔幻旅程／The Fall",
+            "魔幻旅程",
+        ),
+    ];
+    for (name, descr, subtitle, want) in cases {
+        let info = ReleaseInfo {
+            name: name.into(),
+            subtitle: subtitle.into(),
+            descr: descr.into(),
+            mediainfo: String::new(),
+            ..Default::default()
+        };
+        let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "tjupt");
+        let got = fields
+            .iter()
+            .find(|(field, _)| field == "small_descr")
+            .map(|(_, value)| value.as_str())
+            .expect("small_descr");
+        assert_eq!(got, want, "输入：{subtitle}");
+    }
+}
+
+#[test]
+fn tjupt_mediainfo_replaces_old_blocks_and_handles_html_images() {
+    let form = r#"<form>
+<input type="text" name="small_descr">
+<textarea name="descr"></textarea>
+</form>"#;
+    let cases = [
+        (
+            "[quote]\nARDTU 自动发布\n[/quote]\n[quote][b]MediaInfo[/b]\n[code]old quote[/code][/quote]\n[mediainfo]old tag[/mediainfo]\n[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n[img]https://img3.pixhost.to/images/1/shot1.jpg[/img]",
+            "[img",
+            &["old quote", "old tag"][..],
+        ),
+        (
+            "剧情介绍\n<img src=\"https://img3.pixhost.to/images/1/shot.jpg\">",
+            "<img",
+            &[][..],
+        ),
+        ("只有剧情，没有图片", "", &[][..]),
+    ];
+    for (descr, image_marker, old_texts) in cases {
+        let info = ReleaseInfo {
+            name: "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB".into(),
+            subtitle: "坠落 / The Fall | 4K".into(),
+            descr: descr.into(),
+            mediainfo: "General\nWidth : 3840 pixels".into(),
+            ..Default::default()
+        };
+        let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "tjupt");
+        let got = fields
+            .iter()
+            .find(|(field, _)| field == "descr")
+            .map(|(_, value)| value.as_str())
+            .expect("descr");
+        assert_eq!(got.matches("[mediainfo]").count(), 1, "{got}");
+        for old in old_texts {
+            assert!(!got.contains(old), "旧内容没清掉：{old}\n{got}");
+        }
+        if image_marker.is_empty() {
+            assert!(got.trim_end().ends_with("[/mediainfo]"), "{got}");
+        } else {
+            let media_at = got.find("[mediainfo]").expect("mediainfo");
+            let image_at = got.find(image_marker).expect("image");
+            assert!(media_at < image_at, "{got}");
+        }
+    }
+}
+
+#[test]
 fn category_rule_cname_reads_only_labeled_descr_line() {
     // 副标题只有英文时，简介也只能从 `◎译名` 行取，不能从引用块取。
     let fragment = r#"<form>

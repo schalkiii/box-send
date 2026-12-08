@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：当前 955 条（2026-12-08 详情接口解析失败不误判 404 后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：当前 957 条（2026-12-08 北洋园副标题去重边界后核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例

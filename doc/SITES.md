@@ -824,7 +824,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 管理组这次提了四条：简介补 MediaInfo 并用 `[mediainfo]` 标签框选、MediaInfo 放在截图前面、副标题不要重复主标题已有的中英文名、保持做种。当前简介没有 `[mediainfo]` 段，5 张图在末尾；副标题名称区同时有 `坠落` 和 `坠入`，其中 `坠落` 与主标题中文名重复。源站 LuckPT 51579 的完整 MediaInfo 已拿到，General 2.91 GiB、1 h 57 min、3 557 kb/s，Video HEVC Main@L5@Main、3 840×2 072、3 365 kb/s、24 FPS，Audio AAC LC、192 kb/s、2 声道、44.1 kHz。
 
-代码侧已补 tjupt 专用收尾：`finalize_tjupt_fields` 把 MediaInfo 改成 `[mediainfo]...[/mediainfo]` 并插到第一张图之前；副标题按简介 `◎译名/中文名` 行和发布名年份前的英文名，删掉名称区里的同名片名，保留别名和 `4K/类型/导演` 等尾部信息。新增回归 `tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle`。这次只做只读核对和代码修复，**没有编辑站上 654512、没有发评论、没有给管理发 PM**；现有候选仍需人工把 MediaInfo 和副标题改上去。
+代码侧已补 tjupt 专用收尾：`finalize_tjupt_fields` 把 MediaInfo 改成 `[mediainfo]...[/mediainfo]` 并插到第一张图之前；副标题按简介 `◎译名/中文名` 行和发布名年份前的英文名，删掉名称区里的同名片名，保留别名和 `4K/类型/导演` 等尾部信息。没有 `|` 尾部时整段都按名称区处理；名称区全是重复名时只保留尾部；英文名按点、下划线、空格切词，`1917.2019.2160p` 这类数字片名也能认。新增回归 `tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle`、`tjupt_subtitle_dedupes_without_tail_and_full_duplicate`、`tjupt_mediainfo_replaces_old_blocks_and_handles_html_images`。这次只做只读核对和代码修复，**没有编辑站上 654512、没有发评论、没有给管理发 PM**；现有候选仍需人工把 MediaInfo 和副标题改上去。
 
 ### 2.10 2026-12-08 樱花换域复站
 
