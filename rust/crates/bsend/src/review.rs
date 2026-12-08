@@ -831,6 +831,12 @@ fn recover_seeding_url(
     Ok(Some((hit.detail_url, page, review)))
 }
 
+fn gone_note_from_recovery(error: &anyhow::Error) -> Option<String> {
+    error.downcast_ref::<NoSuchTorrent>().map(|_| {
+        format!("站上已找不到这条种子（做种核验找回：{error}）；qB 里的残留由人决定删不删")
+    })
+}
+
 fn write_seed_url(index: &mut ContentIndex, key: &str, site: &str, url: &str) -> bool {
     let Some(entry) = index.contents.get_mut(key) else {
         return false;
@@ -1008,6 +1014,22 @@ pub fn check_seeding(
                     continue;
                 }
                 Err(error) => {
+                    if let Some(note) = gone_note_from_recovery(&error) {
+                        log(&format!("站上已找不到（{name} → {site}）"));
+                        if !opts.dry_run {
+                            dirty |= write_seed_cell(
+                                index,
+                                &key,
+                                &site,
+                                CoverageStatus::GoneFromSite,
+                                &note,
+                                None,
+                                now_unix(),
+                            );
+                        }
+                        summary.gone += 1;
+                        continue;
+                    }
                     log(&format!(
                         "找回详情页失败，保留 Verifying（{name} → {site}）：{error:#}"
                     ));
@@ -1336,6 +1358,17 @@ mod tests {
             Some("")
         ));
         assert!(should_check_seeding_cell(CoverageStatus::Reseeded, None));
+    }
+
+    #[test]
+    fn only_no_such_torrent_counts_as_gone_on_recovery() {
+        let missing = anyhow::Error::new(NoSuchTorrent {
+            detail_url: "https://rousi.pro/torrents/404".to_string(),
+            what: "HTTP 404，页面不存在".to_string(),
+        });
+        let note = gone_note_from_recovery(&missing).expect("NoSuchTorrent should be gone");
+        assert!(note.contains("qB 里的残留由人决定删不删"));
+        assert!(gone_note_from_recovery(&anyhow::anyhow!("HTTP 500")).is_none());
     }
 
     #[test]
