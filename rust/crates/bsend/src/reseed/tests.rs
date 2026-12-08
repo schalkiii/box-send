@@ -2427,6 +2427,21 @@ fn error_extraction() {
 }
 
 #[test]
+fn h2_error_page_is_site_rejection_not_unknown() {
+    // 北洋园真实回包：错误页没有 errorbox，也不是上传表单；旧逻辑只认
+    // h1 上传失败，会把它当“HTTP 200 未识别”，再落 posted_unresolved。
+    let body = r#"<html><body><h2>错误！</h2>
+<table width="100%" border="1"><tr><td class="text">系统检测到以下禁止发布的内容：<br /><br />
+文件：九品芝麻官.Hail.the.Judge.1994.BluRay.1080p.x265.10bit.2Audio.MNHD-FRDS/Hail.the.Judge.1994.BluRay.1080p.x265.10bit.2Audio.MNHD-FRDS.mkv<br />
+原因：MNHD码率过低禁止发布<br />规则编号：47<br /><br />请勿尝试修改文件或文件名再次发布，如果您坚持认为该文件可以发布，请联系管理员。</td></tr></table></body></html>"#;
+    let msg = extract_upload_error(body, 200);
+    assert!(msg.contains("MNHD码率过低禁止发布"), "{msg}");
+    assert!(msg.contains("规则编号：47"), "{msg}");
+    assert!(!msg.contains("未识别的返回"), "{msg}");
+    assert!(!is_unconfirmed_http_200(&msg), "{msg}");
+}
+
+#[test]
 fn error_extraction_does_not_split_utf8() {
     let body = format!("xx上传失败{}", "子".repeat(200));
     let msg = extract_upload_error(&body, 200);
