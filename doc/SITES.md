@@ -297,6 +297,8 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 
 肉丝的接口盘点在 2026-12-03 收口：会话接口 `GET /api/v1/session` 返回 CSRF，`GET /api/v1/me/capabilities` 确认账号 `Schalkiii` 有 `torrent.submit`，分类接口 11 类，电影必填 `genre` / `region` / `resolution`。电影还有一组 `requirement_group=source`：`source-medium` 和 `release-type` 各自 `required=false`，但整组必须选一个；前端在提交前拦，接口则回 HTTP 400 `invalid_torrent_submission`。`reseed/spa.rs` 的 `infer_source_requirement` 按标题/简介优先选 `blu-ray` / `uhd-blu-ray` / `web-dl` / `hdtv` / `dvdrip` / `cam`，都认不出才落 `other`。另外，上传种子要带站内同款两级 `announce-list`（HTTPS + WSS），`info` 里的 `entropy` / `ttg_tag` / `x_cross_seed` 要删；标题直接用 `info.name` 原样，不能把 `5.1`、`H.265` 拆成 `5 1`、`H 265`；`info.source` 用 `ROUSI`。2026-12-03 Bitter Moon 真实提交 HTTP 201，站点 id [10571](https://rousi.pro/torrents/10571)，state=pending_review，4 张截图、29 文件、40.3 GB，qB 已加入、校验 100%、tracker 还没回包。Coraline、Kim Sohee、Poirot 的 409 `torrent_already_exists` 是站内已有同 swarm/原始对象，公开搜索和当前账号 `/me/torrent-submissions` 都找不到，落待人工核对，不再重投。正式配置里 rousi 仍暂停、不是目标站。
 
+做种核验也按接口走（2026-12-08）：`followup` 对 `apiKeyStyle=peergo` 的站读 `GET /api/v1/torrents/{id}` 取标题、大小、`state` 和上传者，读 `GET /api/v1/torrents/{id}/peers` 取 `seeding_connections`、`username` / `display_name` 汇总做种者并按会话用户名核对当前账号；不再把 SPA 外壳 HTML 当详情页。详情接口 404 才落“站上已没有”，接口 500 或其他错误只算“这轮没结论”；同伴表空、暂时没刷新或匿名都留在 `published_checking_seed`，不把已确认状态降级。2026-12-08 用临时数据副本做 `followup --sites rousi --dry-run`：10571 的标题从接口正常读出，同伴接口返回 0 个做种者，结论留在待复核，没有“打不开详情页”。
+
 **④ 表单缺口与复核站：3 个配置落地、1 个类目不符、1 个单页应用、1 个过载、1 个源站故障**
 
 | 站点 | 结论 |

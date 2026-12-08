@@ -920,6 +920,10 @@ pub fn check_seeding(
             .get(&key)
             .map(|e| e.name.clone())
             .unwrap_or_default();
+        let spa_target = cfg
+            .site_conf(&site)
+            .and_then(|site| site.api_key_style.as_deref())
+            == Some("peergo");
         if !known.contains(site.as_str()) {
             log(&format!("跳过 {site}：配置里没有这个站点（{name}）"));
             summary.errors += 1;
@@ -943,7 +947,12 @@ pub fn check_seeding(
                 summary.no_budget += 1;
                 continue;
             }
-            (url.clone(), tgt.fetch_torrent_page_marked(&url))
+            let fetched = if spa_target {
+                spa::seeding_page(cfg, &site, &url)
+            } else {
+                tgt.fetch_torrent_page_marked(&url)
+            };
+            (url.clone(), fetched)
         } else {
             let expected_hash = index
                 .contents
@@ -1200,7 +1209,12 @@ pub fn check_seeding(
             summary.no_budget += 1;
             continue;
         }
-        let peers = match tgt.fetch_peerlist(&url, &page) {
+        let peers = if spa_target {
+            spa::seeding_peerlist(cfg, &site, &url)
+        } else {
+            tgt.fetch_peerlist(&url, &page)
+        };
+        let peers = match peers {
             Ok(p) => p,
             Err(e) => {
                 let status = unconfirmed_status(current);

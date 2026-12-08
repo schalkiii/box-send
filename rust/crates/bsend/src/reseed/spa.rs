@@ -18,7 +18,7 @@ use super::form::{self, Field, PreparedUpload, UploadResult};
 use super::{search_names_match, sizes_close_with_slack, title_for_site};
 use crate::config::Config;
 use crate::coverage::now_unix;
-use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, ReviewMark};
+use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, PeerListSummary, ReviewMark, TorrentPage};
 use crate::sites::peergo::{
     detail_id, Facet, PeergoClient, SearchItem, SubmitInput, FACET_GENRE, FACET_REGION,
     FACET_RESOLUTION,
@@ -385,8 +385,59 @@ pub(crate) fn review_mark(
     let Some(state) = client.torrent_state(&id)? else {
         bail!("肉丝接口没有返回 state：{detail}");
     };
+    review_mark_for_state(&state, detail)
+}
+
+/// 做种核验用：详情页内容从接口读，不抓 SPA 外壳。
+/// 返回的 `TorrentPage` 只填接口能确认的字段；认不出的字段保持 None。
+pub(crate) fn seeding_page(
+    cfg: &Config,
+    site_id: &str,
+    detail: &str,
+) -> Result<(TorrentPage, Option<(ReviewMark, String)>)> {
+    let client = PeergoClient::from_config(cfg, site_id)?;
+    let id = detail_id(detail).with_context(|| format!("肉丝详情页里没有种子 id：{detail}"))?;
+    let Some(info) = client.torrent_info(&id)? else {
+        return Err(anyhow::Error::new(NoSuchTorrent {
+            detail_url: detail.to_string(),
+            what: "详情接口返回 HTTP 404".to_string(),
+        }));
+    };
+    let review = review_mark_for_state(&info.state, detail)?;
+    let current_name = client.session().username.clone();
+    let page = TorrentPage {
+        name: info.name,
+        download_url: format!("{}/api/v1/torrents/{id}/download", client.base_url()),
+        size_bytes: info.size_bytes,
+        size_slack_bytes: None,
+        uploader_uid: None,
+        uploader_name: info.uploader_name,
+        current_uid: None,
+        current_name: (!current_name.is_empty()).then_some(current_name),
+    };
+    Ok((page, review))
+}
+
+/// 做种核验用：同伴表从接口读，按会话用户名判断当前账号在不在做种。
+pub(crate) fn seeding_peerlist(
+    cfg: &Config,
+    site_id: &str,
+    detail: &str,
+) -> Result<PeerListSummary> {
+    let client = PeergoClient::from_config(cfg, site_id)?;
+    let id = detail_id(detail).with_context(|| format!("肉丝详情页里没有种子 id：{detail}"))?;
+    let self_name = client.session().username.clone();
+    let summary = client.peer_summary(&id, &self_name)?;
+    Ok(PeerListSummary {
+        seeders: summary.seeders,
+        leechers: summary.leechers,
+        self_seeding: summary.self_seeding,
+    })
+}
+
+fn review_mark_for_state(state: &str, detail: &str) -> Result<Option<(ReviewMark, String)>> {
     let why = format!("肉丝接口 state={state}");
-    match state.as_str() {
+    match state {
         "pending_review" | "pending" => Ok(Some((ReviewMark::Pending, why))),
         "published" | "approved" => Ok(Some((ReviewMark::Approved, why))),
         "rejected" | "review_rejected" | "denied" => Ok(Some((ReviewMark::Rejected, why))),
@@ -972,6 +1023,25 @@ mod tests {
             descr: descr.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn peergo_state_maps_to_review_marks_and_missing() {
+        let pending = review_mark_for_state("pending", "https://rousi.pro/torrents/1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.0, ReviewMark::Pending);
+        let published = review_mark_for_state("published", "https://rousi.pro/torrents/1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(published.0, ReviewMark::Approved);
+        let rejected = review_mark_for_state("rejected", "https://rousi.pro/torrents/1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(rejected.0, ReviewMark::Rejected);
+        let missing = review_mark_for_state("deleted", "https://rousi.pro/torrents/1").unwrap_err();
+        assert!(missing.downcast_ref::<NoSuchTorrent>().is_some());
+        assert!(review_mark_for_state("unknown", "https://rousi.pro/torrents/1").is_err());
     }
 
     #[test]
