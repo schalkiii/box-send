@@ -749,7 +749,8 @@ fn should_check_seeding_cell(status: CoverageStatus, verify_hash: Option<&str>) 
 }
 
 /// 做种核验筛选的三种去向：有详情 URL 直接查；校验中但只有 hash 的走找回；
-/// 校验中既没 URL 也没 hash 的只能报“需人工补记录”，不能静默丢掉。
+/// 其余该查却没有 URL 的（Seeding 人工 pull 带 hash、Reseeded/Assisted 缺 URL、
+/// Verifying 缺 hash）都报“需人工补记录”，不能静默丢掉。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SeedingCandidateKind {
     CheckUrl,
@@ -768,14 +769,10 @@ fn seeding_candidate_kind(
     if url.is_some_and(|url| !url.is_empty()) {
         return Some(SeedingCandidateKind::CheckUrl);
     }
-    if status != CoverageStatus::Verifying {
-        return None;
+    if status == CoverageStatus::Verifying && verify_hash.is_some_and(|hash| !hash.is_empty()) {
+        return Some(SeedingCandidateKind::Recover);
     }
-    Some(if verify_hash.is_some_and(|hash| !hash.is_empty()) {
-        SeedingCandidateKind::Recover
-    } else {
-        SeedingCandidateKind::NeedsManual
-    })
+    Some(SeedingCandidateKind::NeedsManual)
 }
 
 /// 已确认做种时回到哪个状态：跨站补挂回「已辅种」，其余（新发种、校验中）回「已转种」。
@@ -920,7 +917,8 @@ pub fn check_seeding(
                 Some(SeedingCandidateKind::NeedsManual) => {
                     summary.needs_manual += 1;
                     log(&format!(
-                        "缺详情 URL 也缺 verify_hash，保留 Verifying，需人工补记录（{} → {site}）",
+                        "缺详情 URL，{}，需人工补记录（{} → {site}）",
+                        cell.status.label(),
                         entry.name
                     ));
                     continue;
@@ -1405,7 +1403,19 @@ mod tests {
         );
         assert_eq!(
             seeding_candidate_kind(CoverageStatus::Seeding, None, Some("hash")),
-            None
+            Some(NeedsManual)
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Reseeded, None, None),
+            Some(NeedsManual)
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Reseeded, None, Some("hash")),
+            Some(NeedsManual)
+        );
+        assert_eq!(
+            seeding_candidate_kind(CoverageStatus::Assisted, None, Some("hash")),
+            Some(NeedsManual)
         );
         assert_eq!(
             seeding_candidate_kind(CoverageStatus::Seeding, None, None),
