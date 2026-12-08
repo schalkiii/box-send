@@ -87,8 +87,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-08 北洋园门禁与脚本收尾后核对）**：`cargo test --workspace` 共 **960 条**全绿
-（核心库 822、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-08 人工 pull 的 Seeding 走找回后核对）**：`cargo test --workspace` 共 **961 条**全绿
+（核心库 823、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 34、`cli_smoke` 19、GUI 22）；Python **98 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
@@ -148,7 +148,7 @@ CLI 34、`cli_smoke` 19、GUI 22）；Python **98 条**；`cargo fmt --all -- --
 - `bsend-gui`：状态文案、审核配色、配置路径、审阅凭据、结果映射、坏索引快照和 Cookie 文件保护已有 22 条纯状态/文件测试；真实窗口渲染与按钮可用性仍没有自动化。
 - `kimi.rs`：已有“标签页在后台”提示的单测；`prepare_search_page` 的 40 轮等待和真实 Turnstile 回包仍缺，不能把“有提示测试”当成浏览器流程已覆盖。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。
-- `review.rs` 的发布后做种核验已有假站点端到端，覆盖同伴表、异站 tracker、暂停态、未回包、未见自己、URL 找回和严格确认；仍缺真实浏览器/站点兼容性验证。
+- `review.rs` 的发布后做种核验已有假站点端到端，覆盖同伴表、异站 tracker、暂停态、未回包、未见自己、URL 找回和严格确认；`Seeding` 人工 pull 留 hash、没有 URL 的格子也走找回，新增 `manual_pull_seeding_with_hash_is_recoverable_not_manual`，仍缺真实浏览器/站点兼容性验证。
 - `scripts/`：已有 10 条锁行为测试；参数解析、坏输入、原子写和 dry-run 的脚本级覆盖仍不完整。
 
 详细的历史用例和缺口记录在 `archive/TEST-REPORT-2026-11-27.md` 和 `archive/TEST-REPORT-2026-11-25.md`，只作当时基线。当前未完成项看 `ROADMAP.md`，不要再往本文件追加按日期的测试流水。
