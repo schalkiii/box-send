@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "edit-seed.py"
+# edit-seed.py 是 Windows 维护脚本，导入时就会读 LOCALAPPDATA；Linux CI 没有这个变量。
+os.environ.setdefault("LOCALAPPDATA", str(Path.home()))
 spec = importlib.util.spec_from_file_location("edit_seed", SCRIPT)
 assert spec and spec.loader
 edit_seed = importlib.util.module_from_spec(spec)
