@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Changed — 做种核验单列“需人工补记录”（2026-12-08）
+
+- `SeedingCheckSummary` 新增 `needs_manual`；既没详情 URL、也没 `verify_hash` 的 `Verifying` 格子不再混进 `selected` / `pending`，单独计数，CLI 输出“需人工补记录 N 条”。
+- 自动发种日志同步加这一项；只有这类格子时也会输出汇总，不再被 `selected == 0` 直接吞掉。
+- 全量 Rust 测试 951 条（核心库 813、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 只读回放：无 URL、无 `verifyHash` 的 rousi 格子 dry-run 输出“选出 0 条，查了 0 条；…需人工补记录 1”，日志仍点名 Bitter Moon 和 rousi。回放后临时副本已还原。
+
 ### Changed — 做种核验候选筛选抽成可测函数（2026-12-08）
 
 - `check_seeding` 开头“要不要查、查 URL、走找回、还是需人工补记录”的判断抽成 `seeding_candidate_kind`；有 URL 走详情页，校验中只有 hash 走接口找回，校验中既没 URL 也没 hash 报“需人工补记录”，其他状态不进候选。

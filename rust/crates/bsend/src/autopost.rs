@@ -381,10 +381,11 @@ fn recheck_reviews_once(
         crate::review::check_seeding(cfg, qb, &mut index, &seed_opts, &mut log)
     };
     match seeded {
-        Ok(s) if s.selected == 0 => {}
+        Ok(s) if s.selected == 0 && s.needs_manual == 0 => {}
         Ok(s) => emit(AutopostEvent::Log(format!(
-            "做种核验：看了 {} 条；确认在做种 {}、还在等 {}、站上没有 {}、下载器里找不到 {}；打不开 {}、没领到额度 {}",
-            s.checked, s.confirmed, s.pending, s.gone, s.missing, s.errors, s.no_budget
+            "做种核验：看了 {} 条；确认在做种 {}、还在等 {}、站上没有 {}、下载器里找不到 {}；打不开 {}、没领到额度 {}、需人工补记录 {}",
+            s.checked, s.confirmed, s.pending, s.gone, s.missing, s.errors, s.no_budget,
+            s.needs_manual
         ))),
         Err(e) => emit(AutopostEvent::Log(format!(
             "做种核验没跑完（不影响发种）：{e:#}"
