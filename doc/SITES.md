@@ -818,6 +818,14 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 - **pthome《黑夜告白》**：`CSAUTO` 工具签名和 `By CSAUTO` 两段引用清掉后预检干净（5 图、判重 0 命中、上传页无候选提示）。真发在 4K 截图上传阶段卡住，qB 随后在 22:15、22:33 两次重启，未提交、覆盖未写；下次先确认 qB API 恢复再做。
 - **其他低发种站**：Tey 的《大侦探波洛》上传页 `medium_sel[4]` 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 档，不能硬发；Tjupt《周星驰合集》预检干净但站规把 MNHD 列为电影类禁发，且只允许按套装售卖的高清合集，未提交；Qilin《黑夜告白》命中站内 378135，Tjupt Poirot 命中 236519，均判重阻断；Muxuege 上传页仍跳登录，cookie 可能失效。
 
+### 2.33 2026-12-08 北洋园 654512 候选评论：MediaInfo 前置、副标题去重
+
+2026-12-08 12:17 收到评论通知（[消息 11340336](https://www.tjupt.org/messages.php?action=viewmessage&id=11340336)，[评论 315274](https://www.tjupt.org/comment.php?action=view&cid=315274)），指向 [654512](https://www.tjupt.org/details.php?id=654512)《坠入 The Fall》候选。详情页 h1 仍是 `@待审核`，不是正式发布；同伴表看到 `Schalkiii`、qBittorrent/5.3.0、完成率 100%、连接 1:19:45，候选期间保种已满足。
+
+管理组这次提了四条：简介补 MediaInfo 并用 `[mediainfo]` 标签框选、MediaInfo 放在截图前面、副标题不要重复主标题已有的中英文名、保持做种。当前简介没有 `[mediainfo]` 段，5 张图在末尾；副标题名称区同时有 `坠落` 和 `坠入`，其中 `坠落` 与主标题中文名重复。源站 LuckPT 51579 的完整 MediaInfo 已拿到，General 2.91 GiB、1 h 57 min、3 557 kb/s，Video HEVC Main@L5@Main、3 840×2 072、3 365 kb/s、24 FPS，Audio AAC LC、192 kb/s、2 声道、44.1 kHz。
+
+代码侧已补 tjupt 专用收尾：`finalize_tjupt_fields` 把 MediaInfo 改成 `[mediainfo]...[/mediainfo]` 并插到第一张图之前；副标题按简介 `◎译名/中文名` 行和发布名年份前的英文名，删掉名称区里的同名片名，保留别名和 `4K/类型/导演` 等尾部信息。新增回归 `tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle`。这次只做只读核对和代码修复，**没有编辑站上 654512、没有发评论、没有给管理发 PM**；现有候选仍需人工把 MediaInfo 和副标题改上去。
+
 ### 2.10 2026-12-08 樱花换域复站
 
 旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。

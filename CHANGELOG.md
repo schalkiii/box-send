@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed — 北洋园候选简介把 MediaInfo 放截图前并清掉副标题重复名（2026-12-08）
+
+- 新增 tjupt 专用收尾 `finalize_tjupt_fields`：简介里的 MediaInfo 改成 `[mediainfo]...[/mediainfo]`，插到第一张 `[img]` / `<img` 之前；已有的 `[mediainfo]` 或通用 `[quote][b]MediaInfo[/b]` 块先移除，避免重复。
+- 副标题名称区按简介 `◎译名/中文名` 行和发布名年份前的英文名去掉同名主标题；`| 4K | 类型 | 导演` 等尾部信息保留，别名保留。
+- 新增 `tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle`，锁定 MediaInfo 在首图前、副标题不含 `坠落` / `The Fall`、别名和 4K 仍在。
+- 全量 Rust 测试 954 条（核心库 816、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22）；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 北洋园 654512 只做只读核对；评论要求的站上修改尚未落站，也没有发评论或 PM。
+
 ### Fixed — 配置里没有的站点不再计入 `needs_manual`（2026-12-08）
 
 - `check_seeding` 先把配置里的站点建成 `known` 集合，候选筛选出结果后先查站点是否还在配置里；配置里已删除的旧站点只记“跳过，配置里没有这个站点”并计入 `errors`，不再被算进 `needs_manual`，也不会先打一条“需人工补记录”的误导日志。
