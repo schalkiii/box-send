@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 肉丝接口找回遇到详情 404 也落 `gone_from_site`（2026-12-08）
+
+- 第 5 轮只覆盖了 `state=deleted` 的删除分支：接口找回时 `seeding_page_for_id` 把详情 404 当成 `Ok(None)`，调用方只记“还没找回”，`Verifying` 会每轮重复检索、下载、请求详情，`summary.gone` 少计。现在 `seeding_page_for_id` 直接把 404 转成 `NoSuchTorrent`，普通做种核验和缺 URL 找回走同一条映射，调用方按既有 `gone_note_from_recovery` 落 `gone_from_site`。
+- 新增 `reseed::spa::tests::recovery_detail_404_maps_to_no_such_torrent`，用本地 mock 会话和详情接口断言 404 被识别为 `NoSuchTorrent`；全量 Rust 测试 952 条（核心库 814、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 只读回放：临时副本把 10571 的详情 URL 改成不存在的 `999999999`、状态改 `verifying`，`followup --sites rousi --limit 0 --seeding-limit 1 --dry-run` 输出“站上已找不到（Bitter Moon … → rousi）”，做种核验显示“站上没有 1”；回放后临时副本已还原。
+- `doc/OPERATIONS.md`、`doc/SITES.md` 原本就承诺“找回时详情接口明确 404 或 `state` 已删除都落 `gone_from_site`”，本轮只让代码与文案一致，没有改承诺。
+
 ### Changed — 做种核验单列“需人工补记录”（2026-12-08）
 
 - `SeedingCheckSummary` 新增 `needs_manual`；既没详情 URL、也没 `verify_hash` 的 `Verifying` 格子不再混进 `selected` / `pending`，单独计数，CLI 输出“需人工补记录 N 条”。

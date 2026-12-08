@@ -396,12 +396,7 @@ pub(crate) fn review_mark(
 pub(crate) fn seeding_page(cfg: &Config, site_id: &str, detail: &str) -> Result<SeedingPage> {
     let client = PeergoClient::from_config(cfg, site_id)?;
     let id = detail_id(detail).with_context(|| format!("肉丝详情页里没有种子 id：{detail}"))?;
-    seeding_page_for_id(&client, detail, &id)?.ok_or_else(|| {
-        anyhow::Error::new(NoSuchTorrent {
-            detail_url: detail.to_string(),
-            what: "详情接口返回 HTTP 404".to_string(),
-        })
-    })
+    seeding_page_for_id(&client, detail, &id)
 }
 
 /// 缺详情 URL 的做种核验找回：按名称+大小检索，下载站点种核对 hash 后才认。
@@ -436,23 +431,19 @@ pub(crate) fn recover_seeding_url(
         ));
         return Ok(None);
     }
-    let Some((page, review)) = seeding_page_for_id(&client, &detail, &item.id)? else {
-        log(&format!("肉丝接口找回命中但详情接口 404（{detail}）"));
-        return Ok(None);
-    };
+    let (page, review) = seeding_page_for_id(&client, &detail, &item.id)?;
     Ok(Some((detail, page, review)))
 }
 
-fn seeding_page_for_id(
-    client: &PeergoClient,
-    detail: &str,
-    id: &str,
-) -> Result<Option<SeedingPage>> {
+fn seeding_page_for_id(client: &PeergoClient, detail: &str, id: &str) -> Result<SeedingPage> {
     let Some(info) = client.torrent_info(id)? else {
-        return Ok(None);
+        return Err(anyhow::Error::new(NoSuchTorrent {
+            detail_url: detail.to_string(),
+            what: "详情接口返回 HTTP 404".to_string(),
+        }));
     };
     let review = review_mark_for_state(&info.state, detail)?;
-    Ok(Some((seeding_page_from_info(client, id, info), review)))
+    Ok((seeding_page_from_info(client, id, info), review))
 }
 
 fn seeding_page_from_info(client: &PeergoClient, id: &str, info: TorrentInfo) -> TorrentPage {
@@ -1115,6 +1106,41 @@ mod tests {
         };
         let page = torrent_page_from_info("https://rousi.pro", "2", "", info);
         assert!(page.current_name.is_none());
+    }
+
+    #[test]
+    fn recovery_detail_404_maps_to_no_such_torrent() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            for (status, body) in [
+                (
+                    200,
+                    r#"{"csrf_token":"csrf-test","user":{"username":"tester"}}"#,
+                ),
+                (404, r#"{"error":"not found"}"#),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).unwrap();
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+
+        let client =
+            PeergoClient::new(&format!("http://{addr}"), None, "bsend-test", None).unwrap();
+        let error =
+            seeding_page_for_id(&client, "https://rousi.pro/torrents/404", "404").unwrap_err();
+        assert!(error.downcast_ref::<NoSuchTorrent>().is_some());
+        handle.join().unwrap();
     }
 
     #[test]
