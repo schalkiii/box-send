@@ -94,7 +94,7 @@ CLI 34、`cli_smoke` 19、GUI 22）；Python **98 条**；`cargo fmt --all -- --
 
 最近补的保护，按行为归类：
 
-- **肉丝 SPA**：来源组必选、截图第一张当封面、4xx 硬失败分类、审核回访读接口 `state`、发布后做种核验读 `/api/v1/torrents/{id}` 和 `/peers`（标题/大小/state/上传者/做种者/当前账号匹配，404 不误判成普通网络错误）、缺详情 URL 时按名称+总大小检索并下载核对 info hash（命中才写回 URL，hash 不一致保持 `Verifying`；找回时详情接口明确 404 或 `state=deleted` 落 `gone_from_site`，不无限重试）、上传种只留 `announce` + `info`、`scan_dict_safe` 下标 bug；判重命中按标题 + 大小（同名不同大小不命中、缺大小按标题命中）、外部 id 从字段/URL 尾段取数字（完整 IMDb URL 不被 `https` 里的 `tt` 带偏）、临时种子文件名非法字符/120 字截断/Windows 保留名/结尾点/空标题兜底、临时目录 stem 清洗且同秒连续调用不撞目录。
+- **肉丝 SPA**：来源组必选、截图第一张当封面、4xx 硬失败分类、审核回访读接口 `state`、发布后做种核验读 `/api/v1/torrents/{id}` 和 `/peers`（标题/大小/state/上传者/做种者/当前账号匹配，404 不误判成普通网络错误；404 mock 同时断言请求路径是 `/api/v1/torrents/{id}`，避免任意路径都回 404 的假通过）、缺详情 URL 时按名称+总大小检索并下载核对 info hash（命中才写回 URL，hash 不一致保持 `Verifying`；找回时详情接口明确 404 或 `state=deleted` 落 `gone_from_site`，不无限重试）、上传种只留 `announce` + `info`、`scan_dict_safe` 下标 bug；判重命中按标题 + 大小（同名不同大小不命中、缺大小按标题命中）、外部 id 从字段/URL 尾段取数字（完整 IMDb URL 不被 `https` 里的 `tt` 带偏）、临时种子文件名非法字符/120 字截断/Windows 保留名/结尾点/空标题兜底、临时目录 stem 清洗且同秒连续调用不撞目录。
 - **标签判据**：每个复选框都有“自动勾/明确不勾”结论，未知标签阻断；多标签组只勾当前分类组；熊猫横竖屏不能只按 MediaInfo；HDR 否定声明和 `Bluray x265` 不能误判。
 - **源种转载权限**：禁转/限转只认种子级标题、详情行、NexusPHP 标签行、pter 标签链接和简介行首；ptsbao/hdvideo 的站点通用提示不能误拦；真实 pter/monika 详情页有固定断言，门禁对禁转、限转、无标记三态都有覆盖。
 - **站内判重换序**：同大小允许技术参数换序的词元容忍匹配，`S01E01-E41`/`S01-S13` 按季集形状卡死，不让不同集数范围误命中；GTK 7696 和同大小不同集数反例都有回归。
