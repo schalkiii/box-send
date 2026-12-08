@@ -499,13 +499,14 @@ fn finalize_tjupt_fields(fields: &mut [Field], info: &ReleaseInfo) {
 /// 主标题中文名取自简介的 `◎译名/中文名` 行；英文名从发布名里年份之前那段取。
 /// 只删副标题名称区里的同名片名，不碰 `| 4K | 类型 | 导演` 这些尾部信息。
 fn tjupt_subtitle_without_main_names(subtitle: &str, info: &ReleaseInfo) -> String {
-    let Some(head_end) = subtitle.find(['|', '｜']) else {
-        return subtitle.to_string();
+    // 没有 `| 4K | 类型` 尾部时，整段都是名称区；不能因为找不到分隔符就原样放过。
+    let (head, tail) = match subtitle.find(['|', '｜']) {
+        Some(pos) => subtitle.split_at(pos),
+        None => (subtitle, ""),
     };
-    let (head, tail) = subtitle.split_at(head_end);
     let main_cn = chinese_name_from_descr(&info.descr);
     let main_en = main_english_name(&info.name);
-    let parts: Vec<&str> = head.split('/').map(str::trim).collect();
+    let parts: Vec<&str> = head.split(['/', '／']).map(str::trim).collect();
     let kept: Vec<&str> = parts
         .into_iter()
         .filter(|part| {
@@ -518,23 +519,58 @@ fn tjupt_subtitle_without_main_names(subtitle: &str, info: &ReleaseInfo) -> Stri
             !part.is_empty() && !same_cn && !same_en
         })
         .collect();
+    // 名称区全是主标题同名时，只留尾部，避免把重复名又原样放回去。
     if kept.is_empty() {
-        return subtitle.to_string();
+        return tail.trim_start_matches(['|', '｜']).trim().to_string();
     }
-    format!("{} {}", kept.join(" / "), tail.trim_start())
+    let names = kept.join(" / ");
+    if tail.trim().is_empty() {
+        names
+    } else {
+        format!("{names} {}", tail.trim_start())
+    }
 }
 
 fn main_english_name(name: &str) -> Option<String> {
-    let head = name
-        .split(['.', '_'])
-        .take_while(|part| !(part.len() == 4 && part.chars().all(|c| c.is_ascii_digit())))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let head = head.trim();
-    if head.is_empty() || !head.chars().any(|c| c.is_ascii_alphabetic()) {
+    let tokens: Vec<&str> = name
+        .split(['.', '_', ' '])
+        .map(|part| part.trim_matches(['[', ']', '(', ')']))
+        .filter(|part| !part.is_empty())
+        .collect();
+    let is_four_digit = |token: &str| token.len() == 4 && token.chars().all(|c| c.is_ascii_digit());
+    // 数字片名：1917.2019.2160p、2012.1080p。第一个四位数字就是片名，
+    // 后面跟年份或分辨率时不能把它当成年份截断。
+    if let Some(first) = tokens.first() {
+        if is_four_digit(first) {
+            match tokens.get(1) {
+                None => return Some((*first).to_string()),
+                Some(next) if is_four_digit(next) || super::tech_rank(next).is_some() => {
+                    return Some((*first).to_string());
+                }
+                _ => {}
+            }
+        }
+    }
+    let start = tokens
+        .iter()
+        .position(|token| token.chars().any(|c| c.is_ascii_alphabetic()))?;
+    let mut out: Vec<&str> = Vec::new();
+    for token in &tokens[start..] {
+        let is_year = is_four_digit(token);
+        if is_year && !out.is_empty() {
+            break;
+        }
+        if !out.is_empty() && super::tech_rank(token).is_some() {
+            break;
+        }
+        if token.chars().any(|c| c.is_ascii_alphabetic()) {
+            out.push(token);
+        }
+    }
+    if out.is_empty() {
         None
     } else {
-        Some(head.to_string())
+        Some(out.join(" "))
     }
 }
 
