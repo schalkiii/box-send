@@ -416,6 +416,44 @@ fn category_rule_cname_uses_plain_subtitle_before_descr_quote() {
 }
 
 #[test]
+fn tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle() {
+    // 北洋园 654512 管理评论：MediaInfo 要放在截图前面，副标题不要重复主标题已有的中英文名。
+    let form = r#"<form>
+<input type="text" name="name">
+<input type="text" name="small_descr">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB".into(),
+        subtitle: "坠落 / 魔幻旅程 / 墜落天使 / 落下的国王 / 坠入 / The Fall | 4K | 类型: 剧情/喜剧/奇幻 | 导演: 塔西姆·辛 | ARDTU".into(),
+        descr: "◎译　　名　坠落 / The Fall\n\n[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n[img]https://img3.pixhost.to/images/1/shot1.jpg[/img]".into(),
+        mediainfo: "General\nWidth : 3840 pixels\nHeight : 2160 pixels\nDuration : 1 h 57 min\nVideo\nCodec ID : hvc1".into(),
+        ..Default::default()
+    };
+    let (fields, _picked, _notes) = build_upload_fields_for_site(&info, form, &[], "tjupt");
+    let descr = fields
+        .iter()
+        .find(|(name, _)| name == "descr")
+        .map(|(_, value)| value)
+        .expect("descr");
+    let media_at = descr.find("[mediainfo]").expect("mediainfo block");
+    let image_at = descr.find("[img").expect("first image");
+    assert!(media_at < image_at, "{descr}");
+    assert!(!descr.contains("[quote][b]MediaInfo[/b]"), "{descr}");
+    assert!(descr.contains("Width : 3840 pixels"), "{descr}");
+
+    let subtitle = fields
+        .iter()
+        .find(|(name, _)| name == "small_descr")
+        .map(|(_, value)| value)
+        .expect("small_descr");
+    assert!(!subtitle.contains("坠落 /"), "{subtitle}");
+    assert!(!subtitle.contains("The Fall"), "{subtitle}");
+    assert!(subtitle.contains("魔幻旅程"), "{subtitle}");
+    assert!(subtitle.contains("4K"), "{subtitle}");
+}
+
+#[test]
 fn category_rule_cname_reads_only_labeled_descr_line() {
     // 副标题只有英文时，简介也只能从 `◎译名` 行取，不能从引用块取。
     let fragment = r#"<form>

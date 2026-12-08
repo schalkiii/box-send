@@ -460,7 +460,111 @@ pub fn build_upload_fields_for_site(
     if site_id == "luckpt" {
         fill_luckpt_quality_fields(&mut fields, page, &mut notes);
     }
+    if site_id == "tjupt" {
+        finalize_tjupt_fields(&mut fields, &site_info);
+    }
     (fields, picked, notes)
+}
+
+/// 北洋园候选页的管理要求：副标题不再重复主标题已有的中英文名，
+/// MediaInfo 用 `[mediainfo]` 包起来并放在第一张图之前。
+fn finalize_tjupt_fields(fields: &mut [Field], info: &ReleaseInfo) {
+    if let Some((_, subtitle)) = fields.iter_mut().find(|(name, _)| name == "small_descr") {
+        *subtitle = tjupt_subtitle_without_main_names(subtitle, info);
+    }
+    if info.mediainfo.is_empty() {
+        return;
+    }
+    let Some((_, descr)) = fields.iter_mut().find(|(name, _)| name == "descr") else {
+        return;
+    };
+    let base = strip_tjupt_mediainfo(descr);
+    let block = format!("[mediainfo]{}[/mediainfo]", info.mediainfo.trim());
+    let image_at = ["[img", "<img"]
+        .iter()
+        .filter_map(|marker| base.find(marker))
+        .min();
+    *descr = if let Some(pos) = image_at {
+        format!(
+            "{}\n\n{}\n\n{}",
+            base[..pos].trim_end(),
+            block,
+            base[pos..].trim_start()
+        )
+    } else {
+        format!("{}\n\n{}", base.trim_end(), block)
+    };
+}
+
+/// 主标题中文名取自简介的 `◎译名/中文名` 行；英文名从发布名里年份之前那段取。
+/// 只删副标题名称区里的同名片名，不碰 `| 4K | 类型 | 导演` 这些尾部信息。
+fn tjupt_subtitle_without_main_names(subtitle: &str, info: &ReleaseInfo) -> String {
+    let Some(head_end) = subtitle.find(['|', '｜']) else {
+        return subtitle.to_string();
+    };
+    let (head, tail) = subtitle.split_at(head_end);
+    let main_cn = chinese_name_from_descr(&info.descr);
+    let main_en = main_english_name(&info.name);
+    let parts: Vec<&str> = head.split('/').map(str::trim).collect();
+    let kept: Vec<&str> = parts
+        .into_iter()
+        .filter(|part| {
+            let same_cn = main_cn
+                .as_deref()
+                .is_some_and(|name| part.eq_ignore_ascii_case(name));
+            let same_en = main_en
+                .as_deref()
+                .is_some_and(|name| part.eq_ignore_ascii_case(name));
+            !part.is_empty() && !same_cn && !same_en
+        })
+        .collect();
+    if kept.is_empty() {
+        return subtitle.to_string();
+    }
+    format!("{} {}", kept.join(" / "), tail.trim_start())
+}
+
+fn main_english_name(name: &str) -> Option<String> {
+    let head = name
+        .split(['.', '_'])
+        .take_while(|part| !(part.len() == 4 && part.chars().all(|c| c.is_ascii_digit())))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let head = head.trim();
+    if head.is_empty() || !head.chars().any(|c| c.is_ascii_alphabetic()) {
+        None
+    } else {
+        Some(head.to_string())
+    }
+}
+
+/// 去掉此前内嵌的 MediaInfo 块（通用 `[quote][b]MediaInfo[/b]` 或本站 `[mediainfo]`），
+/// 避免重排后出现两份。只移除技术块本身，正文和图片保持原样。
+fn strip_tjupt_mediainfo(descr: &str) -> String {
+    let mut out = descr.to_string();
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let Some(start) = lower.find("[mediainfo]") else {
+            break;
+        };
+        let Some(close) = lower[start..].find("[/mediainfo]") else {
+            break;
+        };
+        let end = start + close + "[/mediainfo]".len();
+        out.replace_range(start..end, "");
+    }
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let Some(start) = lower.find("[quote][b]mediainfo[/b]") else {
+            break;
+        };
+        let Some(close) = lower[start..].find("[/quote]") else {
+            break;
+        };
+        let end = start + close + "[/quote]".len();
+        out.replace_range(start..end, "");
+    }
+    out.trim().to_string()
 }
 
 /// 青蛙音频下拉的文案与标题里的常见写法。顺序从长到短，避免 `DTS-HD MA`
