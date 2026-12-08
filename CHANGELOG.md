@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 配置里没有的站点不再计入 `needs_manual`（2026-12-08）
+
+- `check_seeding` 先把配置里的站点建成 `known` 集合，候选筛选出结果后先查站点是否还在配置里；配置里已删除的旧站点只记“跳过，配置里没有这个站点”并计入 `errors`，不再被算进 `needs_manual`，也不会先打一条“需人工补记录”的误导日志。
+- 只读回放：临时副本给 10571 加一个 `ghost` 站点的 `Verifying` 格子（无 URL、无 `verifyHash`），`followup --sites ghost --limit 0 --seeding-limit 1 --dry-run` 输出“跳过 ghost：配置里没有这个站点”，做种核验显示“打不开 1、需人工补记录 0”；回放后临时副本已还原。
+- 补单测 `unknown_site_does_not_count_as_needs_manual`：未知站点 + `Verifying` 无 URL 无 hash，断言 `needs_manual == 0`、`errors == 1`，日志含“跳过 ghost”。
+- 全量 Rust 测试 953 条（核心库 815、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22）；`doc/OPERATIONS.md`、`doc/SITES.md` 同步补一句未知站点不进 `needs_manual`。
+
 ### Changed — 缺 URL 的应查格子统一进 `needs_manual`（2026-12-08）
 
 - `seeding_candidate_kind` 不再只对 `Verifying` 报“需人工补记录”：只要 `should_check_seeding_cell` 为真、没有非空详情 URL，又不是 `Verifying + verifyHash` 可走接口找回的，统一返回 `NeedsManual`。覆盖 `Seeding` 人工 `pull` 带 `verifyHash`、`Reseeded` / `Assisted` 缺详情 URL 两类以前会静默消失的格子。
