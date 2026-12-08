@@ -195,7 +195,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | ptsbao | 默认 | `source_sel` 是二级分类，按 type 父类 + 标题填；按 pieces + 文件清单核对（白名单仅日志）；无“完结”复选框 |
 | ptzone | 默认 | 常规 NexusPHP，五项发布检查全过；2026-11-27 已加检索/详情页超时重试，单测过，真站复测未做 |
 | qingwa | Remux 标题片源写 `BluRay`，不要带横杠；媒介为 Remux 时勾「Remux」标签；完结标题不带 `Complete`，技术顺序固定；海报必须在简介文字之前（`posterFirst` 已加到程序） | Poirot 合集被 `torrent_too_large` 要求走 `offers.php`，记 `pending_offers`；标题顺序/片源拼写/Remux 标签不对会被拒；2026-11-27 已补“已存在！”精确提示识别，真实回包未复测；2026-11-28 复核 208692、208575 编辑后约 30 小时仍 `(禁止)`；2026-11-29 再次提交后页面仍留旧横幅，程序用 `reviewFixedAt` + `reviewFixedReason` 把同一句旧文案当旧横幅；同日核对 `approval_status=0/1/2/3` 的“我的种子”列表都查不到这两条，说明站点没有真正把它们放进待审队列，不重复提交、不发站内信，等站点侧处理。2026-12-05 按新退审原因再改：208692 音频 `DTS-HD MA` + 原生原盘标签，208575 标题补 `S01 2015`；详情页已核对，旧横幅用去前缀后的文案匹配保持 `published_awaiting_review` |
-| sbpt | 链接 + MediaInfo；每日 20；无官方预审 | `existed=1` 不能推断作者；本次七条详情页作者都是本站账号，见 2.5.1；缺“中字”复选框时只能发布后人工补 |
+| sbpt | 链接 + MediaInfo；每日 20；无官方预审 | `existed=1` 不能推断作者；本次七条详情页作者都是本站账号，见 2.5.1；缺“中字”复选框时只能发布后人工补；2026-12-09 新发《触不可及》[22039](https://sbpt.link/details.php?id=22039)，5 张图、标签“中英双语字幕”，站点改写 title/info.source 后按 pieces + 文件清单挂回，qB 校验 100%、tracker 尚未回包，覆盖 `published_checking_seed` |
 | shuioudao | 默认（无规则） | 简介图片可能需补图；改已发布种子只动简介，不换种子文件 |
 | tangpt | 默认 | 第一次抓到的可能是搜索表单；TLS 校验按站点实际情况处理，不能把搜索页当上传页 |
 | xdy | 默认（无规则） | 同 hash 按 qB tracker/progress 复核；不要凭日志判定 |
@@ -235,6 +235,21 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 - 21784 The Intern：https://sbpt.link/details.php?id=21784
 
 21764 当天早上先被旧的同 hash 判断记成 `same_hash_skipped`，后来按 qB 的 progress/tracker 复核为已在做种；其余条目经 `existed` 路径下载目标种、校验 pieces 后挂回 qB。准确说法是“都是自己账号的条目，这次按站点判重/补挂流程挂回”，不是“别人发的、我们捡来辅种”，也不能统一说成“以前发过但都没辅上”。
+
+#### 2.5.2 sbpt 2026-12-09 新发《触不可及》
+
+- 源 `https://pt.soulvoice.club/details.php?id=132646`（soulvoice）→ sbpt，发布名 `The Intouchables 2011 1080p BluRay x264 DTS 5.1 Hybrid-WiKi`，内容键 `m:3ae66652ff79b6d5`。
+- 上传前预检通过，目标站判重和译名补查都没有命中；简介 5 张图（1 张海报 + 4 张截图），标签“中英双语字幕”。
+- 站点返回跳转详情页 [22039](https://sbpt.link/details.php?id=22039)；站点改写了 title / `info.source`，上传构造 hash `71fb706e…`、站上 hash `0240cad3…`，pieces 和文件清单一致后放行挂回 qB。
+- qB 校验 100%，但 tracker 还没回包；覆盖记录 `published_checking_seed`，note 明确写“还没确认站点看见做种，下一轮复核”，不能写成已做种。
+- sbpt 原先没有配 `overrides.announceURL`，第一次真发被“单 tracker 策略”拦下；已从 qB 现有 sbpt 种子的 announce 补进配置，之后才提交。配置备份 `boxsend.json.bak-20261209-sbpt-announce`。
+
+#### 2.5.3 北洋园 2026-12-09《伪装者》候选
+
+- 源 `https://cyanbug.net/details.php?id=109308`（大青虫）→ 北洋园，发布名 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`，内容键 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`。
+- 预检为补齐站规字段改了三条：有 `technical_info` 独立栏时不再把简介 `[mediainfo]` 剪掉；第一张图位置按绝对偏移计算；剧集 `cname` 跳过“无台标完整版 全41集1080P”这类版本方括号，落 `cname=伪装者`、`specificcat=大陆`。
+- 提交后进候选区 [656010](https://www.tjupt.org/details.php?id=656010)，页面 `@待审核`，41 个文件；候选种已下载并挂回 qB，hash `8981331401…`，校验 100%，但 tracker 明确回“未允许的客户端端”，站点页面 0 做种者、0 下载者；覆盖记 `candidate_pending`，不是正式发布，也不能写已做种。
+- 候选要等站点审核；当前无法用 qB 5.3.0 为这条候选做种，需换站点允许的客户端，或等站点处理。候选不是正式发布，不能按发布成功计。
 
 ### 2.6 2026-11-26 站内信与回访结论
 

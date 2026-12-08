@@ -1452,6 +1452,7 @@ pub(super) fn apply_category_rule_fields(
                     continue;
                 }
                 let cname = first_bracket_name(&info.subtitle)
+                    .filter(|v| !looks_like_release_tag(v))
                     .or_else(|| chinese_name_from_plain_subtitle(&info.subtitle))
                     .or_else(|| chinese_name_from_descr(&info.descr));
                 match cname {
@@ -1521,9 +1522,29 @@ fn region_or_default(region: Option<String>, default: &Option<String>) -> String
 /// 只看 `|` 前面的名称区，避免把「类型:」「导演:」或 4K/制作组当成中文名。
 fn chinese_name_from_plain_subtitle(s: &str) -> Option<String> {
     let head = s.split(['|', '｜']).next().unwrap_or(s);
+    // 剧集源站常写 `国产剧--伪装者[无台标完整版 全41集1080P]`：
+    // `--` 前是分类、方括号里是版本说明，真正的中文名在中间。
+    let head = head.rsplit("--").next().unwrap_or(head);
+    let head = head.split(['[', '【']).next().unwrap_or(head);
     head.split(['/', '、', '，', ','])
         .map(str::trim)
         .find_map(clean_chinese_name)
+}
+
+/// 方括号里常写的是版本/画质说明，不是片名。`【大侦探波洛】` 这类才算名字；
+/// `[无台标完整版 全41集1080P]` 不能塞进北洋园 `cname`。
+fn looks_like_release_tag(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    name.contains('集')
+        || name.contains("台标")
+        || name.contains("完整版")
+        || name.contains("国配")
+        || name.contains("中字")
+        || lower.contains("1080p")
+        || lower.contains("2160p")
+        || lower.contains("4k")
+        || lower.contains("hdr")
+        || lower.contains("web-dl")
 }
 
 /// 简介只在明确的 `◎译名/◎中文名/◎片名` 行里找中文名。
@@ -4269,10 +4290,11 @@ pub(super) fn apply_site_rules_tail(prep: &mut PreparedUpload, rules: &crate::ga
     }
     // HTML 转 BBCode 之后，源站的 BDInfo/MediaInfo 才可能被包成 `[quote]`；
     // 目标站有独立技术栏时在这里再剪一次，避免官方预审判“简介包含 MediaInfo 文本”。
+    // 北洋园是例外：站规要求简介里有 `[mediainfo]` 块并放在截图前，不能按独立栏再剪掉。
     let has_media_field = ["technical_info", "media_info", "media_bdinfo", "mediainfo"]
         .iter()
         .any(|f| form_has(&prep.form_html, f));
-    if has_media_field {
+    if has_media_field && !rules.mediainfo_before_images() {
         if let Some(field) = ["descr", "release_desc", "description", "content"]
             .iter()
             .find(|f| field_lookup(&prep.fields, f).is_some())

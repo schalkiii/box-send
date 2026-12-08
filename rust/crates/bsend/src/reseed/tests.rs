@@ -416,6 +416,37 @@ fn category_rule_cname_uses_plain_subtitle_before_descr_quote() {
 }
 
 #[test]
+fn category_rule_cname_skips_release_tag_bracket_for_series() {
+    // 北洋园剧集现场：副标题是 `国产剧--伪装者[无台标完整版 全41集1080P]`，
+    // 方括号里是版本说明，不能当 cname；中文名应取 `伪装者`。
+    let fragment = r#"<form>
+<input type="text" name="cname">
+<input type="text" name="ename">
+<select name="specificcat"><option>大陆</option></select>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The.Disguiser.2015.S01E01-E41.1080p.HDTV.x264.AAC-JING".into(),
+        subtitle: "国产剧--伪装者[无台标完整版 全41集1080P]".into(),
+        descr: "◎译　　名　伪装者".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "402".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(
+        &mut fields,
+        &mut gaps,
+        &info,
+        fragment,
+        &tjupt_series_rule(),
+    );
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(
+        fields.contains(&("cname".into(), "伪装者".into())),
+        "{fields:?}"
+    );
+}
+
+#[test]
 fn tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle() {
     // 北洋园 654512 管理评论：MediaInfo 要放在截图前面，副标题不要重复主标题已有的中英文名。
     let form = r#"<form>
@@ -451,6 +482,33 @@ fn tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle() {
     assert!(!subtitle.contains("The Fall"), "{subtitle}");
     assert!(subtitle.contains("魔幻旅程"), "{subtitle}");
     assert!(subtitle.contains("4K"), "{subtitle}");
+}
+
+#[test]
+fn tjupt_keeps_mediainfo_block_even_when_form_has_technical_info() {
+    // 北洋园上传页同时有 technical_info 独立栏；通用“有独立栏就剪简介 MediaInfo”
+    // 会把站规要求的 [mediainfo] 块剪掉，门禁再拦一次，形成死循环。
+    let form = r#"<form>
+<textarea name="descr"></textarea>
+<textarea name="technical_info"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The.Disguiser.2015.1080p.HDTV.x264.AAC-JING".into(),
+        descr: "<img src=\"https://img3.pixhost.to/images/1/shot.jpg\" />".into(),
+        mediainfo: "General\nWidth : 1920 pixels\nHeight : 1080 pixels".into(),
+        ..Default::default()
+    };
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "tjupt");
+    let mut prep = prep_with_descr("", None);
+    prep.fields = fields;
+    prep.form_html = form.into();
+    let rules = crate::config::CoverageSettings::default().rules_for("tjupt");
+    apply_site_rules(&mut prep, &rules, None);
+    assert!(
+        submitted_descr(&prep, "").contains("[mediainfo]"),
+        "{}",
+        submitted_descr(&prep, "")
+    );
 }
 
 #[test]
