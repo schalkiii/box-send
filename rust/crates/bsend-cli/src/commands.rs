@@ -1045,7 +1045,7 @@ pub(super) fn cmd_followup(
         println!("做种核验：这轮按 --seeding-limit 0 跳过");
     } else {
         println!(
-            "做种核验：选出 {} 条，查了 {} 条；确认在做种 {}、还在等 {}、站上没有 {}、下载器里找不到 {}；打不开 {}、没领到额度 {}",
+            "做种核验：选出 {} 条，查了 {} 条；确认在做种 {}、还在等 {}、站上没有 {}、下载器里找不到 {}；打不开 {}、没领到额度 {}、需人工补记录 {}",
             seed.selected,
             seed.checked,
             seed.confirmed,
@@ -1053,7 +1053,8 @@ pub(super) fn cmd_followup(
             seed.gone,
             seed.missing,
             seed.errors,
-            seed.no_budget
+            seed.no_budget,
+            seed.needs_manual
         );
     }
     Ok(())

@@ -728,6 +728,8 @@ pub struct SeedingCheckSummary {
     pub errors: usize,
     /// 站点节流没领到号，这一轮没看
     pub no_budget: usize,
+    /// 校验中但既没详情 URL 也没 verify_hash，发不了请求，只能人工补记录
+    pub needs_manual: usize,
 }
 
 /// 这条格子要不要做发布后做种核验：只看自己发出去并挂回过的种子。
@@ -916,8 +918,7 @@ pub fn check_seeding(
             match seeding_candidate_kind(cell.status, url.as_deref(), cell.verify_hash.as_deref()) {
                 None => continue,
                 Some(SeedingCandidateKind::NeedsManual) => {
-                    summary.selected += 1;
-                    summary.pending += 1;
+                    summary.needs_manual += 1;
                     log(&format!(
                         "缺详情 URL 也缺 verify_hash，保留 Verifying，需人工补记录（{} → {site}）",
                         entry.name
