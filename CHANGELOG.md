@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed — 肉丝缺详情 URL 的做种核验找回走接口（2026-12-08）
+
+- `followup` 对 `apiKeyStyle=peergo` 且只剩 `verifyHash`、没有详情 URL 的做种核验格子，不再用 NexusPHP 的搜索和 HTML 详情页：先按内容名+总大小调 `GET /api/v1/torrents?query=...` 检索，命中后下载 `/api/v1/torrents/{id}/download` 核对 info hash，只有 hash 一致才把详情 URL 写回账本，再读详情和同伴接口。
+- 搜索无命中、hash 不一致都返回 `None`，保持 `Verifying` 下一轮再试；下载或接口错误才记本轮失败。检索、命中、hash 不一致和详情 404 都有日志，排错不用猜。
+- 新增 `reseed::spa::tests::torrent_page_from_info_builds_api_download_and_current_user`；全量 Rust 测试 949 条（核心库 811、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、CLI 34、`cli_smoke` 19、GUI 22），`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 只读回放：把临时数据副本里 10571 的 rousi 格子改成 `verifying`、清空 URL、保留 `verifyHash`，`followup --sites rousi --dry-run` 能从接口检索到同名同大小条目、下载核对 hash 后写回 `https://rousi.pro/torrents/10571`，随后照常给出“站点同伴表 0 个做种者，待复核”，没有走 SPA HTML。回放后临时副本已还原。
+
 ### Fixed — 肉丝 SPA 做种核验改走接口（2026-12-08）
 
 - `followup` 的发布后做种核验对 `apiKeyStyle=peergo` 的 SPA 站不再抓外壳 HTML：详情读 `GET /api/v1/torrents/{id}` 的 `title`、`total_size_bytes`、`state`、`uploader_display_name`，同伴表读 `GET /api/v1/torrents/{id}/peers` 的 `seeding_connections`、`username` / `display_name`，按会话用户名核对当前账号。

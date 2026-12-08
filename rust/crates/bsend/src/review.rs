@@ -968,7 +968,22 @@ pub fn check_seeding(
             let Some(expected_hash) = expected_hash else {
                 continue;
             };
-            match recover_seeding_url(&tgt, &name, total_size, &expected_hash, &throttle) {
+            let recovered = if spa_target {
+                // 接口找回分两段：检索一段，下载+详情一段；两段都先领站点额度。
+                if !throttle.acquire(&site, BudgetKind::Search)
+                    || !throttle.acquire(&site, BudgetKind::Search)
+                {
+                    log(&format!(
+                        "{site}：这一轮没领到找回额度，保留 Verifying 下轮再试（{name}）"
+                    ));
+                    summary.no_budget += 1;
+                    continue;
+                }
+                spa::recover_seeding_url(cfg, &site, &name, total_size, &expected_hash, log)
+            } else {
+                recover_seeding_url(&tgt, &name, total_size, &expected_hash, &throttle)
+            };
+            match recovered {
                 Ok(Some((recovered_url, page, review))) => {
                     if let Err(error) = cfg.validate_coverage_url(&site, &recovered_url) {
                         log(&format!(
