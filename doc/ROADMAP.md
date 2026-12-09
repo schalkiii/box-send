@@ -4,10 +4,10 @@
 
 ## 1. 当前基线
 
-截至 2026-12-04 文档收尾：
+截至 2026-12-09 发版前：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- Rust 全 workspace **918 条**测试（核心库 782，2026-12-04 禁转门禁后核对），Python 83 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- Rust 全 workspace **985 条**测试（核心库 845，2026-12-09 发版前核对），Python 99 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
