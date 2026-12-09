@@ -856,6 +856,15 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 2026-12-08 晚已用 `scripts/edit-seed.py --site tjupt --id 654512 --tjupt-finalize --mediainfo-file ...` 实际改站上 654512：副标题变成 `魔幻旅程 / 墜落天使 / 落下的国王 / 坠入 | 4K | 类型: 剧情/喜剧/奇幻 | 导演: 塔西姆·辛 | 主演: ... | ARDTU`；编辑页保存后的简介只有 1 个 `[mediainfo]` 块，位置 1840，第一张图位置 4464，旧的 `[quote][b]MediaInfo[/b]` 块已清掉。北洋园编辑页的 `cname`/`ename`/`district` 是 JS 异步从 `showcategorydetail.php?torid=<id>` 加载的，脚本会先拉这段再回填；漏了会报“有项目没有填写”（本次第一次提交就踩到）。详情页仍是 `@待审核`，不是正式发布；复核时显示 1 个做种者，同伴表看到 `Schalkiii`，候选期间保种满足。qB 的 tracker 快照一度显示 `skipping tracker announce (unreachable)`，但站点已看到做种，不因此重发、不把状态写成失败。
 
+### 2.34 2026-12-09 低发种站继续测：crabpt 新增一条，oshen 判重命中旧种
+
+| 站点 | 新种 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| 蟹黄堡 crabpt | [249440](https://crabpt.vip/details.php?id=249440)《弥留之国的爱丽丝 S01》 | 已发布，等审核/做种确认 | 49.13GB；标题 `Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP`；1 张豆瓣海报 + 3 张本机截图；标签「中字/完结」；站点改写标题和 hash，目标 hash `28e06178fb2dae0bdcfd2ad6250a7421c497b1c1`，pieces/文件清单一致后挂回 qB，校验 100%；页面仍标「未审」，覆盖 `published_awaiting_review` |
+| 奥斯恩 oshen | 《伪装者 The Disguiser》 | 判重命中，未新增 | 上传回包 `existed=1`，线索指向 [57209](http://www.oshen.win/details.php?id=57209)；页面标题是 `The Disguiser 1080p HDTV x264 AAC-JING [免费]`，与本次构造的 `The Disguiser 2015 S01E01-E41 ...` 不一致，程序未加入 qB、标 `manual_check_pending`；核对覆盖记录发现该内容在 oshen 早已发布并确认做种（[57209](http://www.oshen.win/details.php?id=57209)、verifyHash `ded08e9d…`），原 `reseeded` 记录未被覆盖，本轮不重投 |
+
+**crabpt 发布细节**：预检通过，只有“检测到中文字幕、按标签判据勾中字”的警告；站点没有 DDP/E-AC-3 档，音轨按 `Other` 提交，没有冒充 AC3。上传回包跳详情页，站点改写 `info.source`/标题/hash；按白名单规则（pieces 和文件清单一致）挂回 qB，校验 100%，tracker 还没回包，不能写“已确认做种”。
+
 ### 2.10 2026-12-08 樱花换域复站
 
 旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。
