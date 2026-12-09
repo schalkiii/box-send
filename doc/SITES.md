@@ -865,6 +865,17 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **crabpt 发布细节**：预检通过，只有“检测到中文字幕、按标签判据勾中字”的警告；站点没有 DDP/E-AC-3 档，音轨按 `Other` 提交，没有冒充 AC3。上传回包跳详情页，站点改写 `info.source`/标题/hash；按白名单规则（pieces 和文件清单一致）挂回 qB，校验 100%，tracker 还没回包，不能写“已确认做种”。
 
+### 2.35 2026-12-09 低发种站继续测：ptfans 新发一条，pthome 判重漏检
+
+| 站点 | 新种 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| PTFans ptfans | [11367](https://ptfans.cc/details.php?id=11367)《伪装者 The Disguiser》 | 已发布，等 tracker/做种确认 | 草稿 #52，源 cyanbug [109308](https://cyanbug.net/details.php?id=109308)；41 集 1080p HDTV，标题 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`；预检只警告“检测到中文字幕”，判重 0 命中；上传回包跳详情页，站点改写标题和 hash，构造 `3096f22a…`、目标 `ebbc0e87…`，pieces 和文件清单一致后挂回 qB，校验 100%；qB `stalledUP`、`uploaded=0`、tracker `status=1`，覆盖 `published_checking_seed` |
+| 铂金家 pthome | 《伪装者 The Disguiser》 | 判重漏检，未新增 | 草稿 #53；预检报“没有命中”，门禁全过；真发回包“该种子已存在”，站内又定位不到可核对条目，未加入 qB，落 `manual_check_pending`。查覆盖记录发现同一内容早有 `m:6670…` 格子在 pthome 做种，但没 URL、没 verifyHash；说明站上早就有这条，预检没认出来。旧记录本身没有详情页 URL，本轮不伪造链接，也不重投 |
+
+**ptfans 发布细节**：`preflight` 唯一警告是中文字幕；目标站判重按 IMDb/片名 + 大小没有命中；上传页返回“发布成功（跳转详情页）”。站点把标题改成 `The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING`、hash 也重写，程序按 pieces 和文件清单一致放行。`followup --all --sites ptfans --dry-run` 回读详情页显示“页面正常没有审核标记”，但 qB tracker 仍 `status=1`、上传 0，只能记 `published_checking_seed`，下一轮再看 tracker 和同伴表。
+
+**pthome 漏检原因**：站上同内容早已存在，本机 qB 里也有挂着 pthome tracker 的旧种（覆盖键 `m:6670376785b4a878`，状态 `seeding`，无 URL、无 verifyHash）。预检只按 IMDb/片名和大小查站内，旧记录没有 URL 可回查，标题又可能被站点改写过，所以没命中；上传后站点直接回“该种子已存在”。这是“本地已有目标站做种但缺 URL”场景，下一轮应在上传前先认领本地旧种，而不是等站点回 existed。
+
 ### 2.10 2026-12-08 樱花换域复站
 
 旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。
