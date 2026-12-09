@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fix — 上传前认领本地同站旧种，不再等站点回 existed（2026-12-09）
+
+- 真发前先查索引：同名内容如果已经用另一个内容键在目标站有 `seeding` / `assisted` / `reseeded` / `published_checking_seed` / `published_awaiting_review` / `candidate_pending` / `published_review_rejected` 的格子，直接按“本地已有同站种子”跳过上传，写 `manual_check_pending`，note 带旧内容键和旧详情页；不再把同一内容重投一遍。
+- 只认同名；名称不同不认领，避免同名不同版本互相覆盖。当前内容键自己不算旧种。
+- 现场来源：pthome《伪装者》预检只查站内，没看本地旧覆盖；真发回“该种子已存在”。覆盖记录里 `m:6670…` 早就是 pthome `seeding`，草稿却用 `h:0ff0…`，两条内容键没并到一起。新增 1 条索引单测覆盖命中、站不匹配、名称不同、当前键四种情况。
+- 实机回放：重建 release CLI 后对 pthome 草稿再跑 `reseed --draft 52 --yes`，上传前直接拦下，输出“本地同名内容已在 pthome 有旧记录（已做种，内容键 m:6670…，旧记录没有详情页 URL）；不重复上传”，没有再 POST。`cargo test --workspace` 985 条、`cargo clippy --workspace --all-targets -- -D warnings` 全通过。
+
 ### Performance — qB 快照拆基础 + 补丁，有变更也不再重写 17 MB（2026-12-09）
 
 - `dataDir/qb-sync/` 从“一份 17 MB 快照”改成“基础快照 + 补丁日志”：`qb-sync-*.torrents.json` 存全量，`qb-sync-*.patches.json` 存自快照以来的变更/删除。日常扫描有变更只写补丁（KB 级），补丁累计超过 4 MB 才压实成新基础快照。

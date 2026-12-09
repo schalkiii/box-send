@@ -440,6 +440,38 @@ impl ContentIndex {
             .collect()
     }
 
+    /// 同名内容在目标站已经有“站上已存在”的结论时，返回那个内容键和格子。
+    /// 只认已做种、已辅种、已转种、发布后待确认、待审、候选待审、审核没过；
+    /// 待人工核对、失败、草稿、站内没有都不算。
+    /// 用途：上传前先认领本地旧记录，避免同一内容换个内容键又投一遍。
+    pub fn same_name_site_coverage(
+        &self,
+        content_key: &str,
+        site: &str,
+    ) -> Option<(&str, &SiteCoverage)> {
+        let name = self.contents.get(content_key)?.name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        self.contents
+            .iter()
+            .filter(|(key, _)| key.as_str() != content_key)
+            .filter(|(_, entry)| entry.name.trim() == name)
+            .filter_map(|(key, entry)| entry.coverage.get(site).map(|cell| (key.as_str(), cell)))
+            .find(|(_, cell)| {
+                matches!(
+                    cell.status,
+                    CoverageStatus::Seeding
+                        | CoverageStatus::Assisted
+                        | CoverageStatus::Reseeded
+                        | CoverageStatus::Verifying
+                        | CoverageStatus::PendingReview
+                        | CoverageStatus::CandidatePending
+                        | CoverageStatus::ReviewRejected
+                )
+            })
+    }
+
     /// 只在成员元数据真的变了时返回 true。`last_seen` 是历史字段，当前没有读取点，
     /// 每天最多刷一次；每次扫描都刷会让 4 万条成员整份重写 22 MiB，白花磁盘和时间。
     fn refresh_member(meta: &mut TorrentMeta, t: &LocalTorrent, now: i64) -> bool {
@@ -1566,6 +1598,52 @@ mod tests {
         assert!(idx.save().is_err(), "唯一备份成功后仍必须拒绝覆盖主账本");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn same_name_site_coverage_claims_existing_seed_and_ignores_other_names() {
+        let mut idx = ContentIndex::in_memory();
+        let t = torrent("aaaa", None, 100, &["pthome.net"]);
+        let fp = TorrentFingerprint::new("Same.Release".into(), vec![("a.mkv".into(), 100)]);
+        let mut current = ContentIndex::new_entry(&t, &fp, "d1", 0);
+        current.name = "Same.Release".into();
+        let mut old = ContentIndex::new_entry(&t, &fp, "d2", 0);
+        old.name = "Same.Release".into();
+        old.coverage.insert(
+            "pthome".to_string(),
+            SiteCoverage {
+                status: CoverageStatus::Seeding,
+                at: 1000,
+                url: Some("https://www.pthome.net/details.php?id=1".into()),
+                note: Some("本地旧种已在站上做种".into()),
+                verify_hash: None,
+                last_seed_check: None,
+                last_review_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
+            },
+        );
+        idx.contents.insert("h:aaaa".into(), current);
+        idx.contents.insert("m:old".into(), old);
+
+        let (key, cell) = idx
+            .same_name_site_coverage("h:aaaa", "pthome")
+            .expect("同名且 pthome 已做种，应命中旧内容");
+        assert_eq!(key, "m:old");
+        assert_eq!(
+            cell.url.as_deref(),
+            Some("https://www.pthome.net/details.php?id=1")
+        );
+        assert!(idx.same_name_site_coverage("h:aaaa", "ptfans").is_none());
+
+        // 名称不同不能认领，避免同名不同版本互相覆盖。
+        idx.contents.get_mut("m:old").unwrap().name = "Other.Release".into();
+        assert!(idx.same_name_site_coverage("h:aaaa", "pthome").is_none());
+
+        // 当前内容键自己不算“另一条旧种”。
+        idx.contents.get_mut("m:old").unwrap().name = "Same.Release".into();
+        idx.contents.remove("m:old");
+        assert!(idx.same_name_site_coverage("h:aaaa", "pthome").is_none());
     }
 
     #[test]

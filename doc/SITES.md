@@ -876,6 +876,8 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **pthome 漏检原因**：站上同内容早已存在，本机 qB 里也有挂着 pthome tracker 的旧种（覆盖键 `m:6670376785b4a878`，状态 `seeding`，无 URL、无 verifyHash）。预检只按 IMDb/片名和大小查站内，旧记录没有 URL 可回查，标题又可能被站点改写过，所以没命中；上传后站点直接回“该种子已存在”。这是“本地已有目标站做种但缺 URL”场景，下一轮应在上传前先认领本地旧种，而不是等站点回 existed。
 
+**第 35 轮已补上这个缺口**：`ContentIndex::same_name_site_coverage` 会找同名且目标站已有做种/已辅种/已转种/发布后待确认/待审/候选待审/审核未过记录的其他内容键；上传前命中就写 `manual_check_pending` 并跳过。重建 release 后对 pthome 草稿 `reseed --draft 52 --yes` 回放，输出“本地同名内容已在 pthome 有旧记录（已做种，内容键 m:6670…，旧记录没有详情页 URL）；不重复上传”，没有再 POST；`cargo test --workspace` 985 条、clippy 全通过。
+
 ### 2.10 2026-12-08 樱花换域复站
 
 旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。
