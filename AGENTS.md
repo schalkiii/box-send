@@ -45,6 +45,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 
 - `rust/crates/bsend/src/`：`reseed.rs`（审阅/上传/挂回主流程；表单解析、预审、上传、发后写回、测试已拆到 `reseed/{form,audit,upload,post,tests,title}.rs`）、`autopost.rs`（自动发种编排）、`coverage.rs` / `report.rs`（覆盖记录与统计）、`matcher.rs`（判重）、`sites/nexusphp.rs`（站点适配模块根；文本工具、检索、详情页解析、请求重试已拆到 `sites/nexusphp/{text,search,detail,upload}.rs`）、`config.rs`、`gates.rs`；CLI 参数定义在 `bsend-cli/src/cli.rs`，命令处理在 `bsend-cli/src/commands.rs`。MSRV 1.88（`rust/Cargo.toml` 声明，CI 有 `MSRV 1.88` job）。
 - 注释语言跟随所在文件既有习惯（现状以中文为主）；日志与文档用中文。
+- **本机 Rust 构建目录固定在 `Z:\rust_target`（2026-12-09）**：仓库根 `.cargo/config.toml` 设置 `[build] target-dir = "Z:/rust_target"`，避免 `rust/target` 占满 C/D 盘。这个配置文件只在本机生效，`.gitignore` 已排除，CI 不读；换机器或没有 Z 盘时先改本地配置，不要把绝对路径提交到仓库。
 
 ## 不能违反的规则
 
