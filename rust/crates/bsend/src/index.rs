@@ -1636,6 +1636,23 @@ mod tests {
         );
         assert!(idx.same_name_site_coverage("h:aaaa", "ptfans").is_none());
 
+        // 人工待核对不是“站上已经有”，不能拿来阻止上传。
+        idx.contents
+            .get_mut("m:old")
+            .unwrap()
+            .coverage
+            .get_mut("pthome")
+            .unwrap()
+            .status = CoverageStatus::ReviewPending;
+        assert!(idx.same_name_site_coverage("h:aaaa", "pthome").is_none());
+        idx.contents
+            .get_mut("m:old")
+            .unwrap()
+            .coverage
+            .get_mut("pthome")
+            .unwrap()
+            .status = CoverageStatus::Seeding;
+
         // 名称不同不能认领，避免同名不同版本互相覆盖。
         idx.contents.get_mut("m:old").unwrap().name = "Other.Release".into();
         assert!(idx.same_name_site_coverage("h:aaaa", "pthome").is_none());
