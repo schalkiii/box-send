@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Performance — qB 快照拆基础 + 补丁，有变更也不再重写 17 MB（2026-12-09）
+
+- `dataDir/qb-sync/` 从“一份 17 MB 快照”改成“基础快照 + 补丁日志”：`qb-sync-*.torrents.json` 存全量，`qb-sync-*.patches.json` 存自快照以来的变更/删除。日常扫描有变更只写补丁（KB 级），补丁累计超过 4 MB 才压实成新基础快照。
+- 回包只改了 BoxSend 不关心的字段（如上传量、分享率）时，补丁为空，只推进 rid，不写补丁文件；qB `full_update` 时整体替换并重建基础快照。
+- 基础快照和补丁日志带同一代次号；代次不匹配、补丁损坏、补丁缺失都回退全量，不拼残缺缓存。缓存版本升到 2，升级后第一次扫描全量重建一次。
+- 实机基准（43,294 条种子）：第一轮全量建缓存 20.2 秒、写约 16.5 MiB；第二轮 439 ms、写盘 0 KB；第三轮 3.0 秒（qB 回包慢）、写盘 0 KB。写入路径的 16.5 MiB → 0/几十 KB 是这一轮的主要收益。
+- 新增 2 条单测：基础快照 + 补丁合并（更新/新增/删除）后内容正确、代次一致；补丁压实阈值边界。`cargo test -p bsend qb` 39 条、`cargo test --workspace` 983 条、pytest 99 条 + 14 subtests、`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 全通过。
+
 ### New — `bsend doctor` 只读体检 qB 日志与 tracker（2026-12-09）
 
 - 新增 `bsend doctor [--json]`：读 qB 版本、缓存种子数、执行日志（最多 2 万条），统计警告/严重条数、“系统唤醒后重新广播”次数（最近 60 分钟单独计数），列出最近 5 条告警；再按覆盖记录里 `published_checking_seed` / `candidate_pending` 的格子逐 hash 查 tracker，最多列 10 条。全程只读，不改 qB 设置、不发站内信。
