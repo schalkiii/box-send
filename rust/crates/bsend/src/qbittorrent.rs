@@ -104,6 +104,53 @@ fn parse_tracker_entries(text: &str) -> Result<Vec<TrackerInfo>> {
         .collect())
 }
 
+/// qB 执行日志里的一条。`level` 沿用 qB 的位值：1 普通、2 信息、4 警告、8 严重。
+/// WebUI 的“执行日志”页读的就是这份；做种异常时先看它，比逐条查 tracker 快得多。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QbLogEntry {
+    pub id: i64,
+    pub timestamp: i64,
+    pub level: i32,
+    pub message: String,
+}
+
+impl QbLogEntry {
+    /// 这条日志是不是“系统唤醒后重新向全部 tracker 广播”。
+    /// qB 中文界面写“检测到系统唤醒事件。正重新向所有 Tracker 广播...”，
+    /// 英文界面写 “System wake-up event detected. Re-announcing all torrents...”。
+    pub fn is_wake_broadcast(&self) -> bool {
+        let text = self.message.to_lowercase();
+        self.message.contains("系统唤醒")
+            || text.contains("wake-up event")
+            || text.contains("system wake")
+    }
+}
+
+impl QBittorrent {
+    /// 读 qB 执行日志（只读）。`last_known_id=-1` 取最近一批；qB 最多回 20000 条。
+    /// 单条缺字段时跳过，不因为一条坏记录让整个体检失败。
+    pub fn log_entries(&self, last_known_id: i64) -> Result<Vec<QbLogEntry>> {
+        self.login()?;
+        let value = self.get_json(&format!(
+            "/api/v2/log/main?normal=true&info=true&warning=true&critical=true&last_known_id={last_known_id}"
+        ))?;
+        let Value::Array(arr) = value else {
+            bail!("qB 日志回包不是数组");
+        };
+        Ok(arr
+            .into_iter()
+            .filter_map(|e| {
+                Some(QbLogEntry {
+                    id: e.get("id")?.as_i64()?,
+                    timestamp: e.get("timestamp")?.as_i64()?,
+                    level: e.get("type").and_then(Value::as_i64).unwrap_or(1) as i32,
+                    message: e.get("message").and_then(Value::as_str)?.to_string(),
+                })
+            })
+            .collect())
+    }
+}
+
 /// 把 tracker 快照翻成一句人能直接写进审计/覆盖记录的话。
 /// 只有 `status=2` 才是 tracker 真回包；`status=1` 只能写“没回包”，
 /// 不能因为 qB 里 progress=1 就写成“站点已看见做种”。

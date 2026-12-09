@@ -178,6 +178,15 @@ qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 �
 - 4.6.7 的 `WebUI\Password_PBKDF2` 从 5.3.0 配置复制，两个实例共用同一登录口令；不要因为 WebUI 登录失败就重置其中一个的密码。
 - qB 5.3.0 在数万条种子规模下对 116GB 大种子跑 `torrents/recheck` 时崩过一次（`0xc0000005`，2026-12-03 09:46）。重启后 `.fastresume` 仍恢复到 100%；以后不要在这种规模下对大种子反复强制校验，先看 `progress` 和 `.fastresume`。
 
+### 4.0.3 `bsend doctor`：先看日志，再怀疑站点（2026-12-09）
+
+qB 遇到系统唤醒会把“重新向所有 Tracker 广播”写进执行日志。四万多条种子一起排队时，单条种子会长时间停在 `status=1`，和“被封”长得一样。`bsend doctor` 把这份日志和待核验种子一次列出来：
+
+- `bsend doctor`：打印 qB 版本、缓存种子数、日志条数、警告/严重条数、系统唤醒重播次数（最近 60 分钟单列）、最近 5 条告警；再列 `published_checking_seed` / `candidate_pending` 格子最多 10 条的 tracker 状态。
+- `bsend doctor --json`：同样内容的 camelCase JSON，给脚本或 GUI 吃。
+- 判读顺序：窗口内有多次唤醒重播 → 先等队列消化，不要反复重启 qB（每次重启又重播一轮）；没有唤醒重播、单条 tracker 仍 `status=1`，再按 4.0 查并发、网络和站点 tracker。
+- 2026-12-09 实机：43,294 条种子、日志 20,000 条（警告 6、唤醒重播 15 次，最近 60 分钟 0 次）。早上 `status=1` 的时间段与唤醒重播吻合；`doctor` 不写覆盖记录，也不改任何 qB 参数。
+
 ### 4.1 上传回包怎么分六类
 
 原先所有失败都笼统显示“上传失败”。现在按回包特征分六类报：
@@ -345,6 +354,8 @@ cargo test -p bsend --lib reseed::tests::exist_marker
 cargo build --release -p bsend-cli
 
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" status
+.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" doctor
+.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" doctor --json
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" report --json out.json
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" stats
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" stats --json
@@ -578,11 +589,12 @@ NexusPHP 的简介框是 BBCode 编辑器。源站简介里的 `<fieldset>`、`<
 ## 8. 出问题按这个顺序查
 
 1. `healthcheck.ps1`：配置、覆盖记录、qB 连接有没有问题。
-2. `bsend status`：各站已有多少、缺多少，有多少待发和待找源。
-3. `bsend audit --days 3`：最近失败、拦截、重复的比例。
-4. `seeding-audit.ps1`：哪些记录卡住了，哪些发完没挂上。
-5. qB 里筛 `tag=Boxsend`：看进度和 tracker 数量；每份种子只能有一个 tracker。
-6. 最后才看站点：用标题、上传者、发布时间核对，不要信上传回包里的 id。
+2. `bsend doctor`：qB 版本、种子数、日志告警、唤醒重播、待核验种子的 tracker 状态。
+3. `bsend status`：各站已有多少、缺多少，有多少待发和待找源。
+4. `bsend audit --days 3`：最近失败、拦截、重复的比例。
+5. `seeding-audit.ps1`：哪些记录卡住了，哪些发完没挂上。
+6. qB 里筛 `tag=Boxsend`：看进度和 tracker 数量；每份种子只能有一个 tracker。
+7. 最后才看站点：用标题、上传者、发布时间核对，不要信上传回包里的 id。
 
 **"请求没通"先分清三种情况（2026-11-26 补）**：
 

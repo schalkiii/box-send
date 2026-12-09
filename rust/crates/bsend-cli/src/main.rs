@@ -75,6 +75,7 @@ fn main() -> Result<()> {
         } => cmd_cookies(&mut cfg, &from, write, all),
         Cmd::Status => cmd_status(&cfg),
         Cmd::Stats { json } => cmd_stats(&cfg, json),
+        Cmd::Doctor { json } => cmd_doctor(&cfg, json),
         Cmd::Reseed {
             draft,
             yes,
