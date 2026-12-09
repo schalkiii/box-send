@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Performance — 空跑扫描不再重写 22 MiB 索引（2026-12-09）
+
+- `last_seen` 是历史字段，全仓库没有读取点，之前却每次扫描都刷新 4 万多条成员，逼着 `scan` / GUI 扫描每轮把 22 MiB 的 `coverage.json` 整份重写。现在成员元数据只有路径/分类/tracker/hash v2/added_on 真的变化才更新，`last_seen` 每天最多刷一次。
+- `merge_scan` 返回 `ScanDelta.changed`：只有新内容、新成员、成员消失、归档、元数据变化才算索引变了；空跑只读不写，终端显示“索引无变化，跳过重写”。
+- 真实索引 `coverage-bench`：43,275 条成员、23.6 MB（22.5 MiB），加载 85 ms、保存 125 ms、空跑合并 73 ms，`idle_changed=false`。空跑省掉 125 ms 保存和 22 MiB 写盘；按每天多次扫描算，磁盘写放大基本归零。
+- `scan` 实机回归：qB 正在持续下载新种，49 条新内容时 5.7 秒、2 条时 1.1 秒、1 条时 1.15 秒；这些都是真实变更路径。索引没变时走短路径，不再写文件。
+- 新增 2 条索引单测：空跑不标脏、元数据变化必标脏；`cargo test -p bsend` 900 条、`cargo test --workspace` 975 条、pytest 99 条、`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 全通过。
+
 ### Performance — qB 种子清单改增量同步缓存（2026-12-09）
 
 - `scan` / `run` / `autopost` / GUI 扫描不再每次都拉 92 MB 的 `/torrents/info`，改走 `dataDir/qb-sync/` 里的 `sync/maindata` 增量缓存。快照只存 BoxSend 要用的种子字段（17.3 MB），游标单独存 SID + rid；第一次冷启动全量，之后只取变更。
