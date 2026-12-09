@@ -207,13 +207,35 @@ fn is_banned_client_text(text: &str) -> bool {
     .any(|needle| text.contains(needle))
 }
 
-/// 增量同步快照：只存 BoxSend 真正要用的字段，不存 qB 的整份 98 MB 原始回包。
+/// 增量同步基础快照：只存 BoxSend 真正要用的字段，不存 qB 的整份 98 MB 原始回包。
 /// 43k 条种子压到约 17 MB，启动读盘比重新拉全量快一个量级。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SyncSnapshot {
     version: u32,
     base_url: String,
+    /// 基础快照代次：补丁日志必须带同一代次才能合并，否则说明中间压过实，直接回退全量。
+    #[serde(default)]
+    generation: u64,
     torrents: HashMap<String, LocalTorrent>,
+}
+
+/// 一条增量补丁：本次同步变更/新增的种子，以及被删的 hash。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct SyncPatch {
+    #[serde(default)]
+    torrents: HashMap<String, LocalTorrent>,
+    #[serde(default)]
+    removed: Vec<String>,
+}
+
+/// 补丁日志：自基础快照以来所有增量，按时间顺序合并。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SyncPatchLog {
+    version: u32,
+    base_url: String,
+    generation: u64,
+    #[serde(default)]
+    patches: Vec<SyncPatch>,
 }
 
 /// 增量同步游标：SID 和 rid 必须一起存。只存 rid、每次重新登录，qB 会判成新会话
@@ -226,9 +248,16 @@ struct SyncState {
     rid: i64,
 }
 
-const SYNC_CACHE_VERSION: u32 = 1;
+const SYNC_CACHE_VERSION: u32 = 2;
+/// 补丁日志超过这个大小就压实成新基础快照，避免无限增长。
+const SYNC_PATCH_MAX_BYTES: usize = 4 * 1024 * 1024;
 
-fn sync_cache_paths(cache_dir: &Path, base_url: &str) -> (PathBuf, PathBuf) {
+/// 补丁日志是否该压实。单独抽出来是为了能测边界，不用真造 4 MB 日志。
+fn should_compact_sync_log(len: usize) -> bool {
+    len > SYNC_PATCH_MAX_BYTES
+}
+
+fn sync_cache_paths(cache_dir: &Path, base_url: &str) -> (PathBuf, PathBuf, PathBuf) {
     // base_url 只用来分文件，不参与鉴权；把非字母数字换成下划线，再限长，
     // 避免 Windows 路径里出现 `:`、`/` 等非法字符。
     let mut key: String = base_url
@@ -238,7 +267,8 @@ fn sync_cache_paths(cache_dir: &Path, base_url: &str) -> (PathBuf, PathBuf) {
     key.truncate(96);
     let state = cache_dir.join(format!("qb-sync-{key}.state.json"));
     let snapshot = cache_dir.join(format!("qb-sync-{key}.torrents.json"));
-    (state, snapshot)
+    let patch = cache_dir.join(format!("qb-sync-{key}.patches.json"));
+    (state, snapshot, patch)
 }
 
 fn load_sync_state(path: &Path, base_url: &str) -> Option<SyncState> {
@@ -253,6 +283,12 @@ fn load_sync_snapshot(path: &Path, base_url: &str) -> Option<SyncSnapshot> {
     (snapshot.version == SYNC_CACHE_VERSION && snapshot.base_url == base_url).then_some(snapshot)
 }
 
+fn load_sync_patch_log(path: &Path, base_url: &str) -> Option<SyncPatchLog> {
+    let body = std::fs::read(path).ok()?;
+    let log: SyncPatchLog = serde_json::from_slice(&body).ok()?;
+    (log.version == SYNC_CACHE_VERSION && log.base_url == base_url).then_some(log)
+}
+
 fn save_sync_state(path: &Path, state: &SyncState) -> Result<()> {
     let body = serde_json::to_vec(state).context("qB 同步游标序列化失败")?;
     crate::atomic_write(path, &body)
@@ -261,6 +297,83 @@ fn save_sync_state(path: &Path, state: &SyncState) -> Result<()> {
 fn save_sync_snapshot(path: &Path, snapshot: &SyncSnapshot) -> Result<()> {
     let body = serde_json::to_vec(snapshot).context("qB 同步快照序列化失败")?;
     crate::atomic_write(path, &body)
+}
+
+fn save_sync_patch_log(path: &Path, log: &SyncPatchLog) -> Result<()> {
+    let body = serde_json::to_vec(log).context("qB 补丁日志序列化失败")?;
+    crate::atomic_write(path, &body)
+}
+
+/// 把补丁日志依次合进基础快照。补丁里存的是“当时完整的那条种子”，
+/// 不是字段级 diff；删除按 hash 直接抹掉。
+fn apply_patch_log(torrents: &mut HashMap<String, LocalTorrent>, log: &SyncPatchLog) {
+    for patch in &log.patches {
+        for (hash, torrent) in &patch.torrents {
+            torrents.insert(hash.clone(), torrent.clone());
+        }
+        for hash in &patch.removed {
+            torrents.remove(hash);
+        }
+    }
+}
+
+/// 写一份全新基础快照 + 空补丁日志。先写基础再写日志：中途失败时代次对不上，
+/// 下次会回退全量，不会拿残缺缓存算身份。
+fn save_fresh_sync_cache(
+    snapshot_path: &Path,
+    patch_path: &Path,
+    base_url: &str,
+    generation: u64,
+    torrents: &HashMap<String, LocalTorrent>,
+) -> Result<()> {
+    let snapshot = SyncSnapshot {
+        version: SYNC_CACHE_VERSION,
+        base_url: base_url.to_string(),
+        generation,
+        torrents: torrents.clone(),
+    };
+    save_sync_snapshot(snapshot_path, &snapshot)?;
+    let log = SyncPatchLog {
+        version: SYNC_CACHE_VERSION,
+        base_url: base_url.to_string(),
+        generation,
+        patches: Vec::new(),
+    };
+    save_sync_patch_log(patch_path, &log)
+}
+
+/// 写增量：补丁日志没超阈值就只写补丁；超了就压实成新基础快照 + 空日志。
+fn persist_sync_delta(
+    snapshot_path: &Path,
+    patch_path: &Path,
+    base_url: &str,
+    base_generation: u64,
+    log: &mut SyncPatchLog,
+    torrents: &HashMap<String, LocalTorrent>,
+    patch: SyncPatch,
+) -> Result<()> {
+    log.patches.push(patch);
+    let body = serde_json::to_vec(log).context("qB 补丁日志序列化失败")?;
+    if !should_compact_sync_log(body.len()) {
+        return crate::atomic_write(patch_path, &body);
+    }
+    let generation = base_generation.saturating_add(1);
+    save_fresh_sync_cache(snapshot_path, patch_path, base_url, generation, torrents)?;
+    *log = SyncPatchLog {
+        version: SYNC_CACHE_VERSION,
+        base_url: base_url.to_string(),
+        generation,
+        patches: Vec::new(),
+    };
+    Ok(())
+}
+
+/// 全量重建用新代次。取当前时间纳秒，避免和旧快照/旧日志撞代次。
+fn fresh_sync_generation() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1)
 }
 
 pub struct QBittorrent {
@@ -556,109 +669,122 @@ impl QBittorrent {
     /// 带增量缓存的种子清单。第一次或缓存失效时走一次全量 `sync/maindata`；
     /// 之后只按 rid 取变更，空跑实测回包 9 字节、约 0.02 秒。
     ///
-    /// 缓存分两个文件：快照（约 17 MB，只有种子字段）和游标（SID + rid，几百字节）。
-    /// 快照损坏、qB 重启导致 SID 失效、回包缺字段，都直接回退全量，不返回残缺清单。
+    /// 缓存分三个文件：基础快照（约 17 MB）、补丁日志（自快照以来的增量，KB 级）
+    /// 和游标（SID + rid，几百字节）。日常扫描只写补丁，补丁累计超 4 MB 才压实。
+    /// 快照/日志损坏、代次对不上、qB 重启导致 SID 失效、回包缺字段，都直接回退全量。
     pub fn list_torrents_cached(&self, cache_dir: &Path) -> Result<Vec<LocalTorrent>> {
-        let (state_path, snapshot_path) = sync_cache_paths(cache_dir, &self.base_url);
-        if let (Some(state), Some(snapshot)) = (
+        let (state_path, snapshot_path, patch_path) = sync_cache_paths(cache_dir, &self.base_url);
+        if let (Some(state), Some(snapshot), Some(mut log)) = (
             load_sync_state(&state_path, &self.base_url),
             load_sync_snapshot(&snapshot_path, &self.base_url),
+            load_sync_patch_log(&patch_path, &self.base_url),
         ) {
-            if let Some(cookie) = state.cookie.as_deref() {
-                self.restore_cookie(cookie);
-            }
-            if let Ok(value) = self.sync_maindata(state.rid) {
-                let full_update = value
-                    .get("full_update")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let applied = if full_update {
-                    // qB 认为 rid 太旧时会回 `full_update: true` 和一整份 torrents；
-                    // 这时必须整体替换，不能拿全量对象去 patch 旧快照，否则已删种子会残留。
-                    snapshot_from_sync(&value).map(|torrents| (torrents, true))
-                } else {
-                    let mut torrents = snapshot.torrents;
-                    apply_sync(&mut torrents, &value).map(|changed| (torrents, changed))
-                };
-                if let Ok((torrents, changed)) = applied {
-                    let rid = value
-                        .get("rid")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(state.rid);
-                    let cookie = self.cookie_header().or(state.cookie);
-                    let next_state = SyncState {
-                        version: SYNC_CACHE_VERSION,
-                        base_url: self.base_url.clone(),
-                        cookie,
-                        rid,
+            // 代次对不上说明基础快照和补丁不是一批，宁可全量重拉，不能拼出残缺清单。
+            if log.generation == snapshot.generation {
+                if let Some(cookie) = state.cookie.as_deref() {
+                    self.restore_cookie(cookie);
+                }
+                if let Ok(value) = self.sync_maindata(state.rid) {
+                    let full_update = value
+                        .get("full_update")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let base_generation = snapshot.generation;
+                    let applied = if full_update {
+                        // qB 认为 rid 太旧时会回 `full_update: true` 和一整份 torrents；
+                        // 这时必须整体替换，不能拿全量对象去 patch 旧快照，否则已删种子会残留。
+                        snapshot_from_sync(&value).map(|torrents| (torrents, None))
+                    } else {
+                        let mut torrents = snapshot.torrents;
+                        apply_patch_log(&mut torrents, &log);
+                        apply_sync(&mut torrents, &value).map(|delta| (torrents, Some(delta)))
                     };
-                    let snapshot_saved = if changed {
-                        match save_sync_snapshot(
-                            &snapshot_path,
-                            &SyncSnapshot {
-                                version: SYNC_CACHE_VERSION,
-                                base_url: self.base_url.clone(),
-                                torrents: torrents.clone(),
-                            },
-                        ) {
-                            Ok(()) => true,
+                    if let Ok((torrents, delta)) = applied {
+                        let rid = value
+                            .get("rid")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(state.rid);
+                        let cookie = self.cookie_header().or(state.cookie);
+                        let next_state = SyncState {
+                            version: SYNC_CACHE_VERSION,
+                            base_url: self.base_url.clone(),
+                            cookie,
+                            rid,
+                        };
+                        let saved = if full_update {
+                            save_fresh_sync_cache(
+                                &snapshot_path,
+                                &patch_path,
+                                &self.base_url,
+                                base_generation.saturating_add(1),
+                                &torrents,
+                            )
+                        } else if delta.as_ref().is_some_and(SyncDelta::is_empty) {
+                            Ok(())
+                        } else {
+                            persist_sync_delta(
+                                &snapshot_path,
+                                &patch_path,
+                                &self.base_url,
+                                base_generation,
+                                &mut log,
+                                &torrents,
+                                delta.unwrap_or_default().into(),
+                            )
+                        };
+                        match saved {
+                            Ok(()) => {
+                                if let Err(err) = save_sync_state(&state_path, &next_state) {
+                                    eprintln!(
+                                        "警告：写 qB 同步游标失败（{}）：{err:#}",
+                                        state_path.display()
+                                    );
+                                }
+                            }
                             Err(err) => {
-                                // 游标必须晚于快照落盘。快照写失败还推进 rid，
+                                // 游标必须晚于缓存落盘。缓存写失败还推进 rid，
                                 // 下一轮就会把这段变更当成已应用，直接丢种子。
                                 eprintln!(
-                                    "警告：写 qB 同步快照失败（{}）：{err:#}",
-                                    snapshot_path.display()
+                                    "警告：写 qB 同步缓存失败（{}）：{err:#}",
+                                    patch_path.display()
                                 );
-                                false
                             }
                         }
-                    } else {
-                        true
-                    };
-                    if snapshot_saved {
-                        if let Err(err) = save_sync_state(&state_path, &next_state) {
-                            eprintln!(
-                                "警告：写 qB 同步游标失败（{}）：{err:#}",
-                                state_path.display()
-                            );
-                        }
+                        return Ok(sorted_torrents(torrents));
                     }
-                    return Ok(sorted_torrents(torrents));
                 }
             }
         }
 
         let (torrents, rid, cookie) = self.full_sync()?;
-        let snapshot_saved = match save_sync_snapshot(
+        let saved = save_fresh_sync_cache(
             &snapshot_path,
-            &SyncSnapshot {
-                version: SYNC_CACHE_VERSION,
-                base_url: self.base_url.clone(),
-                torrents: torrents.clone(),
-            },
-        ) {
-            Ok(()) => true,
+            &patch_path,
+            &self.base_url,
+            fresh_sync_generation(),
+            &torrents,
+        );
+        match saved {
+            Ok(()) => {
+                if let Err(err) = save_sync_state(
+                    &state_path,
+                    &SyncState {
+                        version: SYNC_CACHE_VERSION,
+                        base_url: self.base_url.clone(),
+                        cookie,
+                        rid,
+                    },
+                ) {
+                    eprintln!(
+                        "警告：写 qB 同步游标失败（{}）：{err:#}",
+                        state_path.display()
+                    );
+                }
+            }
             Err(err) => {
                 eprintln!(
-                    "警告：写 qB 同步快照失败（{}）：{err:#}",
+                    "警告：写 qB 同步缓存失败（{}）：{err:#}",
                     snapshot_path.display()
-                );
-                false
-            }
-        };
-        if snapshot_saved {
-            if let Err(err) = save_sync_state(
-                &state_path,
-                &SyncState {
-                    version: SYNC_CACHE_VERSION,
-                    base_url: self.base_url.clone(),
-                    cookie,
-                    rid,
-                },
-            ) {
-                eprintln!(
-                    "警告：写 qB 同步游标失败（{}）：{err:#}",
-                    state_path.display()
                 );
             }
         }
@@ -1433,8 +1559,31 @@ fn apply_local_patch(t: &mut LocalTorrent, raw: &Value) -> bool {
     changed
 }
 
-fn apply_sync(torrents: &mut HashMap<String, LocalTorrent>, value: &Value) -> Result<bool> {
-    let mut changed = false;
+/// 一轮增量实际改了哪些种子；用于写补丁，不必把整张表对比一遍。
+#[derive(Debug, Default)]
+struct SyncDelta {
+    changed: HashMap<String, LocalTorrent>,
+    removed: Vec<String>,
+}
+
+impl SyncDelta {
+    /// 回包只有不关心的字段变化时，delta 是空的；这时不用重写补丁，只推进游标。
+    fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.removed.is_empty()
+    }
+}
+
+impl From<SyncDelta> for SyncPatch {
+    fn from(delta: SyncDelta) -> Self {
+        Self {
+            torrents: delta.changed,
+            removed: delta.removed,
+        }
+    }
+}
+
+fn apply_sync(torrents: &mut HashMap<String, LocalTorrent>, value: &Value) -> Result<SyncDelta> {
+    let mut delta = SyncDelta::default();
     if let Some(obj) = value.get("torrents").and_then(Value::as_object) {
         for (hash, raw) in obj {
             let hash = hash.to_lowercase();
@@ -1442,7 +1591,9 @@ fn apply_sync(torrents: &mut HashMap<String, LocalTorrent>, value: &Value) -> Re
                 continue;
             }
             if let Some(t) = torrents.get_mut(&hash) {
-                changed |= apply_local_patch(t, raw);
+                if apply_local_patch(t, raw) {
+                    delta.changed.insert(hash.clone(), t.clone());
+                }
             } else {
                 // 新种必须带 name/size 才能算完整；缺了就回退全量，不能把半条记录
                 // 当成新种子插进索引。
@@ -1452,20 +1603,21 @@ fn apply_sync(torrents: &mut HashMap<String, LocalTorrent>, value: &Value) -> Re
                     bail!("增量同步里的新种 {hash} 缺 name/size，回退全量");
                 }
                 if let Some(t) = sync_torrent(&hash, raw) {
+                    delta.changed.insert(hash.clone(), t.clone());
                     torrents.insert(hash, t);
-                    changed = true;
                 }
             }
         }
     }
     if let Some(arr) = value.get("torrents_removed").and_then(Value::as_array) {
         for hash in arr.iter().filter_map(Value::as_str) {
-            if torrents.remove(&hash.to_lowercase()).is_some() {
-                changed = true;
+            let hash = hash.to_lowercase();
+            if torrents.remove(&hash).is_some() {
+                delta.removed.push(hash);
             }
         }
     }
-    Ok(changed)
+    Ok(delta)
 }
 
 /// 解析 `/torrents/files` 回包：单 hash 是 `[file,…]`，多 hash 是 `[[file,…],…]`。
@@ -1968,13 +2120,92 @@ mod tests {
             },
             "torrents_removed": ["bbb"]
         });
-        assert!(apply_sync(&mut map, &value).expect("合并增量"));
+        let delta = apply_sync(&mut map, &value).expect("合并增量");
+        assert_eq!(delta.changed.len(), 2, "aaa 更新 + ccc 新增");
+        assert!(delta.changed.contains_key("aaa"));
+        assert!(delta.changed.contains_key("ccc"));
+        assert_eq!(delta.removed, vec!["bbb".to_string()]);
         assert_eq!(map.len(), 2);
         assert_eq!(map["aaa"].name, "A");
         assert_eq!(map["aaa"].progress, 1.0);
         assert!(!map.contains_key("bbb"));
         assert_eq!(map["ccc"].name, "C");
         assert_eq!(map["ccc"].total_size, 30);
+    }
+
+    #[test]
+    fn sync_patch_log_roundtrip_merges_updates_and_removals() {
+        let dir = std::env::temp_dir().join(format!(
+            "bsend-qb-patch-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("建临时缓存目录");
+        let (_, snapshot_path, patch_path) = sync_cache_paths(&dir, "http://127.0.0.1:9091");
+        let base = HashMap::from([
+            (
+                "aaa".to_string(),
+                LocalTorrent::new("aaa", None, "A", "/a", None, vec![], 10, 0.5, vec![], 1),
+            ),
+            (
+                "bbb".to_string(),
+                LocalTorrent::new("bbb", None, "B", "/b", None, vec![], 20, 0.5, vec![], 2),
+            ),
+        ]);
+        save_fresh_sync_cache(
+            &snapshot_path,
+            &patch_path,
+            "http://127.0.0.1:9091",
+            7,
+            &base,
+        )
+        .expect("写基础快照");
+        let mut log = load_sync_patch_log(&patch_path, "http://127.0.0.1:9091").expect("读日志");
+
+        let updated = LocalTorrent::new("aaa", None, "A", "/a", None, vec![], 10, 1.0, vec![], 1);
+        let added = LocalTorrent::new("ccc", None, "C", "/c", None, vec![], 30, 1.0, vec![], 3);
+        let mut changed = HashMap::new();
+        changed.insert("aaa".to_string(), updated.clone());
+        changed.insert("ccc".to_string(), added.clone());
+        let mut merged = base.clone();
+        merged.insert("aaa".to_string(), updated);
+        merged.insert("ccc".to_string(), added);
+        merged.remove("bbb");
+        persist_sync_delta(
+            &snapshot_path,
+            &patch_path,
+            "http://127.0.0.1:9091",
+            7,
+            &mut log,
+            &merged,
+            SyncPatch {
+                torrents: changed,
+                removed: vec!["bbb".to_string()],
+            },
+        )
+        .expect("写补丁");
+
+        let base = load_sync_snapshot(&snapshot_path, "http://127.0.0.1:9091").expect("读快照");
+        let log = load_sync_patch_log(&patch_path, "http://127.0.0.1:9091").expect("读补丁");
+        assert_eq!(base.generation, 7);
+        assert_eq!(log.generation, 7, "补丁必须和基础快照同代次");
+        assert_eq!(log.patches.len(), 1);
+        let mut torrents = base.torrents;
+        apply_patch_log(&mut torrents, &log);
+        assert_eq!(torrents.len(), 2);
+        assert_eq!(torrents["aaa"].progress, 1.0);
+        assert!(torrents.contains_key("ccc"));
+        assert!(!torrents.contains_key("bbb"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sync_patch_log_compacts_only_above_threshold() {
+        assert!(!should_compact_sync_log(SYNC_PATCH_MAX_BYTES));
+        assert!(should_compact_sync_log(SYNC_PATCH_MAX_BYTES + 1));
     }
 
     #[test]
@@ -2029,7 +2260,7 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let (state_path, snapshot_path) = sync_cache_paths(&cache, &base);
+        let (state_path, snapshot_path, _) = sync_cache_paths(&cache, &base);
         std::fs::create_dir_all(&snapshot_path).expect("用目录占住快照文件名");
         let qb = test_client(&base);
         let list = qb
