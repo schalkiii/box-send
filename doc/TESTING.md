@@ -87,9 +87,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-09 补北洋园候选三处修复后核对）**：`cargo test --workspace` 共 **965 条**全绿
-（核心库 827、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
-CLI 34、`cli_smoke` 19、GUI 22）；Python **98 条**；`cargo fmt --all -- --check` 和
+**当前基线（2026-12-09 发版前核对）**：`cargo test --workspace` 共 **985 条**全绿
+（核心库 845、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+CLI 36、`cli_smoke` 19、GUI 22）；Python **99 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
@@ -107,7 +107,7 @@ CLI 34、`cli_smoke` 19、GUI 22）；Python **98 条**；`cargo fmt --all -- --
 - **候选 CLI/GUI**：CLI 解析 `--candidate` 必须带 `--yes`、候选模式进入配置加载、`status` 输出候选待审分组、`audit` 输出候选待审并压掉旧的误判行；GUI 覆盖“候选待审”chip、结果文案矩阵和标签唯一性。真实候选提交走 CLI；GUI 当前只展示候选状态和结果，不提供候选提交按钮。站点侧另有“候选标记只认详情页标题里的 `@待审核`、详情表 `rowhead` 里的‘候选种子’，或明写的‘种子状态为候选’”的反例测试，避免侧边栏/导航的泛字样把正式种误判成候选，也避免把已发布种子详情页里残留的“候选提示”历史评论当成当前候选；`bsend stats` 和 `bsend audit` 各有一条“旧 posted 行被后补 candidate_pending 压掉”的统计口径测试。
 - **CLI 报表**：`sites` 的 JSON 字段、Markdown 表头/竖线转义、人读表头都有真实二进制断言；`stats` 用临时 `auto-audit.jsonl` 证明候选不进正式发种；`cookies` 覆盖已过期、鉴权字段、缺失站点和非法 `--from`；`report` 覆盖空索引提示、站点行和 JSON 落盘。这四组测试不连 qB、不请求外网。
 - **杏坛图床**：CSRF 标签大小写、登录页单双引号 action、`strategy_id` 的 hidden/select、禁用项、属性边界、回包相对地址/`key` 兜底/主机大小写、文件名与 MIME 兜底、简介字段优先级都有断言；`imagebed.rs` 行覆盖从 51.9% 升到 66.2%。
-- **标签判据**：全部 `TagKey` 的 `rule_for` 映射和 `auto_reason` 文案、声明/题材/编码类 `Never` 分支、`normalize_label` 的零宽字符/全角加号/首行截断/站点附注、`is_tag_field` 和站点标签字段组都有直接断言；`tags.rs` 行覆盖从 55.5% 升到 76.1%。
+- **标签覆盖**：全部 `TagKey` 的 `rule_for` 映射和 `auto_reason` 文案、声明/题材/编码类 `Never` 分支、`normalize_label` 的零宽字符/全角加号/首行截断/站点附注、`is_tag_field` 和站点标签字段组都有直接断言；`tags.rs` 行覆盖从 55.5% 升到 76.1%。
 - **只读预览**：页面带 `upload-preview.js` / `.upload-preview-trigger` 时，正式 POST 前调用 `upload_preview.php`；`ok=true` 下预览 `error` 或候选区提示在正式提交前拦，网络/非 JSON/HTTP 非 2xx/`ok=false` 只记警告。单测覆盖端点解析、候选区、error、普通警告；mock 站点测试断言候选/错误只 POST 预览端点、不碰 `takeupload.php`，预览服务自身失败时仍会提交正式种子。audiences 的 `[mediainfo]` 标签有单独回归。
 - **自定义下拉**：`ui-dropdown` 的 hidden input + `data-value` 能解析并回填；解析范围只在上传表单块内，导航栏的筛选下拉不会被算成提交字段。
 - **青蛙退审规则**：BDInfo 原盘的音频下拉按标题关键字选（`DTS-HD MA` → 10），标题认不出才回退 `Other`；`AVC` 不再被 `is_bluray_disk` 当成重编码排除，带 BDInfo 的 `Blu-ray AVC` 会勾「原生原盘」，Remux/x264/x265 仍排除；青蛙/novahd 的剧集标题补 `S01` 和年份，并按 `S01` 在年份前排序，满足站点“选了剧集类别标题必须含 S**E**”的检查。重交后详情页还留着旧退审横幅时，回访先剥掉“审核不通过，原因：”等固定前缀，再允许两边按前缀匹配，站点用 `<br>`/`<b>` 截断也能保持“等审核”，不会过了 24 小时又打回；太短的泛化文案不参与前缀匹配。三条规则各有独立回归测试。

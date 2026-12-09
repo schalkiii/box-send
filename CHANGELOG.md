@@ -1,8 +1,10 @@
 # Changelog
 
-版本以 git tag 为准（Rust workspace 当前 `0.1.0`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
+版本以 git tag 为准（Rust workspace 当前 `0.2.0`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
 
-## [Unreleased]
+## [0.2.0] - 2026-12-09
+
+Rust 版首个 GitHub Release 出包：`bsend.exe`、`bsend-gui.exe` 和 `SHA256SUMS.txt`。
 
 ### Fix — 上传前认领本地同站旧种，不再等站点回 existed（2026-12-09）
 
