@@ -3205,7 +3205,8 @@ fn first_image_end(descr: &str) -> Option<usize> {
     descr[start..].find('>').map(|i| start + i + 1)
 }
 
-/// 自动截图脚本位置：优先环境变量，其次从可执行文件/当前目录往上找 `scripts/seed-images.py`。
+/// 自动截图脚本位置：优先环境变量，其次从可执行文件/当前目录/编译期仓库路径往上找
+/// `scripts/seed-images.py`。target 目录可以移到仓库外（例如 Z 盘），所以不能只靠 exe 路径。
 fn seed_images_script() -> Option<PathBuf> {
     if let Ok(value) = std::env::var("BOX_SEND_SEED_IMAGES") {
         let path = PathBuf::from(value);
@@ -3219,6 +3220,9 @@ fn seed_images_script() -> Option<PathBuf> {
     }
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
+    }
+    if let Some(manifest) = option_env!("CARGO_MANIFEST_DIR") {
+        roots.extend(Path::new(manifest).ancestors().map(Path::to_path_buf));
     }
     for root in roots {
         let path = root.join("scripts").join("seed-images.py");
