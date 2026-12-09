@@ -4008,6 +4008,44 @@ fn run_reseed_inner(
             }
         }
     }
+    // 站内没搜到，不代表本地没有旧记录：同一内容可能先用另一个内容键发过，
+    // 那条旧格子已经在目标站做种/待审。再投一次只会回 existed，先把旧账认回来。
+    let local_claim = index
+        .same_name_site_coverage(&req.content_key, &req.target_site)
+        .map(|(key, cell)| (key.to_string(), cell.url.clone(), cell.status));
+    if let Some((old_key, old_url, old_status)) = local_claim {
+        let label = match old_status {
+            CoverageStatus::Seeding => "已做种",
+            CoverageStatus::Assisted => "已辅种",
+            CoverageStatus::Reseeded => "已转种",
+            CoverageStatus::Verifying => "发布后待确认",
+            CoverageStatus::PendingReview => "待站点审核",
+            CoverageStatus::CandidatePending => "候选待审",
+            CoverageStatus::ReviewRejected => "审核未过",
+            _ => "站上已存在",
+        };
+        let link = old_url.as_deref().unwrap_or("旧记录没有详情页 URL");
+        let why = format!(
+            "本地同名内容已在 {} 有旧记录（{label}，内容键 {old_key}，{link}）；不重复上传",
+            req.target_site
+        );
+        log(&format!("本地已有同站种子，跳过上传：{why}"));
+        write_cell(
+            index,
+            &req.content_key,
+            &req.target_site,
+            CoverageStatus::ReviewPending,
+            old_url.clone(),
+            &why,
+        );
+        index.save()?;
+        return Ok(ReseedOutcome::Duplicate(DuplicateOutcome {
+            mounted: false,
+            status: CoverageStatus::ReviewPending,
+            url: old_url,
+            note: why,
+        }));
+    }
     log("目标站未找到同条目，继续上传");
 
     let Released { tgt, info, .. } = rel;
