@@ -4223,9 +4223,9 @@ fn run_reseed_inner(
         }
     }
 
-    // 4.4 上传前断言：新 hash 不在下载器；新旧 hash 不同；单 tracker
-    let existing = qb.existing_hashes()?;
-    if existing.contains(&rewritten.new_hash) {
+    // 4.4 上传前断言：新 hash 不在下载器；新旧 hash 不同；单 tracker。
+    // 只查这一条 hash，不拉全量列表；qB 请求失败时 torrent_exists 返回 Err，继续 fail-closed。
+    if qb.torrent_exists(&rewritten.new_hash)? {
         bail!(
             "单 tracker 策略：新种 info hash {} 已存在于 qB（{}），中止；不做 hash 冲突兜底、不改 piece length",
             rewritten.new_hash,

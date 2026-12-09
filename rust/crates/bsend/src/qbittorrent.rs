@@ -499,6 +499,23 @@ impl QBittorrent {
         Err(anyhow!("读不到 {hash} 的文件清单（{last}）"))
     }
 
+    /// 只查一条 hash 是否在下载器里。上传前冲突检查用它，不再为了一个 hash
+    /// 拉 4 万条全量列表（实测约 92 MB / 7–18 秒）；单条查询约 2 KB / 0.02 秒。
+    /// 请求失败必须返回 Err，让调用方 fail-closed，不能把“查不到”当成“没有”。
+    pub fn torrent_exists(&self, hash: &str) -> Result<bool> {
+        self.login()?;
+        let path = format!("/api/v2/torrents/info?hashes={hash}");
+        let value = self.get_json(&path)?;
+        let arr = value
+            .as_array()
+            .ok_or_else(|| anyhow!("{path} 回包不是数组"))?;
+        Ok(arr.iter().any(|t| {
+            t.get("hash")
+                .and_then(|v| v.as_str())
+                .is_some_and(|h| h.eq_ignore_ascii_case(hash))
+        }))
+    }
+
     /// 单条种子的完整 info 对象（progress/state/up_limit/…）
     fn torrent_info(&self, hash: &str) -> Option<Value> {
         let resp = self
@@ -1319,6 +1336,51 @@ mod tests {
             paths.iter().any(|p| p.contains("offset=50000")),
             "缺少第二页请求：{paths:?}"
         );
+    }
+
+    #[test]
+    fn torrent_exists_checks_only_requested_hash() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let base = mock_qb(seen.clone(), |_, path| {
+            if path.starts_with("/api/v2/auth/login") {
+                return (200, "Ok.".into());
+            }
+            if path.contains("hashes=abc") {
+                return (200, json!([{"hash": "abc"}]).to_string());
+            }
+            if path.contains("hashes=missing") {
+                return (200, "[]".into());
+            }
+            (404, String::new())
+        });
+        let qb = test_client(&base);
+        assert!(qb.torrent_exists("abc").expect("存在查询"));
+        assert!(!qb.torrent_exists("missing").expect("不存在查询"));
+        let paths = seen.lock().unwrap().clone();
+        assert!(
+            paths.iter().all(|p| !p.contains("limit=50000")),
+            "不应再拉全量列表：{paths:?}"
+        );
+        assert!(
+            paths.iter().any(|p| p.contains("hashes=abc")),
+            "缺少单 hash 查询：{paths:?}"
+        );
+    }
+
+    #[test]
+    fn torrent_exists_fails_closed_on_http_error() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let base = mock_qb(seen, |_, path| {
+            if path.starts_with("/api/v2/auth/login") {
+                return (200, "Ok.".into());
+            }
+            (500, "boom".into())
+        });
+        let err = test_client(&base)
+            .torrent_exists("abc")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("HTTP 500"), "{err}");
     }
 
     #[test]
