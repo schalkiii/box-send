@@ -249,12 +249,20 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 - 源 `https://cyanbug.net/details.php?id=109308`（大青虫）→ 北洋园，发布名 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`，内容键 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`。
 - 预检为补齐站规字段改了三条：有 `technical_info` 独立栏时不再把简介 `[mediainfo]` 剪掉；第一张图位置按绝对偏移计算；剧集 `cname` 跳过“无台标完整版 全41集1080P”这类版本方括号，落 `cname=伪装者`、`specificcat=大陆`。
 - 提交后进候选区 [656010](https://www.tjupt.org/details.php?id=656010)，页面 `@待审核`，41 个文件；候选种已下载并挂回 qB，hash `8981331401…`，校验 100%，但 tracker 明确回“未允许的客户端端”，站点页面 0 做种者、0 下载者；覆盖记 `candidate_pending`，不是正式发布，也不能写已做种。
-- 候选要等站点审核；当前无法用 qB 5.3.0 为这条候选做种，需换站点允许的客户端，或等站点处理。候选不是正式发布，不能按发布成功计。
+- 2026-12-09 09:00 复核：654512 和 656010 详情页仍是 `@待审核` / 候选，同伴表都是 0 做种者、0 下载者；账号页“活动种子 109”是账号级统计，不是这两条已被站点看见。站点同时提示“你最近一次使用的BT客户端是被禁止的”，说明这 109 是旧 qB 会话留下的 peer 记录，正在随超时减少（09:00 已降到 104）。
+- 已在站点 `downloadnotice.php?type=client` 完成客户端禁用提示的填空题（迅雷/网盘；qBittorrent/uTorrent），提示消失；但 tracker 仍拒绝 qB 5.3.0，不能把“提示消失”当成已放行。
+- 候选要等站点审核；当前无法用 qB 5.3.0 为这条候选做种，需换站点实际放行的客户端，或等站点处理。候选不是正式发布，不能按发布成功计。
 
 #### 2.5.4 2026-12-09 两条新种的 tracker 连通性
 
-- **sbpt**：直接用 IPv4 请求 announce 返回 200，IPv6 请求 15 秒超时；qB 进程此时有大量到 Cloudflare IPv6 地址的 `SynSent`。qB 显示 `status=1`（未联系上），不是站点封客户端。qB 代理为 `None`、网卡为 `ethernet_32773`，没有改系统网络设置。
-- **北洋园**：FAQ 写 Windows 允许 qBittorrent `3.*.*、4.*.*、5.0.*`，推荐 4.2.5；但直接向 tracker 发 qB 4.2.5、4.4.5、4.6.2、4.6.7、5.0.1、5.3.0 的 announce 都回“未允许的客户端”，用一条已注册的老种测试也一样，curl 带 qB UA 也被拒。qB 里现有的北洋园种子 tracker 全是 `status=1`，没有一条回包；654512 在 qB 里 `progress=1`、`forcedUP`，站点页仍显示 0 做种者。当前不能把候选的“已挂 qB”写成“已做种”，也不能靠重复重投解决；需要换站点实际放行的客户端，具体版本要先向站点确认（未获用户允许不发站内信）。
+- **sbpt**：直接用 IPv4 请求 announce 返回 200，IPv6 请求 15 秒超时；qB 进程此时有大量到 Cloudflare IPv6 地址的 `SynSent`。qB 显示 `status=1`（未联系上），不是站点封客户端。qB 代理为 `None`、网卡为 `ethernet_32773`，没有改系统网络设置。09:00 复核：22039 同伴表有一条 `Schalkiiii`、`qBittorrent/5.3.0`、完成 100%、上传 0、可连接“否”、最近汇报约 1 分钟；qB 本机 tracker 仍 `status=1`。这条记录只能证明站点曾收到过一次汇报，不能证明现在还在正常做种，继续留 `published_checking_seed`。
+- **北洋园**：FAQ 写 Windows 允许 qBittorrent `3.*.*、4.*.*、5.0.*`，推荐 4.2.5；但直接向 tracker 发 qB 4.2.5、4.4.5、4.6.2、4.6.7、5.0.0、5.0.1、5.3.0 的 announce 都回“未允许的客户端”，用一条已注册的老种测试也一样，curl 带 qB UA 也被拒；09:00 清掉账号的客户端禁用提示后重测，结果相同。qB 里现有的北洋园种子 tracker 全是 `status=1`，没有一条回包；654512 在 qB 里 `progress=1`、`forcedUP`，站点页仍显示 0 做种者。当前不能把候选的“已挂 qB”写成“已做种”，也不能靠重复重投解决；需要换站点实际放行的客户端，具体版本要先向站点确认（未获用户允许不发站内信）。
+
+#### 2.5.5 2026-12-09 qB 全量 tracker 抽样：不是 160 个站同时挂了
+
+- qB 当前 43,085 条种子：`stalledUP` 39,310、`stoppedUP` 3,748、`uploading` 16、`forcedUP` 4，43,078 条 progress=1；`filter=active` 只有 16 条，绝大多数是停滞做种。
+- 按 tracker 主机分组共 160 个 host，每个 host 取第一条种子看 tracker 快照：几乎全是 `status=1`（qB 还没联系上）；明确 `status=4` 的只有 7 个 host：`pt.aling.de`、`tracker.hdbao.cc`、`naturept.top`、`pt.cdfile.org`、`yoinked.org`、`tracker.tokyopt.xyz`、`t.ncore.pro`。活跃的 16 条里，`zmpt.cc`、`sbpt.link`、`pt.itzmx.com`、`ptl.gs`、`tracker.hdvideo.top` 等能看到 `status=2`，说明 qB 不是完全不能联网。
+- 结论：大面积 `status=1` 是 qB 重启后 4 万多条种子的 announce 队列积压，不是 160 个站点同时不通；`status=4` 才是 tracker 明确报错。不能按 `status=1` 批量改覆盖记录，也不能据此把站点标成“挂了”。
 
 ### 2.6 2026-11-26 站内信与回访结论
 
