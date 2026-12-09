@@ -90,7 +90,7 @@ pub(crate) fn run_scan(cfg: &Config, tx: &Sender<GuiEvent>) -> Result<()> {
     )?);
     let hello = qb.test_connection().context("连不上下载器")?;
     let _ = tx.send(GuiEvent::Log(hello));
-    let torrents = qb.list_torrents()?;
+    let torrents = qb.list_torrents_cached(&cfg.qb_sync_cache_dir())?;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let files = prefetch_files(
         qb.as_ref(),

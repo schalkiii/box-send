@@ -1002,6 +1002,14 @@ impl Config {
             .unwrap_or_else(|| self.config_path.parent().unwrap_or(Path::new(".")))
             .join("coverage.json")
     }
+
+    /// qB 增量同步缓存目录（dataDir/qb-sync）。跟覆盖索引同层；游标里有 SID，备份时按敏感文件处理。
+    pub fn qb_sync_cache_dir(&self) -> PathBuf {
+        self.coverage_state_path()
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join("qb-sync")
+    }
 }
 
 #[cfg(test)]

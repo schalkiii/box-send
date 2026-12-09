@@ -176,9 +176,9 @@ pub fn run_autopost(
         "连不上下载器（boxsend.json 的 downloader/assistDownloaderID 指的那台）"
     })?;
     emit(AutopostEvent::Log(hello));
-    // 对账只用一次全量列表：`torrents/info` 一次拉全量，不逐 hash 打接口。
+    // 对账需要一份完整列表：首次冷启动拉全量，之后走 qB 增量缓存；不逐 hash 打接口。
     let torrents = qb
-        .list_torrents()
+        .list_torrents_cached(&cfg.qb_sync_cache_dir())
         .with_context(|| "拉取下载器种子列表失败（对账/辅种都需要全量列表）")?;
     // 每轮开头先回访站点审核：之前发出去、站点还没放行的，审完了就趁这一轮把站点种子挂回 qB。
     // 回访自己出错只记日志，不挡后面的发种。

@@ -8,14 +8,18 @@
 //! 的接口；同 hash 已存在的种子一律跳过、不改动。
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use reqwest::blocking::Client;
+use reqwest::cookie::{CookieStore, Jar};
 use reqwest::header::{HeaderMap, HeaderValue, REFERER};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use url::Url;
 
 use crate::bencode;
 use crate::lock_unpoisoned;
@@ -156,9 +160,69 @@ fn is_banned_client_text(text: &str) -> bool {
     .any(|needle| text.contains(needle))
 }
 
+/// 增量同步快照：只存 BoxSend 真正要用的字段，不存 qB 的整份 98 MB 原始回包。
+/// 43k 条种子压到约 17 MB，启动读盘比重新拉全量快一个量级。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SyncSnapshot {
+    version: u32,
+    base_url: String,
+    torrents: HashMap<String, LocalTorrent>,
+}
+
+/// 增量同步游标：SID 和 rid 必须一起存。只存 rid、每次重新登录，qB 会判成新会话
+/// 并强制 `full_update`，省不下流量。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SyncState {
+    version: u32,
+    base_url: String,
+    cookie: Option<String>,
+    rid: i64,
+}
+
+const SYNC_CACHE_VERSION: u32 = 1;
+
+fn sync_cache_paths(cache_dir: &Path, base_url: &str) -> (PathBuf, PathBuf) {
+    // base_url 只用来分文件，不参与鉴权；把非字母数字换成下划线，再限长，
+    // 避免 Windows 路径里出现 `:`、`/` 等非法字符。
+    let mut key: String = base_url
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    key.truncate(96);
+    let state = cache_dir.join(format!("qb-sync-{key}.state.json"));
+    let snapshot = cache_dir.join(format!("qb-sync-{key}.torrents.json"));
+    (state, snapshot)
+}
+
+fn load_sync_state(path: &Path, base_url: &str) -> Option<SyncState> {
+    let body = std::fs::read_to_string(path).ok()?;
+    let state: SyncState = serde_json::from_str(&body).ok()?;
+    (state.version == SYNC_CACHE_VERSION && state.base_url == base_url).then_some(state)
+}
+
+fn load_sync_snapshot(path: &Path, base_url: &str) -> Option<SyncSnapshot> {
+    let body = std::fs::read(path).ok()?;
+    let snapshot: SyncSnapshot = serde_json::from_slice(&body).ok()?;
+    (snapshot.version == SYNC_CACHE_VERSION && snapshot.base_url == base_url).then_some(snapshot)
+}
+
+fn save_sync_state(path: &Path, state: &SyncState) -> Result<()> {
+    let body = serde_json::to_vec(state).context("qB 同步游标序列化失败")?;
+    crate::atomic_write(path, &body)
+}
+
+fn save_sync_snapshot(path: &Path, snapshot: &SyncSnapshot) -> Result<()> {
+    let body = serde_json::to_vec(snapshot).context("qB 同步快照序列化失败")?;
+    crate::atomic_write(path, &body)
+}
+
 pub struct QBittorrent {
     client: Client,
     base_url: String,
+    /// 解析后的 base_url，用来往 cookie jar 里塞/读 SID。
+    base: Url,
+    /// 自己持有 cookie jar：跨进程复用增量同步时，要把 SID 从缓存里恢复回来。
+    jar: Arc<Jar>,
     username: String,
     password: String,
     /// 已登录（SID 在 cookie store 里）。免得每个 API 调用都重打一次 /auth/login，
@@ -223,8 +287,12 @@ fn add_form_fields(
 
 impl QBittorrent {
     pub fn new(base_url: &str, username: &str, password: &str) -> Result<Self> {
+        let base_url = base_url.trim_end_matches('/').to_string();
+        let base = Url::parse(&base_url)
+            .with_context(|| format!("下载器地址不合法：{base_url}（要带 http:// 或 https://）"))?;
+        let jar = Arc::new(Jar::default());
         let client = Client::builder()
-            .cookie_store(true)
+            .cookie_provider(Arc::clone(&jar))
             .timeout(Duration::from_secs(60))
             // 下载器是本机/局域网服务，走代理只会有害：实机上系统注册表残留
             // `ProxyServer=socks=127.0.0.1:9090`（ProxyEnable=0 但 reqwest 照样读），
@@ -234,7 +302,9 @@ impl QBittorrent {
             .context("构建 HTTP 客户端失败")?;
         Ok(Self {
             client,
-            base_url: base_url.trim_end_matches('/').to_string(),
+            base_url,
+            base,
+            jar,
             username: username.to_string(),
             password: password.to_string(),
             logged_in: AtomicBool::new(false),
@@ -397,6 +467,155 @@ impl QBittorrent {
         self.login()?;
         let arr = self.all_torrents()?;
         Ok(arr.iter().filter_map(parse_torrent).collect())
+    }
+
+    fn cookie_header(&self) -> Option<String> {
+        self.jar
+            .cookies(&self.base)
+            .and_then(|v| v.to_str().ok().map(str::to_string))
+    }
+
+    fn restore_cookie(&self, cookie: &str) {
+        // Cookie 头可能是 `a=1; b=2`，逐个塞回 jar；qB 实际只有一个 SID。
+        for pair in cookie.split(';').map(str::trim).filter(|p| p.contains('=')) {
+            self.jar.add_cookie_str(pair, &self.base);
+        }
+    }
+
+    fn sync_maindata(&self, rid: i64) -> Result<Value> {
+        self.get_json(&format!("/api/v2/sync/maindata?rid={rid}"))
+    }
+
+    fn full_sync(&self) -> Result<(HashMap<String, LocalTorrent>, i64, Option<String>)> {
+        self.login()?;
+        if let Ok(value) = self.sync_maindata(0) {
+            if let Ok(torrents) = snapshot_from_sync(&value) {
+                let rid = value.get("rid").and_then(Value::as_i64).unwrap_or(0);
+                return Ok((torrents, rid, self.cookie_header()));
+            }
+        }
+        // 老版本 qB / 被精简的 WebUI 没有 sync 接口，或回包形状不对：退回原来的
+        // 全量列表，只是这轮省不下流量，不能因此让扫描整体失败。
+        let arr = self.all_torrents()?;
+        let mut torrents = HashMap::with_capacity(arr.len());
+        for raw in &arr {
+            if let Some(t) = parse_torrent(raw) {
+                torrents.insert(t.hash.clone(), t);
+            }
+        }
+        Ok((torrents, 0, None))
+    }
+
+    /// 带增量缓存的种子清单。第一次或缓存失效时走一次全量 `sync/maindata`；
+    /// 之后只按 rid 取变更，空跑实测回包 9 字节、约 0.02 秒。
+    ///
+    /// 缓存分两个文件：快照（约 17 MB，只有种子字段）和游标（SID + rid，几百字节）。
+    /// 快照损坏、qB 重启导致 SID 失效、回包缺字段，都直接回退全量，不返回残缺清单。
+    pub fn list_torrents_cached(&self, cache_dir: &Path) -> Result<Vec<LocalTorrent>> {
+        let (state_path, snapshot_path) = sync_cache_paths(cache_dir, &self.base_url);
+        if let (Some(state), Some(snapshot)) = (
+            load_sync_state(&state_path, &self.base_url),
+            load_sync_snapshot(&snapshot_path, &self.base_url),
+        ) {
+            if let Some(cookie) = state.cookie.as_deref() {
+                self.restore_cookie(cookie);
+            }
+            if let Ok(value) = self.sync_maindata(state.rid) {
+                let full_update = value
+                    .get("full_update")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let applied = if full_update {
+                    // qB 认为 rid 太旧时会回 `full_update: true` 和一整份 torrents；
+                    // 这时必须整体替换，不能拿全量对象去 patch 旧快照，否则已删种子会残留。
+                    snapshot_from_sync(&value).map(|torrents| (torrents, true))
+                } else {
+                    let mut torrents = snapshot.torrents;
+                    apply_sync(&mut torrents, &value).map(|changed| (torrents, changed))
+                };
+                if let Ok((torrents, changed)) = applied {
+                    let rid = value
+                        .get("rid")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(state.rid);
+                    let cookie = self.cookie_header().or(state.cookie);
+                    let next_state = SyncState {
+                        version: SYNC_CACHE_VERSION,
+                        base_url: self.base_url.clone(),
+                        cookie,
+                        rid,
+                    };
+                    let snapshot_saved = if changed {
+                        match save_sync_snapshot(
+                            &snapshot_path,
+                            &SyncSnapshot {
+                                version: SYNC_CACHE_VERSION,
+                                base_url: self.base_url.clone(),
+                                torrents: torrents.clone(),
+                            },
+                        ) {
+                            Ok(()) => true,
+                            Err(err) => {
+                                // 游标必须晚于快照落盘。快照写失败还推进 rid，
+                                // 下一轮就会把这段变更当成已应用，直接丢种子。
+                                eprintln!(
+                                    "警告：写 qB 同步快照失败（{}）：{err:#}",
+                                    snapshot_path.display()
+                                );
+                                false
+                            }
+                        }
+                    } else {
+                        true
+                    };
+                    if snapshot_saved {
+                        if let Err(err) = save_sync_state(&state_path, &next_state) {
+                            eprintln!(
+                                "警告：写 qB 同步游标失败（{}）：{err:#}",
+                                state_path.display()
+                            );
+                        }
+                    }
+                    return Ok(sorted_torrents(torrents));
+                }
+            }
+        }
+
+        let (torrents, rid, cookie) = self.full_sync()?;
+        let snapshot_saved = match save_sync_snapshot(
+            &snapshot_path,
+            &SyncSnapshot {
+                version: SYNC_CACHE_VERSION,
+                base_url: self.base_url.clone(),
+                torrents: torrents.clone(),
+            },
+        ) {
+            Ok(()) => true,
+            Err(err) => {
+                eprintln!(
+                    "警告：写 qB 同步快照失败（{}）：{err:#}",
+                    snapshot_path.display()
+                );
+                false
+            }
+        };
+        if snapshot_saved {
+            if let Err(err) = save_sync_state(
+                &state_path,
+                &SyncState {
+                    version: SYNC_CACHE_VERSION,
+                    base_url: self.base_url.clone(),
+                    cookie,
+                    rid,
+                },
+            ) {
+                eprintln!(
+                    "警告：写 qB 同步游标失败（{}）：{err:#}",
+                    state_path.display()
+                );
+            }
+        }
+        Ok(sorted_torrents(torrents))
     }
 
     /// 批量读文件清单：`concurrency` 个线程并发取。首扫描 4 万条种子 = 4 万次
@@ -1049,6 +1268,159 @@ pub fn parse_torrent(t: &Value) -> Option<LocalTorrent> {
     ))
 }
 
+/// `sync/maindata` 的 `torrents` 是 `hash -> 对象`，对象本身不带 `hash` 字段；
+/// 补回去后复用 `parse_torrent`，避免两套字段解析。
+fn sync_torrent(hash: &str, raw: &Value) -> Option<LocalTorrent> {
+    let mut obj = raw.as_object()?.clone();
+    obj.insert("hash".to_string(), Value::String(hash.to_string()));
+    parse_torrent(&Value::Object(obj))
+}
+
+fn sorted_torrents(torrents: HashMap<String, LocalTorrent>) -> Vec<LocalTorrent> {
+    let mut out: Vec<LocalTorrent> = torrents.into_values().collect();
+    // qB 的列表顺序本来就没有承诺；按 hash 排，快照命中与全量扫描结果才稳定可比。
+    out.sort_by(|a, b| a.hash.cmp(&b.hash));
+    out
+}
+
+fn snapshot_from_sync(value: &Value) -> Result<HashMap<String, LocalTorrent>> {
+    let obj = value
+        .get("torrents")
+        .and_then(Value::as_object)
+        .ok_or_else(|| anyhow!("sync/maindata 首次回包没有 torrents 对象"))?;
+    let mut out = HashMap::with_capacity(obj.len());
+    for (hash, raw) in obj {
+        let hash = hash.to_lowercase();
+        if hash.is_empty() {
+            continue;
+        }
+        // 全量快照必须完整：任何一条缺 name/size 都说明回包不完整，宁可退回
+        // /torrents/info 重拉，也不能把残缺记录当全量交给判重逻辑。
+        if raw.get("name").and_then(Value::as_str).is_none()
+            || raw.get("size").and_then(Value::as_i64).is_none()
+        {
+            bail!("sync/maindata 全量记录 {hash} 缺 name/size，回退全量");
+        }
+        let t = sync_torrent(&hash, raw)
+            .ok_or_else(|| anyhow!("sync/maindata 全量记录 {hash} 解析失败，回退全量"))?;
+        out.insert(hash, t);
+    }
+    Ok(out)
+}
+
+/// 把一个增量对象合进已有快照。qB 的增量只带变化字段（常见 4–7 个键），
+/// 不能拿它整体替换旧记录；缺的字段必须保留。
+fn apply_local_patch(t: &mut LocalTorrent, raw: &Value) -> bool {
+    let mut changed = false;
+    if let Some(v) = raw.get("name").and_then(Value::as_str) {
+        if t.name != v {
+            t.name = v.to_string();
+            changed = true;
+        }
+    }
+    if let Some(v) = raw.get("save_path").and_then(Value::as_str) {
+        if t.save_path != v {
+            t.save_path = v.to_string();
+            changed = true;
+        }
+    }
+    if let Some(v) = raw.get("infohash_v2") {
+        let next = v
+            .as_str()
+            .filter(|h| !h.is_empty())
+            .map(|h| h.to_lowercase());
+        if t.hash_v2 != next {
+            t.hash_v2 = next;
+            changed = true;
+        }
+    }
+    if let Some(v) = raw.get("category") {
+        let next = v.as_str().filter(|c| !c.is_empty()).map(str::to_string);
+        if t.category != next {
+            t.category = next;
+            changed = true;
+        }
+    }
+    if let Some(v) = raw.get("tags").and_then(Value::as_str) {
+        let next: Vec<String> = v
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        if t.tags != next {
+            t.tags = next;
+            changed = true;
+        }
+    }
+    if let Some(v) = raw.get("size").and_then(Value::as_i64) {
+        if t.total_size != v {
+            t.total_size = v;
+            changed = true;
+        }
+    }
+    if let Some(v) = raw.get("progress").and_then(Value::as_f64) {
+        if t.progress != v {
+            t.progress = v;
+            changed = true;
+        }
+    }
+    if let Some(v) = raw.get("added_on").and_then(Value::as_i64) {
+        if t.added_on != v {
+            t.added_on = v;
+            changed = true;
+        }
+    }
+    // tracker 相关三个字段只在回包真的带了才重算；增量里没有它们时保留旧 host，
+    // 不然每轮都会把 tracker_hosts 清空，覆盖预筛全部失效。
+    if raw.get("tracker_hosts").is_some()
+        || raw.get("trackers").is_some()
+        || raw.get("tracker").is_some()
+    {
+        let next = tracker_hosts_of(raw);
+        if t.tracker_hosts != next {
+            t.tracker_hosts = next;
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn apply_sync(torrents: &mut HashMap<String, LocalTorrent>, value: &Value) -> Result<bool> {
+    let mut changed = false;
+    if let Some(obj) = value.get("torrents").and_then(Value::as_object) {
+        for (hash, raw) in obj {
+            let hash = hash.to_lowercase();
+            if hash.is_empty() {
+                continue;
+            }
+            if let Some(t) = torrents.get_mut(&hash) {
+                changed |= apply_local_patch(t, raw);
+            } else {
+                // 新种必须带 name/size 才能算完整；缺了就回退全量，不能把半条记录
+                // 当成新种子插进索引。
+                if raw.get("name").and_then(Value::as_str).is_none()
+                    || raw.get("size").and_then(Value::as_i64).is_none()
+                {
+                    bail!("增量同步里的新种 {hash} 缺 name/size，回退全量");
+                }
+                if let Some(t) = sync_torrent(&hash, raw) {
+                    torrents.insert(hash, t);
+                    changed = true;
+                }
+            }
+        }
+    }
+    if let Some(arr) = value.get("torrents_removed").and_then(Value::as_array) {
+        for hash in arr.iter().filter_map(Value::as_str) {
+            if torrents.remove(&hash.to_lowercase()).is_some() {
+                changed = true;
+            }
+        }
+    }
+    Ok(changed)
+}
+
 /// 解析 `/torrents/files` 回包：单 hash 是 `[file,…]`，多 hash 是 `[[file,…],…]`。
 /// 两种形态都要认，嵌套形态逐层摊平。
 fn parse_files_value(obj: &Value) -> Option<Vec<(String, i64)>> {
@@ -1488,6 +1860,278 @@ mod tests {
         assert_eq!(infos[0].num_leeches, 14);
         assert!(tracker_confirms_seeding(&infos));
         assert!(tracker_status_note(&infos).contains("做种 1 / 下载 14"));
+    }
+
+    #[test]
+    fn sync_patch_keeps_fields_missing_from_delta() {
+        let mut t = LocalTorrent::new(
+            "aaa",
+            None,
+            "Show.S01.1080p",
+            "I:/Download",
+            Some("tv"),
+            vec!["keep".into()],
+            100,
+            0.5,
+            vec!["old.example".into()],
+            10,
+        );
+        let changed = apply_local_patch(
+            &mut t,
+            &json!({
+                "progress": 1.0,
+                "tracker": "https://new.example/announce.php?passkey=x"
+            }),
+        );
+        assert!(changed);
+        assert_eq!(t.name, "Show.S01.1080p");
+        assert_eq!(t.save_path, "I:/Download");
+        assert_eq!(t.category.as_deref(), Some("tv"));
+        assert_eq!(t.tags, vec!["keep"]);
+        assert_eq!(t.total_size, 100);
+        assert_eq!(t.progress, 1.0);
+        assert_eq!(t.tracker_hosts, vec!["new.example"]);
+        assert_eq!(t.added_on, 10);
+    }
+
+    #[test]
+    fn sync_merge_adds_updates_and_removes() {
+        let mut map = HashMap::from([
+            (
+                "aaa".to_string(),
+                LocalTorrent::new("aaa", None, "A", "/a", None, vec![], 10, 0.5, vec![], 1),
+            ),
+            (
+                "bbb".to_string(),
+                LocalTorrent::new("bbb", None, "B", "/b", None, vec![], 20, 0.5, vec![], 2),
+            ),
+        ]);
+        let value = json!({
+            "rid": 2,
+            "torrents": {
+                "aaa": {"progress": 1.0},
+                "ccc": {
+                    "name": "C",
+                    "save_path": "/c",
+                    "size": 30,
+                    "progress": 1.0,
+                    "added_on": 3,
+                    "tracker": "https://c.example/announce"
+                }
+            },
+            "torrents_removed": ["bbb"]
+        });
+        assert!(apply_sync(&mut map, &value).expect("合并增量"));
+        assert_eq!(map.len(), 2);
+        assert_eq!(map["aaa"].name, "A");
+        assert_eq!(map["aaa"].progress, 1.0);
+        assert!(!map.contains_key("bbb"));
+        assert_eq!(map["ccc"].name, "C");
+        assert_eq!(map["ccc"].total_size, 30);
+    }
+
+    #[test]
+    fn sync_new_torrent_without_name_or_size_is_rejected() {
+        let mut map = HashMap::new();
+        let err = apply_sync(&mut map, &json!({"torrents": {"ccc": {"progress": 1.0}}}))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("缺 name/size"), "{err}");
+        assert!(map.is_empty(), "残缺新种不能进快照");
+    }
+
+    #[test]
+    fn sync_full_snapshot_rejects_partial_record() {
+        let err = snapshot_from_sync(&json!({
+            "torrents": {
+                "aaa": {"name": "A"},
+                "bbb": {"name": "B", "size": 2}
+            }
+        }))
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("缺 name/size"), "{err}");
+    }
+
+    #[test]
+    fn cached_list_skips_cursor_when_snapshot_write_fails() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let base = mock_qb(seen, |_, path| {
+            if path.starts_with("/api/v2/auth/login") {
+                return (200, "Ok.".into());
+            }
+            if path.contains("/sync/maindata?rid=0") {
+                return (
+                    200,
+                    json!({
+                        "rid": 1,
+                        "torrents": {
+                            "aaa": {"name": "A", "save_path": "/a", "size": 10}
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            (404, String::new())
+        });
+        let cache = std::env::temp_dir().join(format!(
+            "bsend-qb-sync-blocked-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (state_path, snapshot_path) = sync_cache_paths(&cache, &base);
+        std::fs::create_dir_all(&snapshot_path).expect("用目录占住快照文件名");
+        let qb = test_client(&base);
+        let list = qb
+            .list_torrents_cached(&cache)
+            .expect("缓存写失败不能拖垮扫描");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].hash, "aaa");
+        assert!(
+            !state_path.exists(),
+            "快照没落盘就不能推进 rid，否则下一轮会丢这段变更"
+        );
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn list_torrents_cached_uses_delta_and_removals() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let rid = Arc::new(Mutex::new(0i64));
+        let mock_rid = Arc::clone(&rid);
+        let base = mock_qb(seen.clone(), move |_, path| {
+            if path.starts_with("/api/v2/auth/login") {
+                return (200, "Ok.".into());
+            }
+            if !path.contains("/sync/maindata?rid=") {
+                return (404, String::new());
+            }
+            let req_rid = path
+                .split("rid=")
+                .nth(1)
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(0);
+            let mut current = mock_rid.lock().unwrap();
+            if req_rid == 0 {
+                *current = 1;
+                return (
+                    200,
+                    json!({
+                        "rid": 1,
+                        "torrents": {
+                            "aaa": {
+                                "name": "A",
+                                "save_path": "/a",
+                                "size": 10,
+                                "progress": 0.5,
+                                "added_on": 1,
+                                "tracker": "https://old.example/announce"
+                            },
+                            "bbb": {
+                                "name": "B",
+                                "save_path": "/b",
+                                "size": 20,
+                                "progress": 0.5,
+                                "added_on": 2,
+                                "tracker": "https://old.example/announce"
+                            }
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            if req_rid == 1 {
+                *current = 2;
+                return (
+                    200,
+                    json!({
+                        "rid": 2,
+                        "torrents": {
+                            "aaa": {"progress": 1.0, "tracker": "https://new.example/announce"},
+                            "ccc": {
+                                "name": "C",
+                                "save_path": "/c",
+                                "size": 30,
+                                "progress": 1.0,
+                                "added_on": 3,
+                                "tracker": "https://c.example/announce"
+                            }
+                        },
+                        "torrents_removed": ["bbb"]
+                    })
+                    .to_string(),
+                );
+            }
+            if req_rid == 2 {
+                *current = 3;
+                return (200, json!({"rid": 3}).to_string());
+            }
+            if req_rid == 3 {
+                *current = 4;
+                return (
+                    200,
+                    json!({
+                        "rid": 4,
+                        "full_update": true,
+                        "torrents": {
+                            "aaa": {
+                                "name": "A",
+                                "save_path": "/a",
+                                "size": 10,
+                                "progress": 1.0,
+                                "added_on": 1,
+                                "tracker": "https://new.example/announce"
+                            }
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            *current = 5;
+            (200, json!({"rid": 5}).to_string())
+        });
+
+        let cache = std::env::temp_dir().join(format!(
+            "bsend-qb-sync-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let qb = test_client(&base);
+        let first = qb.list_torrents_cached(&cache).expect("首次全量");
+        assert_eq!(first.len(), 2);
+        assert!(first.iter().any(|t| t.hash == "aaa"));
+
+        let second = qb.list_torrents_cached(&cache).expect("第二次增量");
+        assert_eq!(second.len(), 2);
+        let aaa = second.iter().find(|t| t.hash == "aaa").expect("aaa");
+        assert_eq!(aaa.name, "A", "增量缺 name 时必须保留旧值");
+        assert_eq!(aaa.progress, 1.0);
+        assert_eq!(aaa.tracker_hosts, vec!["new.example"]);
+        assert!(second.iter().all(|t| t.hash != "bbb"));
+        assert!(second.iter().any(|t| t.hash == "ccc"));
+
+        let third = qb.list_torrents_cached(&cache).expect("第三次空增量");
+        assert_eq!(third.len(), 2);
+        let fourth = qb
+            .list_torrents_cached(&cache)
+            .expect("full_update 整体替换");
+        assert_eq!(fourth.len(), 1, "full_update 必须丢掉快照里多余的旧种");
+        assert_eq!(fourth[0].hash, "aaa");
+        let fifth = qb.list_torrents_cached(&cache).expect("替换后的空增量");
+        assert_eq!(fifth.len(), 1);
+        assert_eq!(*rid.lock().unwrap(), 5);
+        let paths = seen.lock().unwrap().clone();
+        assert!(
+            paths.iter().all(|p| !p.contains("limit=50000")),
+            "缓存命中时不应再拉全量列表：{paths:?}"
+        );
+        let _ = std::fs::remove_dir_all(&cache);
     }
 
     #[test]

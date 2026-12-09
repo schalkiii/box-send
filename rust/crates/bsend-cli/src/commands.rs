@@ -9,7 +9,7 @@ pub(super) fn cmd_scan(cfg: &Config) -> Result<()> {
     let _coverage_lock = bsend::lock::coverage_lock(cfg)?;
     let qb = connect_qb(cfg)?;
     let started = std::time::Instant::now();
-    let torrents = qb.list_torrents()?;
+    let torrents = qb.list_torrents_cached(&cfg.qb_sync_cache_dir())?;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let files = prefetch_files(
         qb.as_ref(),

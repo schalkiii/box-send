@@ -27,6 +27,7 @@ Windows 下通常展开成 `C:\Users\<用户名>\AppData\Local\BoxSend`。程序
 | `cookies.json.corrupt-*` | 恢复时隔离出来的损坏 Cookie 文件 | 保留，程序不会自动删 |
 | `coverage.json.corrupt` | 解析失败时隔离出来的坏文件 | 保留，程序不会自动覆盖 |
 | `coverage.json.bak-*` | 覆盖记录的自动备份 | 留最近几份 |
+| `qb-sync/` | qB 增量同步快照和游标；游标里有 WebUI 会话 SID | 可整个删掉，下次自动全量重建；不要外传 |
 | `startup.log` | 旧 Windows 界面留下的日志 | 现在的界面不写，可以删 |
 
 `cookies.json` 损坏时程序会失败关闭：GUI/CLI 不会带着空 Cookie 启动，也不会把损坏内容写进 `.bak`。先确认没有任务在跑，再执行 `bsend cookies --restore` 从 `.bak` 恢复；命令只接受能解析的备份，当前文件还能解析时会拒绝覆盖，损坏文件改名为 `cookies.json.corrupt-<时间戳>` 留证。备份也坏了就只能重新同步 CookieCloud 或手工登录浏览器后写回。
@@ -155,13 +156,16 @@ qB 里有 4 万多条种子时，重启后会把所有种子重新排队 announc
 - 队列拥塞可以临时把 `max_concurrent_http_announces` 调到 1000，观察目标种是否变成 `status=2`；诊断完恢复 200，别长期高压。本轮还临时设过 `current_interface_address=192.168.10.111` 和 `file_log_enabled=true`，诊断完已分别恢复为空和 `false`，避免绑定错网卡或日志暴涨。
 - 2026-11-27 实测：pthome 在 200 并发下等了约 50 分钟仍是 `status=1`，调到 1000 后 90 秒内变成 `status=2`；city13 调到 1000 仍不联系，手动 announce 被 TLS reset，属于站点 tracker 链路阻塞。
 
-### 4.0.1 qB 5 万条上限和分页
+### 4.0.1 qB 5 万条上限、分页和增量缓存
 
-qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 现役已经 42,470 条，接近上限；程序现在统一走 `all_torrents()`，按 `limit=50000&offset=` 满页继续取，按 hash 去重，并在超过 50,000 条时打“已分页取回 N 条”。排障时如果看到这个提示，不是错误，说明列表已经翻页。
+qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 现役已经 42,470 条，接近上限；`all_torrents()` 仍保留 offset 翻页、按 hash 去重，并在超过 50,000 条时打“已分页取回 N 条”。排障时如果看到这个提示，不是错误，说明列表已经翻页。
 
-- 不要再用单页 `limit=50000` 判断“qB 里有没有这条种子”，超过上限会漏。
-- `bsend status` 的“成员种子”数和 qB 顶部总数应当接近；差很多时先查 qB 是否真的超过 50,000 条、接口是否正常。
-- 真实例证：2026-11-27 用 42,470 条跑通，没有截断告警；当时的 `artifacts/status-20261127-final32.txt` 已在 2026-12-01 清场时删除。
+2026-12-09 起，`scan` / `run` / `autopost` / GUI 扫描默认先走 `dataDir/qb-sync/` 里的增量缓存：第一次冷启动用 `sync/maindata?rid=0` 建快照，之后只按 rid 取变更。实机 43,163 条种子实测：冷启动约 13.5 秒（约 98 MB）；有几百条变更时约 0.4–0.9 秒（约 100–200 KB）；完全空跑约 0.12 秒（9 字节，约 110 倍）。`all_torrents()` 保留为兜底：qB 不支持 `sync`、缓存文件损坏、SID 失效或增量缺新种完整字段时，自动退回全量列表。
+
+- 缓存目录可整个删除，下一次会重新全量；不要只删一半，也不要手工改 rid。
+- `qb-sync-*.state.json` 里有 WebUI 会话 SID，按配置文件的敏感级别对待，不要贴到日志或仓库。
+- 第一次冷启动仍然要拉约 98 MB，这是 qB 自己的全量回包；抱怨“第一次没变快”先确认是不是刚删过缓存或 qB 重启过。
+- 不要再用单页 `limit=50000` 判断“qB 里有没有这条种子”，超过上限会漏；单条存在性检查用 `torrents/info?hashes=<hash>`。
 
 ### 4.0.2 5.3.0 与 4.6.7 双实例（2026-12-03）
 

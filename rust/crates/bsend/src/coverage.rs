@@ -337,7 +337,7 @@ pub fn run_round_locked(
     let t0 = now();
 
     // ---- 1 扫描 + 增量合并 ----
-    let torrents = qb.list_torrents()?;
+    let torrents = qb.list_torrents_cached(&cfg.qb_sync_cache_dir())?;
     report.scanned_torrents = torrents.len();
     // 首扫描（或索引里还没有摘要的种子）要把文件清单抓回来算 manifest。qB 一次一条，
     // 4 万条串行十几分钟，这里按 scanConcurrency 并发；已有摘要的种子增量跳过。
