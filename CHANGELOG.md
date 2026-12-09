@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Performance — 上传前冲突检查改单 hash 查询（2026-12-09）
+
+- `reseed` 上传前查“新种 hash 是否已在 qB”不再拉全量 `torrents/info`。现役 43,163 条种子时，全量回包 92,082,669 字节，实测 7.0–18.7 秒；改成 `/torrents/info?hashes=<新hash>` 后回包 2,173 字节，实测 0.014–0.019 秒，约 460 倍，单次少传约 92 MB，流量降到约 0.002%。
+- 新增 `QBittorrent::torrent_exists`：只把回包里 hash 与目标一致的记录算命中；HTTP 非 200、回包不是数组都直接返回错误，上传继续 fail-closed，不会把“查不到”当成“下载器里没有”。
+- 新增 `torrent_exists_checks_only_requested_hash` 和 `torrent_exists_fails_closed_on_http_error`；`cargo test -p bsend` 892 条、`cargo test --workspace` 967 条、`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 全通过。
+
 ### Fixed — 北洋园候选链路补三处字段/门禁问题（2026-12-09）
 
 - **简介 `[mediainfo]` 不再被独立栏规则剪掉**：北洋园上传页有 `technical_info` 独立栏时，通用“有独立栏就剪简介 MediaInfo”会把站规要求的 `[mediainfo]` 整段替换成只剩图片，门禁再判“没有 [mediainfo]”形成死循环。`apply_site_rules_tail` 对 `mediainfo_before_images` 站点跳过这一步。
