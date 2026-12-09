@@ -276,6 +276,181 @@ fn warn_if_index_unreadable(index: &ContentIndex) {
     }
 }
 
+/// 只读体检：不改 qB 设置、不发站内信，只把“为什么 tracker 不绿”的现场摆出来。
+/// 判读顺序：日志告警/唤醒重播 → 待核验种子的 tracker 回报。
+pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
+    const WAKE_WINDOW_SECS: i64 = 3600;
+    // 不走 connect_qb：它会先把“登录成功”打到 stdout，--json 时会把 JSON 弄脏。
+    let qb = bsend::qbittorrent::QBittorrent::new(
+        &cfg.downloader.url,
+        &cfg.downloader.username,
+        &cfg.downloader.password,
+    )?;
+    let version = qb
+        .test_connection()
+        .with_context(|| "qB 连接失败，先查 url/账号/进程")?;
+    // 种子数走增量缓存：缓存缺失时会拉一次全量，和 scan 的行为一致。
+    let torrents = qb.list_torrents_cached(&cfg.qb_sync_cache_dir())?;
+    let (logs, log_error) = match qb.log_entries(-1) {
+        Ok(logs) => (logs, None),
+        Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+    };
+    let now = bsend::coverage::now_unix();
+    let summary = bsend::doctor::summarize_log(&logs, now, WAKE_WINDOW_SECS);
+    let advice =
+        bsend::doctor::wake_advice(summary.wakes_recent, torrents.len(), WAKE_WINDOW_SECS / 60);
+
+    // 待核验：覆盖记录里“发布后等 tracker 回包”和“候选待审”的格子。
+    // 每个 hash 只查一次；查不到 tracker 时把错误写进结果，不假装没回包。
+    let index = ContentIndex::load(&cfg.coverage_state_path());
+    warn_if_index_unreadable(&index);
+    let mut picks: Vec<(String, String, String, String)> = Vec::new();
+    for e in index.contents.values() {
+        for (site, cell) in &e.coverage {
+            if !matches!(
+                cell.status,
+                CoverageStatus::Verifying | CoverageStatus::CandidatePending
+            ) {
+                continue;
+            }
+            let hash = cell
+                .verify_hash
+                .clone()
+                .or_else(|| e.torrents.keys().next().cloned());
+            let Some(hash) = hash else { continue };
+            picks.push((
+                hash,
+                e.name.clone(),
+                site.clone(),
+                cell.note.clone().unwrap_or_default(),
+            ));
+        }
+    }
+    picks.sort_by(|a, b| a.0.cmp(&b.0));
+    picks.dedup_by(|a, b| a.0 == b.0);
+    picks.truncate(10);
+    let mut checks: Vec<(String, String, String, String)> = Vec::new();
+    for (hash, name, site, note) in picks {
+        let state = match qb.tracker_info(&hash) {
+            Ok(infos) => bsend::qbittorrent::tracker_status_note(&infos),
+            Err(e) => format!("查 tracker 失败：{e:#}"),
+        };
+        // 备注里有换行，终端一行一条更好扫；过长截断，完整内容还在覆盖记录里。
+        // 当前 tracker 状态放最前，备注里的旧结论可能已经过时。
+        let detail = if note.is_empty() {
+            state
+        } else {
+            format!("{state}；{}", note.replace('\n', " "))
+        };
+        checks.push((hash, name, site, truncate_chars(&detail, 180)));
+    }
+
+    if json {
+        let alert_json: Vec<serde_json::Value> = summary
+            .recent_alerts
+            .iter()
+            .map(|(ts, level, message)| {
+                serde_json::json!({"timestamp": ts, "level": level, "message": message})
+            })
+            .collect();
+        let checks_json: Vec<serde_json::Value> = checks
+            .iter()
+            .map(|(hash, name, site, state)| {
+                serde_json::json!({
+                    "hash": hash,
+                    "name": name,
+                    "site": site,
+                    "trackerState": state,
+                })
+            })
+            .collect();
+        let body = serde_json::json!({
+            "qbittorrent": version,
+            "torrentCount": torrents.len(),
+            "log": {
+                "total": summary.total,
+                "warnings": summary.warnings,
+                "criticals": summary.criticals,
+                "wakeEvents": summary.wake_events,
+                "wakeEventsLastHour": summary.wakes_recent,
+                "recentAlerts": alert_json,
+                "error": log_error,
+            },
+            "wakeAdvice": advice,
+            "pendingChecks": checks_json,
+        });
+        println!("{}", serde_json::to_string_pretty(&body)?);
+        return Ok(());
+    }
+
+    println!("{version}");
+    println!("种子 {} 条（缓存口径）", torrents.len());
+    match &log_error {
+        Some(err) => println!("日志读取失败：{err}"),
+        None => {
+            println!(
+                "日志 {} 条：警告 {}、严重 {}；系统唤醒重播 {} 次（最近 {} 分钟 {} 次）",
+                summary.total,
+                summary.warnings,
+                summary.criticals,
+                summary.wake_events,
+                WAKE_WINDOW_SECS / 60,
+                summary.wakes_recent
+            );
+            if !summary.recent_alerts.is_empty() {
+                println!("最近告警：");
+                for (ts, level, message) in &summary.recent_alerts {
+                    println!(
+                        "  {} [{}] {}",
+                        relative_time_text(*ts, now),
+                        if *level >= 8 { "严重" } else { "警告" },
+                        truncate_chars(message, 160)
+                    );
+                }
+            }
+        }
+    }
+    if let Some(advice) = advice {
+        println!("\n唤醒判读：{advice}");
+    }
+    if checks.is_empty() {
+        println!("\n待核验种子：没有（覆盖记录里没有“校验中”或“候选待审”的格子）");
+    } else {
+        println!("\n待核验种子：{} 条（最多列 10 条）", checks.len());
+        for (hash, name, site, state) in &checks {
+            println!(
+                "  {} {}（{}）：{}",
+                hash,
+                truncate_chars(name, 40),
+                site,
+                state
+            );
+        }
+    }
+    Ok(())
+}
+
+fn relative_time_text(ts: i64, now: i64) -> String {
+    // 只用于终端展示：告警离现在多久比绝对时间更好判读。
+    let delta = (now - ts).max(0);
+    if delta < 60 {
+        format!("{delta} 秒前")
+    } else if delta < 3600 {
+        format!("{} 分钟前", delta / 60)
+    } else {
+        format!("{} 小时前", delta / 3600)
+    }
+}
+
+fn truncate_chars(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
 /// 待跟进清单至少要把站点给的地址带上；备注里已有同一地址就不重复。
 fn follow_note_with_url(cell: &bsend::index::SiteCoverage) -> Option<String> {
     let note = cell.note.clone().unwrap_or_default();

@@ -77,6 +77,12 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// 只读体检 qB：版本、种子数、最近日志告警、系统唤醒重播、待核验种子 tracker 状态
+    Doctor {
+        /// 输出 camelCase JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// 转种草稿的审阅与提交（默认只审阅不提交）
     Reseed {
         /// 转第 N 条草稿（1 起编号；不带此参数只列草稿）
@@ -303,6 +309,14 @@ mod tests {
         assert_eq!(cli.config, PathBuf::from("boxsend.json"));
         assert!(!cli.cookiecloud);
         assert!(matches!(cli.cmd, Cmd::Status));
+    }
+
+    #[test]
+    fn doctor_accepts_optional_json() {
+        let cli = Cli::try_parse_from(["bsend", "doctor"]).unwrap();
+        assert!(matches!(cli.cmd, Cmd::Doctor { json: false }));
+        let cli = Cli::try_parse_from(["bsend", "doctor", "--json"]).unwrap();
+        assert!(matches!(cli.cmd, Cmd::Doctor { json: true }));
     }
 
     #[test]

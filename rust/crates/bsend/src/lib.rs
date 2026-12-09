@@ -11,6 +11,7 @@ pub mod bencode;
 pub mod config;
 pub mod cookiecloud;
 pub mod coverage;
+pub mod doctor;
 pub mod gates;
 pub mod imagebed;
 pub mod inbox;
@@ -36,6 +37,7 @@ pub mod torrent_rewrite;
 pub use config::{Config, CookieEntry, CoverageSettings, DownloaderSettings, ReseedMode, SiteConf};
 pub use cookiecloud::{CookieCloud, CookieCloudSettings};
 pub use coverage::{run_round, DraftItem, Event, RoundOptions, RoundReport};
+pub use doctor::{summarize_log, wake_advice, LogSummary};
 pub use gates::{GateInput, GateResult, SiteRules, Verdict};
 pub use index::{
     ContentEntry, ContentIndex, CoverageStatus, ScanDelta, SiteCoverage, SourceRecord, TorrentMeta,
