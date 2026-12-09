@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Performance — qB 种子清单改增量同步缓存（2026-12-09）
+
+- `scan` / `run` / `autopost` / GUI 扫描不再每次都拉 92 MB 的 `/torrents/info`，改走 `dataDir/qb-sync/` 里的 `sync/maindata` 增量缓存。快照只存 BoxSend 要用的种子字段（17.3 MB），游标单独存 SID + rid；第一次冷启动全量，之后只取变更。
+- 实机 43,163 条种子实测：冷启动 13.5 秒（约 98 MB）；有几百条变更时 0.4–0.9 秒（约 100–200 KB）；完全空跑 0.12 秒（9 字节），相对冷启动约 110 倍，传输量降到约 0.00001%。
+- 增量对象只带变化字段，合并时保留旧 `name` / `save_path` / `tags` 等字段；qB 回 `full_update: true` 时整体替换快照，避免已删种子残留；`torrents_removed` 会同步删除。
+- 缓存损坏、SID 失效、qB 不支持 `sync`、新种缺 `name/size` 时都自动回退 `all_torrents()` 全量列表，失败关闭，不返回残缺清单。新增 `qb-sync-bench` 示例和 6 条单测（字段保留、增删合并、残缺增量拒绝、残缺全量拒绝、full_update 替换、快照写失败不推进游标）。
+- 实机 `bsend scan` 回归：缓存预热后第一次 2 秒（新增 164 条内容），紧接着第二次 1 秒；同一台机冷启动光拉 qB 清单就要 13.5 秒。`cargo test -p bsend` 898 条、`cargo test --workspace` 973 条、pytest 99 条、`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 全通过。
+
 ### Performance — 上传前冲突检查改单 hash 查询（2026-12-09）
 
 - `reseed` 上传前查“新种 hash 是否已在 qB”不再拉全量 `torrents/info`。现役 43,163 条种子时，全量回包 92,082,669 字节，实测 7.0–18.7 秒；改成 `/torrents/info?hashes=<新hash>` 后回包 2,173 字节，实测 0.014–0.019 秒，约 460 倍，单次少传约 92 MB，流量降到约 0.002%。
