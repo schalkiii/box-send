@@ -278,6 +278,16 @@ fn warn_if_index_unreadable(index: &ContentIndex) {
 
 /// 只读体检：不改 qB 设置、不发站内信，只把“为什么 tracker 不绿”的现场摆出来。
 /// 判读顺序：日志告警/唤醒重播 → 待核验种子的 tracker 回报。
+/// doctor 是否该查这条格子的 tracker。已发布但站点未审的种子，只有真的挂回了
+/// qB（有 verify_hash）才查得到；没有 hash 的格子查了只会拿错种，不能算证据。
+fn doctor_should_check(status: CoverageStatus, has_verify_hash: bool) -> bool {
+    match status {
+        CoverageStatus::Verifying | CoverageStatus::CandidatePending => true,
+        CoverageStatus::PendingReview => has_verify_hash,
+        _ => false,
+    }
+}
+
 pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     const WAKE_WINDOW_SECS: i64 = 3600;
     // 不走 connect_qb：它会先把“登录成功”打到 stdout，--json 时会把 JSON 弄脏。
@@ -300,17 +310,14 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     let advice =
         bsend::doctor::wake_advice(summary.wakes_recent, torrents.len(), WAKE_WINDOW_SECS / 60);
 
-    // 待核验：覆盖记录里“发布后等 tracker 回包”和“候选待审”的格子。
-    // 每个 hash 只查一次；查不到 tracker 时把错误写进结果，不假装没回包。
+    // 待核验：覆盖记录里“发布后等 tracker 回包”“候选待审”“已发布但站上还在审、
+    // 种子已挂回 qB”的格子。每个 hash 只查一次；查不到 tracker 时把错误写进结果。
     let index = ContentIndex::load(&cfg.coverage_state_path());
     warn_if_index_unreadable(&index);
     let mut picks: Vec<(String, String, String, String)> = Vec::new();
     for e in index.contents.values() {
         for (site, cell) in &e.coverage {
-            if !matches!(
-                cell.status,
-                CoverageStatus::Verifying | CoverageStatus::CandidatePending
-            ) {
+            if !doctor_should_check(cell.status, cell.verify_hash.is_some()) {
                 continue;
             }
             let hash = cell
@@ -2563,6 +2570,18 @@ pub(super) fn cmd_upload_api(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctor_checks_awaiting_review_only_with_verify_hash() {
+        assert!(doctor_should_check(CoverageStatus::Verifying, false));
+        assert!(doctor_should_check(CoverageStatus::CandidatePending, false));
+        assert!(doctor_should_check(CoverageStatus::PendingReview, true));
+        assert!(
+            !doctor_should_check(CoverageStatus::PendingReview, false),
+            "没挂回 qB 的待审种没有可查的目标 hash，不能拿别的种冒充"
+        );
+        assert!(!doctor_should_check(CoverageStatus::Seeding, true));
+    }
 
     #[test]
     fn formcheck_merge_keeps_unrerun_sites() {

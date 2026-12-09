@@ -185,7 +185,7 @@ qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 �
 
 qB 遇到系统唤醒会把“重新向所有 Tracker 广播”写进执行日志。四万多条种子一起排队时，单条种子会长时间停在 `status=1`，和“被封”长得一样。`bsend doctor` 把这份日志和待核验种子一次列出来：
 
-- `bsend doctor`：打印 qB 版本、缓存种子数、日志条数、警告/严重条数、系统唤醒重播次数（最近 60 分钟单列）、最近 5 条告警；再列 `published_checking_seed` / `candidate_pending` 格子最多 10 条的 tracker 状态。
+- `bsend doctor`：打印 qB 版本、缓存种子数、日志条数、警告/严重条数、系统唤醒重播次数（最近 60 分钟单列）、最近 5 条告警；再列 `published_checking_seed` / `candidate_pending`，以及已挂回 qB（有 `verify_hash`）的 `published_awaiting_review` 格子，最多 10 条的 tracker 状态。没挂回的待审种不查，避免拿同内容的别的种冒充目标种。
 - `bsend doctor --json`：同样内容的 camelCase JSON，给脚本或 GUI 吃。
 - 判读顺序：窗口内有多次唤醒重播 → 先等队列消化，不要反复重启 qB（每次重启又重播一轮）；没有唤醒重播、单条 tracker 仍 `status=1`，再按 4.0 查并发、网络和站点 tracker。
 - 2026-12-09 实机：43,294 条种子、日志 20,000 条（警告 6、唤醒重播 15 次，最近 60 分钟 0 次）。早上 `status=1` 的时间段与唤醒重播吻合；`doctor` 不写覆盖记录，也不改任何 qB 参数。
