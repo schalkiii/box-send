@@ -109,13 +109,20 @@ pub(crate) fn run_scan(cfg: &Config, tx: &Sender<GuiEvent>) -> Result<()> {
         now_unix(),
         cfg.coverage.archive_days,
     );
-    index.save()?;
+    if delta.changed {
+        index.save()?;
+    }
     let _ = tx.send(GuiEvent::Log(format!(
-        "扫描 {} 条种子：新内容 {}、并入 {}、移除 {}",
+        "扫描 {} 条种子：新内容 {}、并入 {}、移除 {}、{}",
         torrents.len(),
         delta.new_contents,
         delta.merged,
-        delta.removed_torrents
+        delta.removed_torrents,
+        if delta.changed {
+            "索引已更新"
+        } else {
+            "索引无变化，跳过重写"
+        }
     )));
     let _ = tx.send(GuiEvent::Snapshot(snapshot(cfg)?));
     Ok(())

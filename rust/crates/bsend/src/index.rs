@@ -289,6 +289,8 @@ pub struct ScanDelta {
     pub purged_contents: usize,
     /// 跳过的未完成种子（文件不全，不该进索引）
     pub skipped_incomplete: usize,
+    /// 索引内容是否真的变了。只是时间往前走不算；空跑扫描靠这个跳过 22 MiB 重写。
+    pub changed: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -438,6 +440,38 @@ impl ContentIndex {
             .collect()
     }
 
+    /// 只在成员元数据真的变了时返回 true。`last_seen` 是历史字段，当前没有读取点，
+    /// 每天最多刷一次；每次扫描都刷会让 4 万条成员整份重写 22 MiB，白花磁盘和时间。
+    fn refresh_member(meta: &mut TorrentMeta, t: &LocalTorrent, now: i64) -> bool {
+        const TOUCH_INTERVAL_SECS: i64 = 86_400;
+        let mut changed = false;
+        if meta.save_path != t.save_path {
+            meta.save_path = t.save_path.clone();
+            changed = true;
+        }
+        if meta.category != t.category {
+            meta.category = t.category.clone();
+            changed = true;
+        }
+        if meta.tracker_hosts != t.tracker_hosts {
+            meta.tracker_hosts = t.tracker_hosts.clone();
+            changed = true;
+        }
+        if meta.hash_v2 != t.hash_v2 {
+            meta.hash_v2 = t.hash_v2.clone();
+            changed = true;
+        }
+        if meta.added_on != t.added_on {
+            meta.added_on = t.added_on;
+            changed = true;
+        }
+        if now.saturating_sub(meta.last_seen) >= TOUCH_INTERVAL_SECS {
+            meta.last_seen = now;
+            changed = true;
+        }
+        changed
+    }
+
     /// 增量合并一次扫描。`files_of` 只对「新出现的 hash」或「还没算过摘要的条目」调用
     /// （qB 的 torrents/files 是逐种一次请求，增量只花在新种子上）。
     pub fn merge_scan(
@@ -492,6 +526,7 @@ impl ContentIndex {
                             self.contents
                                 .insert(key.clone(), Self::new_entry(t, &fp, &digest, now));
                             delta.new_contents += 1;
+                            delta.changed = true;
                             created = true;
                         }
                         target_key = Some(key);
@@ -526,9 +561,13 @@ impl ContentIndex {
                     continue;
                 };
                 already_member = entry.torrents.contains_key(&t.hash);
-                entry.gone_since = None;
+                if entry.gone_since.is_some() {
+                    entry.gone_since = None;
+                    delta.changed = true;
+                }
                 if entry.name.is_empty() {
                     entry.name = t.name.clone();
+                    delta.changed = true;
                 }
                 // 老条目还没有摘要（hash-only 建的）而这次拿到了文件清单 → 补上。
                 if entry.manifest_digest.is_empty() && !files_failed {
@@ -537,20 +576,29 @@ impl ContentIndex {
                         entry.manifest_digest = manifest_digest(&comparable_key(&fp));
                         entry.total_size = fp.total_size;
                         entry.file_count = fp.file_count();
+                        delta.changed = true;
                     }
                 }
-                // 记账/更新（savePath、分类变化直接覆盖）
-                entry.torrents.insert(
-                    t.hash.clone(),
-                    TorrentMeta {
-                        save_path: t.save_path.clone(),
-                        category: t.category.clone(),
-                        last_seen: now,
-                        tracker_hosts: t.tracker_hosts.clone(),
-                        hash_v2: t.hash_v2.clone(),
-                        added_on: t.added_on,
-                    },
-                );
+                // 记账/更新（savePath、分类变化直接覆盖）；没有变化时保留旧值，
+                // 避免空跑扫描把 4 万条成员的时间戳全刷新。
+                if let Some(meta) = entry.torrents.get_mut(&t.hash) {
+                    if Self::refresh_member(meta, t, now) {
+                        delta.changed = true;
+                    }
+                } else {
+                    entry.torrents.insert(
+                        t.hash.clone(),
+                        TorrentMeta {
+                            save_path: t.save_path.clone(),
+                            category: t.category.clone(),
+                            last_seen: now,
+                            tracker_hosts: t.tracker_hosts.clone(),
+                            hash_v2: t.hash_v2.clone(),
+                            added_on: t.added_on,
+                        },
+                    );
+                    delta.changed = true;
+                }
             }
             if !created && !already_member {
                 delta.merged += 1;
@@ -561,7 +609,6 @@ impl ContentIndex {
         }
 
         // 种子消失：从条目里摘除；条目空了标 gone_since，过期归档
-        let before = self.contents.len();
         for entry in self.contents.values_mut() {
             let vanished: Vec<String> = entry
                 .torrents
@@ -571,12 +618,14 @@ impl ContentIndex {
                 .collect();
             if !vanished.is_empty() {
                 delta.removed_torrents += vanished.len();
+                delta.changed = true;
                 for h in &vanished {
                     entry.torrents.remove(h);
                 }
             }
             if entry.torrents.is_empty() && entry.gone_since.is_none() {
                 entry.gone_since = Some(now);
+                delta.changed = true;
             }
             // tracker host 并集重算
             let hosts: HashSet<String> = entry
@@ -584,16 +633,21 @@ impl ContentIndex {
                 .values()
                 .flat_map(|m| m.tracker_hosts.iter().cloned())
                 .collect();
-            entry.tracker_hosts = {
-                let mut v: Vec<String> = hosts.into_iter().collect();
-                v.sort();
-                v
-            };
+            let mut v: Vec<String> = hosts.into_iter().collect();
+            v.sort();
+            if entry.tracker_hosts != v {
+                entry.tracker_hosts = v;
+                delta.changed = true;
+            }
         }
         let cutoff = now - archive_days * 86_400;
+        let before_purge = self.contents.len();
         self.contents
             .retain(|_, e| e.gone_since.map(|g| g >= cutoff).unwrap_or(true));
-        delta.purged_contents = before - self.contents.len();
+        delta.purged_contents = before_purge - self.contents.len();
+        if delta.purged_contents > 0 {
+            delta.changed = true;
+        }
         delta
     }
 
@@ -902,16 +956,75 @@ mod tests {
         );
         assert_eq!(d.new_contents, 0);
         assert_eq!(d.merged, 0);
+        assert!(!d.changed, "成员没变化时不能标记索引已变");
+        assert_eq!(
+            idx.contents.values().next().unwrap().torrents["aaaa"].last_seen,
+            1000,
+            "1000 秒内空跑不能刷新 last_seen"
+        );
         assert_eq!(calls, 0, "已知 hash 不再调文件清单");
         // 种子消失：条目保留（gone_since），不立刻删
         let d = idx.merge_scan(&[], |_| None, 3000, 30);
         assert_eq!(d.removed_torrents, 1);
+        assert!(d.changed);
         assert_eq!(idx.contents.len(), 1);
         assert_eq!(idx.contents.values().next().unwrap().gone_since, Some(3000));
         // 超过归档期（30 天）→ 清掉
         let d = idx.merge_scan(&[], |_| None, 3000 + 31 * 86_400, 30);
         assert_eq!(d.purged_contents, 1);
+        assert!(d.changed);
         assert!(idx.contents.is_empty());
+    }
+
+    #[test]
+    fn idle_scan_only_touches_last_seen_once_a_day() {
+        let mut idx = ContentIndex::in_memory();
+        let files = vec![("Pack/a.mkv".to_string(), 100)];
+        let d = idx.merge_scan(
+            &[torrent("aaaa", None, 100, &[])],
+            files_of(files.clone()),
+            1000,
+            30,
+        );
+        assert!(d.changed);
+        let d = idx.merge_scan(
+            &[torrent("aaaa", None, 100, &[])],
+            files_of(files.clone()),
+            1000 + 86_399,
+            30,
+        );
+        assert!(!d.changed, "不到一天不能因为时间戳重写索引");
+        let d = idx.merge_scan(
+            &[torrent("aaaa", None, 100, &[])],
+            files_of(files),
+            1000 + 86_400,
+            30,
+        );
+        assert!(d.changed, "满一天刷新一次 last_seen");
+        assert_eq!(
+            idx.contents.values().next().unwrap().torrents["aaaa"].last_seen,
+            1000 + 86_400
+        );
+    }
+
+    #[test]
+    fn member_metadata_change_marks_index_changed() {
+        let mut idx = ContentIndex::in_memory();
+        let files = vec![("Pack/a.mkv".to_string(), 100)];
+        idx.merge_scan(
+            &[torrent("aaaa", None, 100, &[])],
+            files_of(files.clone()),
+            1000,
+            30,
+        );
+        let mut moved = torrent("aaaa", None, 100, &[]);
+        moved.save_path = "/new/data/".to_string();
+        let d = idx.merge_scan(&[moved], files_of(files), 1001, 30);
+        assert!(d.changed, "savePath 变了必须落盘");
+        assert_eq!(
+            idx.contents.values().next().unwrap().torrents["aaaa"].save_path,
+            "/new/data/"
+        );
     }
 
     #[test]
@@ -1302,10 +1415,11 @@ mod tests {
 
         assert_eq!(delta.skipped_incomplete, 0, "已有成员不算新的未完成种子");
         assert_eq!(delta.removed_torrents, 0, "重新校验不能把成员摘掉");
+        assert!(!delta.changed, "成员还在、元数据没变，不用重写索引");
         let entry = idx.contents.values().next().unwrap();
         assert!(entry.torrents.contains_key("aaaa"));
         assert_eq!(entry.gone_since, None);
-        assert_eq!(entry.torrents["aaaa"].last_seen, 2000);
+        assert_eq!(entry.torrents["aaaa"].last_seen, 1000);
     }
 
     #[test]

@@ -28,16 +28,23 @@ pub(super) fn cmd_scan(cfg: &Config) -> Result<()> {
     let files_of = |t: &bsend::models::LocalTorrent| files.get(&t.hash).cloned();
     let now = bsend::coverage::now_unix();
     let delta = index.merge_scan(&torrents, files_of, now, cfg.coverage.archive_days);
-    index.save()?;
+    if delta.changed {
+        index.save()?;
+    }
     println!(
-        "扫描 {} 条种子：新内容 {}、并入 {}、移除 {}、归档 {}、跳过未完成 {}（耗时 {}s）",
+        "扫描 {} 条种子：新内容 {}、并入 {}、移除 {}、归档 {}、跳过未完成 {}（耗时 {}s，{}）",
         torrents.len(),
         delta.new_contents,
         delta.merged,
         delta.removed_torrents,
         delta.purged_contents,
         delta.skipped_incomplete,
-        started.elapsed().as_secs()
+        started.elapsed().as_secs(),
+        if delta.changed {
+            "索引已更新"
+        } else {
+            "索引无变化，跳过重写"
+        }
     );
     let size = std::fs::metadata(cfg.coverage_state_path())
         .map(|m| m.len())
