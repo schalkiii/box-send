@@ -6,6 +6,13 @@
 
 Rust 版首个 GitHub Release 出包：`bsend.exe`、`bsend-gui.exe` 和 `SHA256SUMS.txt`。
 
+### Fix — 对齐原项目 1.6：音频制式与杜比视界识别（2026-12-10）
+
+- 音频：接受 `DPP` 这种拼写，按 `DD+` / `E-AC3` 处理；裸 `DD` 归 `AC3`，`DD+` 仍归 `E-AC3`；站点没有对应档位时继续走 `Other` 兜底。
+- MediaInfo 音频编码补 APE、Opus、ALAC/M4A、AAC、PCM/WAV、MP3、Vorbis/OGG；仍以第一条 Audio 轨为准，后续音轨不覆盖主音轨。
+- 杜比视界：标题里的独立 `DV` 词元和 `dvhe.`、`dvh1.`、`dvav.`、`dva1.` profile 会勾 `dovi`；`DVD`、`DVDRip` 不会误命中，中文“杜比视界”也认。
+- 新增 5 条回归测试；`cargo test --workspace` 990 条、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check` 全通过。
+
 ### Fix — 上传前认领本地同站旧种，不再等站点回 existed（2026-12-09）
 
 - 真发前先查索引：同名内容如果已经用另一个内容键在目标站有 `seeding` / `assisted` / `reseeded` / `published_checking_seed` / `published_awaiting_review` / `candidate_pending` / `published_review_rejected` 的格子，直接按“本地已有同站种子”跳过上传，写 `manual_check_pending`，note 带旧内容键和旧详情页；不再把同一内容重投一遍。
