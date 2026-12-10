@@ -4348,6 +4348,30 @@ fn h265_without_dot_maps_to_hevc_option() {
 }
 
 #[test]
+fn dpp_typo_maps_to_ddp_eac3_option() {
+    // 原项目 1.6 兼容的 DPP 拼写：不能因为少一个 D 就留空。
+    let form = r#"<select name="audiocodec_sel[4]"><option value="0">请选择一项</option><option value="8">DD/AC3</option><option value="12">DDP/E-AC3</option></select>"#;
+    let info = ReleaseInfo {
+        name: "Movie.2024.1080p.WEB-DL.DPP5.1.x264-GRP".into(),
+        ..Default::default()
+    };
+    let (fs, _p, notes) = build_upload_fields(&info, form, &[]);
+    assert_eq!(field_lookup(&fs, "audiocodec_sel"), Some("12"), "{notes:?}");
+}
+
+#[test]
+fn bare_dd_does_not_map_to_ddp_only_option() {
+    // 裸 DD 是 AC3；站点只有 DDP/E-AC3 时不能冒充 E-AC3。
+    let form = r#"<select name="audiocodec_sel[4]"><option value="0">请选择一项</option><option value="12">DDP/E-AC3</option><option value="9">AAC</option><option value="18">Other</option></select>"#;
+    let info = ReleaseInfo {
+        name: "Movie.2024.1080p.BluRay.DD5.1.x264-GRP".into(),
+        ..Default::default()
+    };
+    let (fs, _p, notes) = build_upload_fields(&info, form, &[]);
+    assert_eq!(field_lookup(&fs, "audiocodec_sel"), Some("0"), "{notes:?}");
+}
+
+#[test]
 fn ac3_prefers_dd_ac3_not_eac3() {
     let form = r#"<select name="audiocodec_sel[4]"><option value="0">请选择</option><option value="8">DD/AC3</option><option value="12">DDP/E-AC3</option><option value="3">DTS</option></select>"#;
     let info = ReleaseInfo {

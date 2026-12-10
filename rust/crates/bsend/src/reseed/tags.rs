@@ -302,7 +302,23 @@ fn has_dolby_vision(info: &ReleaseInfo) -> bool {
         title_hay(info),
         info.mediainfo.to_ascii_lowercase()
     );
-    h.contains("dolby vision") || h.contains("dolbyvision") || h.contains("dovi")
+    if h.contains("dolby vision")
+        || h.contains("dolbyvision")
+        || h.contains("dovi")
+        || h.contains("杜比视界")
+    {
+        return true;
+    }
+    // MediaInfo 的 HDR format 常写 dvhe.05.06 / dvh1.08.06，不一定出现 Dolby Vision 字样。
+    if ["dvhe.", "dvh1.", "dvav.", "dva1."]
+        .iter()
+        .any(|prefix| h.contains(prefix))
+    {
+        return true;
+    }
+    // 标题里的独立 DV 也是 Dolby Vision；按词元判断，避免把 DVD/DVDRip 当成 DV。
+    h.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| token.eq_ignore_ascii_case("dv"))
 }
 
 fn has_hlg(info: &ReleaseInfo) -> bool {
@@ -838,6 +854,27 @@ mod tests {
             Some(TagRule::Auto(TagKey::ChineseSubs)),
             "站点附注和全角括号不能影响判据"
         );
+    }
+
+    #[test]
+    fn dolby_vision_recognizes_dv_token_and_profile() {
+        let with_title = ReleaseInfo {
+            name: "Dune.2021.2160p.UHD.BluRay.DV.HDR10.x265-GRP".into(),
+            ..Default::default()
+        };
+        assert!(has_dolby_vision(&with_title));
+
+        let with_profile = ReleaseInfo {
+            mediainfo: "Video\nHDR format : Dolby Vision, Version 1.0, dvhe.05.06, BL+RPU".into(),
+            ..Default::default()
+        };
+        assert!(has_dolby_vision(&with_profile));
+
+        let dvd_only = ReleaseInfo {
+            name: "Movie.2001.DVDRip.x264-GRP".into(),
+            ..Default::default()
+        };
+        assert!(!has_dolby_vision(&dvd_only), "DVD 不能被当成 DV");
     }
 
     #[test]
