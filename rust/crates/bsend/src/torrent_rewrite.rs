@@ -30,6 +30,9 @@ pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
         // lajidui 实测：24,576 片上限，超过回 `Too many pieces`。
         // 2026-12-03 用 8 MiB / 13,864 片的《迷失》验证站点接受。
         "lajidui" => Some(24_576),
+        // tangpt 2026-12-10 实测：同一份《迷失》约 2.7 万片被回 `Too many pieces`。
+        // 站点没公开具体上限，先按同类站 24,576 保守处理，用 8 MiB 重建后验证。
+        "tangpt" => Some(24_576),
         _ => None,
     }
 }
@@ -777,6 +780,7 @@ mod tests {
     #[test]
     fn lajidui_piece_limit_and_source_tag_are_explicit() {
         assert_eq!(piece_limit_for_site("lajidui"), Some(24_576));
+        assert_eq!(piece_limit_for_site("tangpt"), Some(24_576));
         assert_eq!(piece_limit_for_site("qilin"), None);
         assert_eq!(piece_size_limit_for_site("rousi"), Some(16 * 1024 * 1024));
         assert_eq!(piece_size_limit_for_site("qilin"), None);

@@ -3649,7 +3649,7 @@ pub(crate) fn pull_with_data(
         name: name.clone(),
     };
     let status = push_target_torrent(
-        cfg, qb, &req, &name, detail_url, tdata, None, member, index, log,
+        cfg, qb, &req, &name, detail_url, tdata, None, false, member, index, log,
     )?;
     // 候选种也能下载、也能挂回 qB；做种状态不能盖掉页面上的候选标记，
     // 否则候选待审会被写成“做种待确认”，回访时看不出它还没过审。
@@ -3902,6 +3902,7 @@ fn run_reseed_inner(
                     &detail_url,
                     &data,
                     None,
+                    false,
                     member,
                     index,
                     log,
@@ -4485,6 +4486,7 @@ fn run_reseed_inner(
                     &detail_url,
                     &data,
                     None,
+                    false,
                     member,
                     index,
                     log,
@@ -4808,6 +4810,7 @@ fn run_reseed_inner(
         &reported_url,
         &tdata,
         Some(&rewritten.new_hash),
+        count_exceeded || size_exceeded,
         matched_member,
         index,
         log,
@@ -5129,6 +5132,7 @@ fn push_target_torrent(
     detail_url: &str,
     tdata: &[u8],
     expected_hash: Option<&str>,
+    allow_piece_diff: bool,
     matched_member: MatchedMember,
     index: &mut ContentIndex,
     log: &mut dyn FnMut(&str),
@@ -5136,17 +5140,26 @@ fn push_target_torrent(
     let (rep_hash, meta_save_path, category) = matched_member;
     // 挂回前先核对：下载回来的必须就是刚上传的新种（默认 hash 对得上），
     // 分片结构也必须和本地源种一致；否则宁可落人工，不往 qB 里塞错种。
+    // 只有上传阶段确实按站点上限重建过 pieces 时，allow_piece_diff 才为真：
+    // 此时分片必然不同，但文件清单一致，可作为独立种子挂回重新校验。
     // 站点上传阶段常改写种子元信息（info.source 等），hash 必然不同；这类改写不改
-    // 分片和 info.name。分片一致 + 标题一致就说明是同一份内容，放行挂回；仍拒绝
-    // 分片不一致的种。站点白名单只用来在日志里标注“已实测改写”，不再是放行条件。
+    // 分片和 info.name。分片一致 + 标题一致就说明是同一份内容，放行挂回；其余
+    // 情况仍拒绝分片不一致的种。站点白名单只用来在日志里标注“已实测改写”，
+    // 不再是放行条件。
     let target_hash = bencode::info_hash_v1(tdata).context("目标种缺少 v1 info hash")?;
     let target_pieces = bencode::pieces_hash(tdata).context("目标种缺少 pieces，无法确认分片")?;
     let local = qb
         .export_torrent(&rep_hash)
         .with_context(|| format!("导出本地源种 {rep_hash} 失败，无法核对分片"))?;
     let local_pieces = bencode::pieces_hash(&local).context("本地源种缺少 pieces，无法核对分片")?;
-    if target_pieces != local_pieces {
+    if target_pieces != local_pieces && !allow_piece_diff {
         bail!("目标种分片与本地源种不一致，无法跨种做种，拒绝挂回 qB");
+    }
+    if target_pieces != local_pieces {
+        // 源种按站点片数上限重建（如 8 MiB / 16 MiB）后，目标种分片必然不同；
+        // 只要文件清单一致，就作为独立种子加入 qB，用同一批文件重新校验，
+        // 不能直接拒绝，否则“重建后上传成功”的种子永远挂不回去。
+        log("目标种分片与本地源种不同（源种按站点上限重建）；按独立种子挂回 qB 重新校验");
     }
     // 站点常按自己的标题规范改 info.name（根目录名随之变），文件清单和分片不变。
     // 只比「去掉首段根名后的相对路径 + 文件长度」；布局不同就说明不是同一套文件，拒绝。
