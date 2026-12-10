@@ -4,10 +4,10 @@
 
 ## 1. 当前基线
 
-截至 2026-12-09 发版前：
+截至 2026-12-10 `0.2.1` 发版前：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- Rust 全 workspace **985 条**测试（核心库 845，2026-12-09 发版前核对），Python 99 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace --exclude bsend-gui`，969 条通过；GUI 因本机 GNU 工具链缺 `-lktmw32` 不链接，由 CI 的 Windows 全 workspace 覆盖。Python 99 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -56,6 +56,18 @@
 - `haoxue`：Next.js/Flux 单页应用，静态上传页拿不到；2026-11-27 走站点接口真发 23943，审核回访已能读“审核中”。是否长期维护浏览器/接口流程仍待决定。
 - `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布，等窗口再发。
 - `hdbao` 多条详情页 HTTP 500、`oshen` 详情页 HTTP 500、`ptzone` 知否详情页 HTTP 500：保持原格子，等下轮，不写成“站上没有”。
+
+### 2.7 低发种站续测：等审核或 tracker 回包
+
+2026-12-10 已发布并挂 qB，下一页只需要回访核审核和做种，不要重发：
+
+- 熊猫 [143621](https://pandapt.net/details.php?id=143621)《伪装者》：`published_awaiting_review`。
+- 慕雪阁 [61294](https://pt.muxuege.org/details.php?id=61294)《大侦探波洛 S01-S13》、[61295](https://pt.muxuege.org/details.php?id=61295)《广告狂人 S01-S07》：两条都 `published_awaiting_review`；迷失合集仍是该站缺口。
+- 凤凰 [40235](https://pt.521.best/details.php?id=40235)《知否知否应是绿肥红瘦》：`published_checking_seed`，下轮核 qB 校验是否跑完、tracker 是否回包。
+- ITZMX [13222](https://pt.itzmx.com/details.php?id=13222)《周星驰 1988-2017 合集》：`published_checking_seed`，重建后靠 `bsend pull --force` 挂回，下轮核 tracker。
+- 北洋园 [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》：候选待审；qB 已有目标种 `62c4d819…`，旧覆盖 `verifyHash` 为空，回访时按详情页补记录。
+
+站点细节和当轮现场见 `SITES.md` 2.37。
 
 ## 3. 代码和工程待处理
 
