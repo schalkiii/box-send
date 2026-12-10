@@ -195,7 +195,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | ptsbao | 默认 | `source_sel` 是二级分类，按 type 父类 + 标题填；按 pieces + 文件清单核对（白名单仅日志）；无“完结”复选框 |
 | ptzone | 默认 | 常规 NexusPHP，五项发布检查全过；2026-11-27 已加检索/详情页超时重试，单测过，真站复测未做 |
 | qingwa | Remux 标题片源写 `BluRay`，不要带横杠；媒介为 Remux 时勾「Remux」标签；完结标题不带 `Complete`，技术顺序固定；海报必须在简介文字之前（`posterFirst` 已加到程序） | Poirot 合集被 `torrent_too_large` 要求走 `offers.php`，记 `pending_offers`；标题顺序/片源拼写/Remux 标签不对会被拒；2026-11-27 已补“已存在！”精确提示识别，真实回包未复测；2026-11-28 复核 208692、208575 编辑后约 30 小时仍 `(禁止)`；2026-11-29 再次提交后页面仍留旧横幅，程序用 `reviewFixedAt` + `reviewFixedReason` 把同一句旧文案当旧横幅；同日核对 `approval_status=0/1/2/3` 的“我的种子”列表都查不到这两条，说明站点没有真正把它们放进待审队列，不重复提交、不发站内信，等站点侧处理。2026-12-05 按新退审原因再改：208692 音频 `DTS-HD MA` + 原生原盘标签，208575 标题补 `S01 2015`；详情页已核对，旧横幅用去前缀后的文案匹配保持 `published_awaiting_review` |
-| sbpt | 链接 + MediaInfo；每日 20；无官方预审 | `existed=1` 不能推断作者；本次七条详情页作者都是本站账号，见 2.5.1；缺“中字”复选框时只能发布后人工补；2026-12-09 新发《触不可及》[22039](https://sbpt.link/details.php?id=22039)，5 张图、标签“中英双语字幕”，站点改写 title/info.source 后按 pieces + 文件清单挂回，qB 校验 100%、tracker 尚未回包，覆盖 `published_checking_seed` |
+| sbpt | 链接 + MediaInfo；每日 20；无官方预审 | `existed=1` 不能推断作者；本次七条详情页作者都是本站账号，见 2.5.1；缺“中字”复选框时只能发布后人工补；2026-12-09 新发《触不可及》[22039](https://sbpt.link/details.php?id=22039)，5 张图、标签“中英双语字幕”，站点改写 title/info.source 后按 pieces + 文件清单挂回，qB 校验 100%、tracker 尚未回包，覆盖 `published_checking_seed`；2026-12-10 再发《十二怒汉》[22074](https://sbpt.link/details.php?id=22074)，4 张图、MediaInfo 6,400 字节，站点改写 title/hash，目标 hash `8b833a9f797ffc04467e3ea8b1364d29a551bf36`，qB 校验 100%、tracker 尚未回包，覆盖 `published_checking_seed` |
 | shuioudao | 默认（无规则） | 简介图片可能需补图；改已发布种子只动简介，不换种子文件 |
 | tangpt | 默认 | 第一次抓到的可能是搜索表单；TLS 校验按站点实际情况处理，不能把搜索页当上传页 |
 | xdy | 默认（无规则） | 同 hash 按 qB tracker/progress 复核；不要凭日志判定 |
@@ -877,6 +877,18 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 **pthome 漏检原因**：站上同内容早已存在，本机 qB 里也有挂着 pthome tracker 的旧种（覆盖键 `m:6670376785b4a878`，状态 `seeding`，无 URL、无 verifyHash）。预检只按 IMDb/片名和大小查站内，旧记录没有 URL 可回查，标题又可能被站点改写过，所以没命中；上传后站点直接回“该种子已存在”。这是“本地已有目标站做种但缺 URL”场景，下一轮应在上传前先认领本地旧种，而不是等站点回 existed。
 
 **第 35 轮已补上这个缺口**：`ContentIndex::same_name_site_coverage` 会找同名且目标站已有做种/已辅种/已转种/发布后待确认/待审/候选待审/审核未过记录的其他内容键；上传前命中就写 `manual_check_pending` 并跳过。重建 release 后对 pthome 草稿 `reseed --draft 52 --yes` 回放，输出“本地同名内容已在 pthome 有旧记录（已做种，内容键 m:6670…，旧记录没有详情页 URL）；不重复上传”，没有再 POST；`cargo test --workspace` 985 条、clippy 全通过。
+
+### 2.36 2026-12-10 低发种站继续测：SBPT 新发《十二怒汉》，tracker 尚未回包
+
+| 站点 | 新种 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| SBPT sbpt | [22074](https://sbpt.link/details.php?id=22074)《十二怒汉 12 Angry Men》 | 已发布，校验 100%，等 tracker/做种确认 | 草稿 #10，源 hdfans [10269](http://hdfans.org/details.php?id=10269)；1957 1080p BluRay x264 FLAC-DON，14.6GB；4 张图（1 张源海报 + 3 张本机截图），MediaInfo 6,400 字节；预检通过，目标站判重 0 命中；上传回包跳详情页，站点把标题改成 `12.Angry.Men.1957.BluRay.1080p.FLAC.x264-DON.mkv`，构造 `41a10f49e96b25af8799becf04fa54c97ca6770b`、目标 `8b833a9f797ffc04467e3ea8b1364d29a551bf36`；pieces 和文件清单一致后挂回 qB，校验 100%；qB tracker 还没回包，覆盖 `published_checking_seed`，下一轮复核 |
+
+**发布细节**：`preflight` 无阻断项；上传页没有“中字”复选框，这次没有出现字幕标签警告。发布后站点改写了标题和 `info.source`，按 pieces + 文件清单核对放行。qB 里目标种完成率 100%，但 tracker 还没回包，不能写成“站点已确认做种”。
+
+**同轮回访**：`followup --all --sites sbpt --dry-run` 选出 49 条详情页，48 条页面正常、1 条打不开（hdfans 源页 14679 跳到登录页）；做种核验 20 条，确认 11 条、还在等 5 条、下载器里找不到 4 条。新种 22074 仍在“tracker 还没回包”，下一轮继续看。
+
+**其它站点**：HDTime 草稿 #2《弥留之国的爱丽丝 S01》预检通过（中文字幕警告 1 条），但目标站判重被限流（访问过于频繁），本轮没有提交。`gtk`、`haoxue`、`muxuege`、`tey`、`rousi` 的草稿仍以站规不接受的合集为主，`iloli` 只收动画，`cspt` 没有发布权限，`yinghua` 不在周末发布窗口，均未硬发。
 
 ### 2.10 2026-12-08 樱花换域复站
 
