@@ -238,10 +238,15 @@ fn title_audio(lower: &str, compact: &str) -> Option<String> {
     if compact.contains("atmos") {
         return Some("atmos".into());
     }
-    if compact.contains("ddp") || compact.contains("eac3") {
+    if compact.contains("ddp")
+        || compact.contains("dpp")
+        || compact.contains("eac3")
+        || lower.contains("dd+")
+        || lower.contains("dd +")
+    {
         return Some("eac3".into());
     }
-    if compact.contains("ac3") {
+    if compact.contains("ac3") || has_bare_dd_token(compact) {
         return Some("ac3".into());
     }
     if compact.contains("flac") {
@@ -260,6 +265,19 @@ fn title_audio(lower: &str, compact: &str) -> Option<String> {
         return Some("dts".into());
     }
     None
+}
+
+fn has_bare_dd_token(compact: &str) -> bool {
+    // 标题常写成 DD5.1/DD2.0，没有分隔符；DD 后面不能跟字母，避免把 DDP、
+    // HDDVD 之类的其它词误判成 Dolby Digital。
+    let bytes = compact.as_bytes();
+    bytes.windows(2).enumerate().any(|(i, pair)| {
+        pair == b"dd"
+            && bytes
+                .get(i + 2)
+                .map(|next| !next.is_ascii_alphabetic())
+                .unwrap_or(true)
+    })
 }
 
 fn title_channels(lower: &str) -> Option<String> {
@@ -391,7 +409,11 @@ fn audio_codec(audio: &[&str]) -> Option<String> {
     if hay.contains("atmos") {
         return Some("atmos".into());
     }
-    if format.contains("e-ac-3") || format.contains("eac3") || hay.contains("ddp") {
+    if format.contains("e-ac-3")
+        || format.contains("eac3")
+        || hay.contains("ddp")
+        || hay.contains("dolby digital plus")
+    {
         return Some("eac3".into());
     }
     if format.contains("ac-3") || format.contains("ac3") {
@@ -408,6 +430,25 @@ fn audio_codec(audio: &[&str]) -> Option<String> {
     }
     if format.contains("pcm") {
         return Some("pcm".into());
+    }
+    if format.contains("ape") {
+        return Some("ape".into());
+    }
+    if format.contains("opus") {
+        return Some("opus".into());
+    }
+    if format.contains("alac") || format.contains("m4a") || commercial.contains("apple lossless") {
+        return Some("alac".into());
+    }
+    if format.contains("mp3") || format.contains("mpeg audio") || commercial.contains("mpeg audio")
+    {
+        return Some("mp3".into());
+    }
+    if format.contains("vorbis") || format.contains("ogg") {
+        return Some("ogg".into());
+    }
+    if format.contains("wav") || commercial.contains("wave") {
+        return Some("wav".into());
     }
     if format.contains("dts") {
         return Some("dts".into());
@@ -474,6 +515,50 @@ mod tests {
         assert_eq!(t.video.as_deref(), Some("h264"));
         assert_eq!(t.audio.as_deref(), Some("dts-hd ma"));
         assert_eq!(t.channels.as_deref(), Some("5.1"));
+    }
+
+    #[test]
+    fn title_audio_handles_dpp_and_bare_dd() {
+        assert_eq!(
+            ReleaseTraits::from_title("Movie 2024 1080p WEB-DL DPP5.1 x264-GRP")
+                .audio
+                .as_deref(),
+            Some("eac3")
+        );
+        assert_eq!(
+            ReleaseTraits::from_title("Movie 2024 1080p BluRay DD5.1 x264-GRP")
+                .audio
+                .as_deref(),
+            Some("ac3")
+        );
+        assert_eq!(
+            ReleaseTraits::from_title("Movie 2024 1080p BluRay DDP5.1 x264-GRP")
+                .audio
+                .as_deref(),
+            Some("eac3")
+        );
+        assert_eq!(
+            ReleaseTraits::from_title("Movie 2024 1080p BluRay DD+5.1 x264-GRP")
+                .audio
+                .as_deref(),
+            Some("eac3")
+        );
+    }
+
+    #[test]
+    fn mediainfo_audio_codecs_cover_lossless_and_lossy_formats() {
+        let cases = [
+            ("APE", "ape"),
+            ("Opus", "opus"),
+            ("ALAC", "alac"),
+            ("MPEG Audio", "mp3"),
+            ("Vorbis", "ogg"),
+            ("Wave", "wav"),
+        ];
+        for (format, expected) in cases {
+            let traits = ReleaseTraits::from_mediainfo(&format!("Audio\nFormat : {format}\n"));
+            assert_eq!(traits.audio.as_deref(), Some(expected), "{format}");
+        }
     }
 
     #[test]

@@ -1831,6 +1831,7 @@ pub(super) const AUDIO_KEYWORDS: &[&str] = &[
     "E-AC-3",
     "DD+",
     "DDP",
+    "DPP",
     "EAC3",
     "EC3",
     "Atmos",
@@ -2291,7 +2292,22 @@ pub(super) fn looks_like_secondary_category(options: &[(String, String)]) -> boo
 
 /// 词元直配不上时的别名回退（同一制式的不同写法；含实测站点的简写与中文标签）
 pub(super) fn token_aliases(token: &str) -> &'static [&'static str] {
-    match norm_token(token).as_str() {
+    const EAC3_ALIASES: &[&str] = &[
+        "DD+",
+        "E-AC-3",
+        "EAC3",
+        "EC3",
+        "DDP",
+        "DDP/E-AC3",
+        "DDP/EAC3",
+        "DDP Atmos/EAC3",
+    ];
+    let norm = norm_token(token);
+    // norm_token 会吃掉加号；DD+ 仍是 E-AC3，不能和裸 DD 一起归到 AC3。
+    if norm == "dd" && token.contains('+') {
+        return EAC3_ALIASES;
+    }
+    match norm.as_str() {
         "x264" | "h264" | "avc" => &["x264", "H.264", "AVC", "H264"],
         "x265" | "h265" | "hevc" => &["x265", "H.265", "HEVC", "H265"],
         "2160p" | "4k" | "uhd" => &["2160p", "2160", "4K", "UHD"],
@@ -2303,19 +2319,13 @@ pub(super) fn token_aliases(token: &str) -> &'static [&'static str] {
         "480p" => &["480p", "480"],
         // aling/ptcafe 实测媒介选项写「TV」，繁体站写「電視」
         "hdtv" => &["TV", "TVRip", "HDTVRip", "Television", "电视", "電視"],
-        "eac3" | "ddp" | "dd+" | "dd" | "ec3" => &[
-            "DD+",
-            "E-AC-3",
-            "EAC3",
-            "EC3",
-            "DDP",
-            "DDP/E-AC3",
-            "DDP/EAC3",
-            "DDP Atmos/EAC3",
-        ],
+        "eac3" | "ddp" | "dpp" | "dd+" | "ec3" => EAC3_ALIASES,
         // AC3 不能靠子串：会同时命中 DD/AC3 与 DDP/E-AC3
         // iloli 的表单把顺序写成 AC3/DD，不能只认 DD/AC3 一种写法。
+        // 裸 DD 是 Dolby Digital（AC3），不能因为后缀加号省略就归到 E-AC3；
+        // 这里不把 AC3 当别名，避免只有 DDP/E-AC3 的站把 DD 误配过去。
         "ac3" => &["DD/AC3", "DD/AC-3", "AC3/DD", "AC3"],
+        "dd" => &["DD/AC3", "DD/AC-3", "AC3/DD", "DD"],
         "truehd" => &["TrueHD", "TrueHD Atmos", "TrueHD_Atmos"],
         "dtshdma" => &["DTS-HD MA", "DTS-HD", "DTS_HD|MA", "DTS"],
         "dtshd" => &["DTS-HD", "DTS_HD|HR", "DTS"],
@@ -3076,9 +3086,12 @@ pub(super) fn fill_selects(fields: &mut Vec<Field>, page: &str, info: &ReleaseIn
             // DDP/E-AC-3 在部分站点的音频下拉里没有独立档（ptcafe、ptlgs 实测只有
             // AAC/AC3/Other）。这时不能冒充 AC3，也不能留空卡住发布门禁；有 Other
             // 就按 Other 提交，让审核从 MediaInfo 看真实音轨。
-            let has_ddp = tokens
-                .iter()
-                .any(|t| matches!(norm_token(t).as_str(), "eac3" | "ddp" | "dd+" | "ec3"));
+            let has_ddp = tokens.iter().any(|t| {
+                matches!(
+                    norm_token(t).as_str(),
+                    "eac3" | "ddp" | "dpp" | "dd+" | "ec3"
+                )
+            });
             if picked.is_none() && *prefix == "audiocodec_sel" && has_ddp {
                 if let Some(v) = match_option(&options, "Other")
                     .or_else(|| match_option(&options, "其他"))
