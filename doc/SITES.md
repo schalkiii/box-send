@@ -62,7 +62,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | tey | 可发（限非蓝光） | 已发布 1 条并挂回，qB 校验 100% | https://pt.tey.cc/details.php?id=623 ｜ `c9570904…` | 表单 `medium_sel[4]` 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray；蓝光源会被选档门禁拦住，HDTV/WEB-DL 正常。qB 里 5 条老种全走 `tracker.tey.cc`，已补 announce 别名；站上改写 hash，已加入白名单；新种状态“未审”，2026-11-24 回访仍标 `title="未审"`，覆盖记录已落 `pending_review`（等站点审核），由回访跟进 |
 | oshen | 可发 | 已发布 1 条并挂回，qB 校验 100% | http://www.oshen.win/details.php?id=57082 ｜ `22e3dd63…` | 两次失败后第三次恢复：判重搜索正常、上传成功；回包没给详情链接，落 `posted_unresolved`，按详情页补挂成功；站上 hash 与构造不同（构造 `0f73ae73…`，站上 `22e3dd63…`），已加入白名单；表单没有“完结”标签，发布后需人工补 |
 | ptfans | 2026-11-26 受限（类目/源站超时） | 2026-11-23 已发布 1 条并挂回，qB 校验 100% | https://ptfans.cc/details.php?id=11111 ｜ `fdf27b29…` | 此前上传页和 IMDb 判重都超时；2026-11-23 恢复后一次通过。站上已有 720p 其他版本 6095，按策略继续发布；上传同样改写 hash（构造 `4fd4392f…`，站上 `fdf27b29…`），已加入白名单；表单无“完结”标签，人工补。2026-11-26：Coraline 被归到 H 漫/动漫区、源详情页超时；配置 note 仍写 `publishEnabled false` |
-| itzmx | 可发（限小种） | 已发布 1 条并挂回，qB 校验 100% | https://pt.itzmx.com/details.php?id=13134 ｜ `88e3103b…` | 站点 torrent 文件上限 `266,240 bytes`，大合集/大剧包普遍超限；改用 `ubits` 源的《Liar Game》小种（源种 96,934 bytes）一次通过。上传后 hash 被站点改写（构造 `7744200c…`，站上 `88e3103b…`），已加入白名单；详情页没找到“中字/完结”标签，发布后手动补。2026-11-28 波洛合集 294GB / 155 文件，源种 371,586 bytes，超上限；2026-12-05 已加 `.torrent` 大小上限路径：正常改写超限时按“总大小 ÷ 可容纳片数”反推分片（预计 32 MiB）重建一次，重建后仍超限就拒绝上传；294GB 实发尚未验证 |
+| itzmx | 可发（限小种） | 已发布 1 条并挂回，qB 校验 100% | https://pt.itzmx.com/details.php?id=13134 ｜ `88e3103b…` | 站点 torrent 文件上限 `266,240 bytes`，大合集/大剧包普遍超限；改用 `ubits` 源的《Liar Game》小种（源种 96,934 bytes）一次通过。上传后 hash 被站点改写（构造 `7744200c…`，站上 `88e3103b…`），已加入白名单；详情页没找到“中字/完结”标签，发布后手动补。2026-11-28 波洛合集 294GB / 155 文件，源种 371,586 bytes，超上限；2026-12-05 已加 `.torrent` 大小上限路径。2026-12-10 周星驰合集按 16 MiB 重建为 251,635 字节并发布 [13222](https://pt.itzmx.com/details.php?id=13222)，`pull --force` 挂回校验 100%，见 2.37；294GB 波洛的 32 MiB 路径仍未实测 |
 
 ### 2.2 2026-11-23 继续实发：railgun、lemonhd
 
@@ -165,7 +165,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 **站点侧限制（程序不绕过，也不该硬填）**
 
 - tey 的媒介下拉只有 WEB-DL / HDTV / DVDR / CD / Track，没有 Blu-ray；蓝光/Remux 不能硬填 HDTV。
-- itzmx 的 `.torrent` 文件上限 266,240 bytes，大合集会被业务错误框拒绝；选种先看种子文件大小。程序现在会在提交前按这个已知上限检查：正常改写超限时按“总大小 ÷ 可容纳片数”反推分片重建一次（294GB 波洛预计 32 MiB），仍超限就拒绝上传；2026-12-05 已加代码和单测，294GB 实发尚未验证。
+- itzmx 的 `.torrent` 文件上限 266,240 bytes，大合集会被业务错误框拒绝；选种先看种子文件大小。程序现在会在提交前按这个已知上限检查：正常改写超限时按“总大小 ÷ 可容纳片数”反推分片重建一次，仍超限就拒绝上传。2026-12-10 周星驰合集按 16 MiB 重建为 11,754 片、251,635 字节，发布 [13222](https://pt.itzmx.com/details.php?id=13222)；重建后分片和本地源种不同，需 `bsend pull --force` 按文件清单补挂，见 2.37。294GB 波洛的 32 MiB 路径仍未实测。
 - ubits 拒 imgbox，简介图要换 pixhost 等站允许的图床；不是网络故障。
 - audiences 的判重检索必须走 Kimi WebBridge 的真实浏览器；Cloudflare Turnstile 在后台标签页不会渲染，页面 `visibilityState=hidden` 时要先切前台。上传页的 `ui-dropdown` 已能解析，但 User 等级提交会进候选区；普通模式 `G1 发布入口` 会硬拦，`reseed --candidate --yes` 是受控候选入口，检查 `waitcheck` 后提交并落 `candidate_pending`。2026-12-04 已真实提交 Poirot 候选 https://audiences.me/details.php?id=753959 ，随后被管理员以“禁转合集”删除，覆盖 `gone_from_site`。站规只允许 Untouched 原盘合集，Encode/Remux/DIY/WEB-DL 合集禁发；`G4 合集规则` 已硬拦。MediaInfo 必须用 `[mediainfo]` 标签。
 - luckpt 有官方 LuckAudit 预审，预审不过不发；藏宝阁/优堡/太乙/麒麟/熊猫的图会被逐张审。
@@ -491,7 +491,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 
 真发回包是 `existed=1`，旧逻辑拿没有年份的原始标题去比对页面标题，误判成“站点已有、标题不符”。实际详情页 [194730](https://ptzone.xyz/details.php?id=194730) 标题就是带年份的提交标题，作者 `Schalkiii`、创建时间 `2026-11-28 13:59:41`，是本次新发。发后定位、`verify_posted_html` 和审阅标题比对现已统一走 `title_for_site`，并补了“页面标题带年份也算一致”的单测。站点种子已用 `bsend pull` 下回 qB，校验 100%，只挂 ptzone tracker，tracker 仍 `status=1`；覆盖记录是 `verifying`，不能写成“站点已看见做种”。
 
-**itzmx《大侦探波洛合集》**：内容 `Agatha.Christies.Poirot.S01-S13.Collection.Bluray.1080p.x265.10bit.MNHD-FRDS`，294,270,271,759 bytes、155 个文件；qB 里 16MB 分片导出的 `.torrent` 是 371,586 bytes，超过站点 `266,240 bytes` 上限。8MB/4MB/2MB 分片只会更大（722,394 / 1,423,983 / 2,827,244 bytes）。2026-12-05 已加自动路径：正常改写后超过站点 `.torrent` 上限时，按“总大小 ÷ 可容纳片数”反推分片，向上取 2 的幂（这条预计 32 MiB），重新读取并哈希后重建一次；重建后仍超限就拒绝上传，不再 POST。代码在 `torrent_rewrite.rs` 的 `piece_size_for_torrent_size_limit` 和 `reseed.rs` 的 4.3b，已有单测；294GB 实发和站点是否接受 32 MiB 分片尚未实测。
+**itzmx《大侦探波洛合集》**：内容 `Agatha.Christies.Poirot.S01-S13.Collection.Bluray.1080p.x265.10bit.MNHD-FRDS`，294,270,271,759 bytes、155 个文件；qB 里 16MB 分片导出的 `.torrent` 是 371,586 bytes，超过站点 `266,240 bytes` 上限。8MB/4MB/2MB 分片只会更大（722,394 / 1,423,983 / 2,827,244 bytes）。2026-12-05 已加自动路径：正常改写后超过站点 `.torrent` 上限时，按“总大小 ÷ 可容纳片数”反推分片，向上取 2 的幂（这条预计 32 MiB），重新读取并哈希后重建一次；重建后仍超限就拒绝上传，不再 POST。代码在 `torrent_rewrite.rs` 的 `piece_size_for_torrent_size_limit` 和 `reseed.rs` 的 4.3b，已有单测。2026-12-10 周星驰合集已用 16 MiB 路径实测发布 [13222](https://pt.itzmx.com/details.php?id=13222)；294GB 波洛要用的 32 MiB 路径仍未实测。
 
 ### 2.14 2026-11-28 晚遗留收口：审核拒绝清零、城市/高清视界审核结束、tracker 拒绝客户端
 
@@ -718,7 +718,9 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 **低发种站候选的阻塞（2026-12-03）**
 
-- `muxuege`：Poirot 合集、迷失 S01-S06 都来自 carpt；站点历史上 128GB《迷失》因 `Too many pieces` 被拒，Poirot 更大，不能按“预检通过”直接真发。Lajidui 已用 8 MiB 重建验证通过；muxuege 的 8 MiB 重建尚未实测，暂不自动套用。
+以下都是 2026-12-03 当天的结论；muxuege、panda、itzmx、凤凰已在 2026-12-10 续测并落地，最新状态见 2.37。
+
+- `muxuege`：Poirot 合集、迷失 S01-S06 都来自 carpt；站点历史上 128GB《迷失》因 `Too many pieces` 被拒，Poirot 更大，不能按“预检通过”直接真发。2026-12-10 已实测：294.27GB 的 Poirot 用原种 17,540 片、371,620 字节直接发布 [61294](https://pt.muxuege.org/details.php?id=61294)，不再按“必须换小种”处理；迷失仍未在 muxuege 实测。
 - `tjupt`：Poirot 合集、周星驰合集；Poirot 274GB 合集此前上传 5 分钟回 HTTP 200 空正文、站上无条目，25GB 单条已成功，两条大合集都不适合直接重试。
 - `iloli`：只收动画/二次元，`allowedTypes=["动画"]` 硬拦知否和人民的名义；知否源站 soulvoice 当前详情页回 HTTP 522。
 - `itzmx`：周星驰合集 MediaInfo 为空、简介 0 图，且 `.torrent` 上限 266,240 字节；门禁已拦截。
@@ -763,7 +765,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 下载核对 | 站点 `.torrent` 297,368 字节；8,388,608 字节/片、13,864 片、134 文件、116,299,551,478 字节，`info.source` 与上传一致；hash `5954dc4eaa5025e84208bd23a2da6ba452f8baf3` |
 | qB 挂回 | 已加入 qB 5.3.0，保存路径 `J:\Download`，单 tracker；校验 100%，状态 `stalledUP`。2026-12-03 09:46 对这条大种子再跑一次强制校验时 qB 5.3.0 崩过一次，重启后 `.fastresume` 仍恢复到 100%；tracker 状态仍为 1（未回包），站点同伴表未确认，不能写“已做种” |
 
-**bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。只有 `lajidui` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 未实测 8 MiB，暂不自动套用。
+**bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。`lajidui`、`tangpt` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 没有配片数上限，2026-12-10 直接接受 17,540 片的波洛合集，不能套这条重建逻辑。
 
 ### 2.27 2026-12-05 北洋园候选入口与青蛙退审修正
 
@@ -1014,7 +1016,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | hdu | 好多油 | pt.upxin.net | NexusPHP | 是 | — | — | fail | 目标站没有可解析的静态上传表单（JS/自定义上传界面，或 cookie 失效），v1 暂不支持：https://pt.upxin.net/upload.php | unsupported | 5 | 2026-11-27 两次真实浏览器复核：`/`、`/torrents.php`、`/upload.php`、`/login.php` 都回 200，但都是 253–264 字节自动刷新壳，原文「服务器负载过高，正在重试，请稍后...」，壳里没有真实表单；页面上 `[EASY-UPLOAD]` 按钮是本机 PT 助手浏览器扩展注入，不是站点组件。已移出白名单，站点恢复后复测，见 2.9 |
 | hdvideo | HDVideo | hdvideo.top | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 检查结论是上一次表单结果；`region_sel[4]`、`style_sel[4][]` 已补，78856 已补挂 qB；2026-11-27 晚实发 79168（《人民的名义》全 55 集 4K），已挂回 100%，强制 reannounce 后主 announce `status=2`、`tracker.hdvideo.top` 仍 `status=1`，0 peers/0 上传，站点未审，见 2.11 |
 | iloli | 爱萝莉 | mua.xloli.cc | NexusPHP | 是 | — | — | ok | source_sel[4] 未选 | ok | 1 | announce 主机是独立域 `a.x-anime.cc`（不是站点同域，74 字符，qB 里 163 条同 passkey）；填 `overrides.announceURL` 后该主机自动并入允许清单。2026-11-27 实发 56513（《Ghiblies Episode 2》，源 pter 332330），分类动画、tracker `status=2`、上传 131,072 字节、站点页 3 做种 / 14 下载；《知否》两次被账号二次元浓度门槛拒；《广告狂人》AC3 已补 `AC3/DD` 映射，见 2.9、2.10 |
-| itzmx | Itz | pt.itzmx.com | NexusPHP | 是 | — | — | ok | team_sel 未选 | 未测 | 5 | 2026-11-23 首次实发 `13134`（`88e3103b…`）并补挂校验 100%；站点 torrent 文件上限 `266,240 bytes`，大合集/大剧包会被拒，改用小种《Liar Game》通过；站上改写 hash，已加入白名单。2026-11-26：Coraline 又出现 403、War 通用上传失败。2026-11-28：波洛合集 294GB / 155 文件，源种 371,586 bytes，超上限；不自动重做 32MB 分片，候选记 `skipped`，选种先看 `.torrent` 大小。2026-12-10：周星驰 1988-2017 合集按 16 MiB 重建，11,754 片、251,635 字节，低于上限并发布 [13222](https://pt.itzmx.com/details.php?id=13222)；首次自动挂回因分片不同失败，`pull --force` 按 pieces + 文件清单补挂，qB 校验 100%，覆盖 `published_checking_seed`，见 2.37 |
+| itzmx | Itz | pt.itzmx.com | NexusPHP | 是 | — | — | ok | team_sel 未选 | 未测 | 5 | 2026-11-23 首次实发 `13134`（`88e3103b…`）并补挂校验 100%；站点 torrent 文件上限 `266,240 bytes`，大合集/大剧包会被拒，改用小种《Liar Game》通过；站上改写 hash，已加入白名单。2026-11-26：Coraline 又出现 403、War 通用上传失败。2026-11-28：波洛合集 294GB / 155 文件，源种 371,586 bytes，超上限；当时还没有重分片路径，候选记 `skipped`，选种先看 `.torrent` 大小。2026-12-10：周星驰 1988-2017 合集按 16 MiB 重建，11,754 片、251,635 字节，低于上限并发布 [13222](https://pt.itzmx.com/details.php?id=13222)；首次自动挂回因分片不同失败，`pull --force` 按 pieces + 文件清单补挂，qB 校验 100%，覆盖 `published_checking_seed`，见 2.37 |
 | kelu | Kelu | our.kelu.one | NexusPHP | 是 | — | — | ok | type 未选 | 未测 | 1 |  |
 | kufei | 库非 | kufei.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-25 核对《人民的名义》`142202`：站点种同 `info hash`，qB progress=1、只挂 kufei tracker，按 `bsend pull` 复核记 `seeding`；2026-11-27 真实下拉 `medium_sel[4]=6` 是 BD Remux，草稿 79 已落 6 |
 | lajidui | 垃圾堆 | pt.lajidui.top | NexusPHP | 是 | — | — | ok | processing_sel[4] 未选 | ok | 1 | 2026-11-26 程序已自动填 MP4/MKV、大陆/日韩/欧美、制作组或 Other；表单检查显示“未选”是检查工具只读原表单，不是发种时留空。**候选范围失守：85084、85085 是安全集（允许转载内容范围）之外误发**，这条此前没记；后续选种要先核对内容是否在安全集内，再谈下拉和图片 |
