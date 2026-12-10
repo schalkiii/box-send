@@ -200,6 +200,9 @@ pub(crate) enum Cmd {
         /// 已手工下载的站点 .torrent；给了就不再请求站点下载页（Cloudflare 分块响应卡住时用）
         #[arg(long)]
         file: Option<std::path::PathBuf>,
+        /// 允许目标种和本地源种分片不同；只给“上传时按站点上限重建过 pieces”的种子补挂用
+        #[arg(long)]
+        force: bool,
     },
 
     /// 走站点 JSON 接口提交一个种子（目前支持肉丝 PeerGo）；默认只检查，加 --apply 才真发
@@ -472,11 +475,13 @@ mod tests {
                 url,
                 key,
                 file,
+                force,
             } => {
                 assert_eq!(site, "pthome");
                 assert!(url.contains("285040"));
                 assert!(key.is_none());
                 assert!(file.is_none());
+                assert!(!force);
             }
             other => panic!("unexpected command: {other:?}"),
         }
@@ -502,6 +507,24 @@ mod tests {
                     Some("artifacts/sbpt-21786.torrent")
                 );
             }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pull_accepts_force_for_rebuilt_torrents() {
+        let cli = Cli::try_parse_from([
+            "bsend",
+            "pull",
+            "--site",
+            "itzmx",
+            "--url",
+            "https://pt.itzmx.com/details.php?id=13222",
+            "--force",
+        ])
+        .unwrap();
+        match cli.cmd {
+            Cmd::Pull { force, .. } => assert!(force),
             other => panic!("unexpected command: {other:?}"),
         }
     }

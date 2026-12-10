@@ -111,7 +111,8 @@ fn main() -> Result<()> {
             url,
             key,
             file,
-        } => cmd_pull(&cfg, &site, &url, key.as_deref(), file.as_deref()),
+            force,
+        } => cmd_pull(&cfg, &site, &url, key.as_deref(), file.as_deref(), force),
         Cmd::UploadApi {
             site,
             torrent,

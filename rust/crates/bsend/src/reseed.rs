@@ -2489,7 +2489,34 @@ fn matching_local_member(
     Ok(None)
 }
 
-/// Pick one completed local member, export its raw `.torrent` from qB.
+/// 上传时按站点上限重建过 pieces 的种子，目标种分片必然和本地源种不同。
+/// 只在显式 `pull --force` 时用这个兜底：文件清单（去掉根目录名）一致即可
+/// 找到本地成员，后面会作为独立种子加入 qB 重新校验。
+fn matching_local_member_by_layout(
+    qb: &QBittorrent,
+    entry: &crate::index::ContentEntry,
+    source_data: &[u8],
+) -> Result<Option<MatchedMember>> {
+    for (hash, meta) in &entry.torrents {
+        let Some((progress, _)) = qb.torrent_progress(hash).ok().flatten() else {
+            continue;
+        };
+        if progress < 0.999 {
+            continue;
+        }
+        let Ok(local) = qb.export_torrent(hash) else {
+            continue;
+        };
+        if bencode::same_file_layout_ignoring_root(source_data, &local) {
+            return Ok(Some((
+                hash.clone(),
+                meta.save_path.clone(),
+                meta.category.clone(),
+            )));
+        }
+    }
+    Ok(None)
+}
 /// Source seed for the rewritten upload comes from here, never re-downloaded
 /// from the source site.
 fn pick_exported_member(
@@ -3560,6 +3587,7 @@ pub fn pull_published(
     detail_url: &str,
     content_key: Option<&str>,
     torrent_file: Option<&Path>,
+    allow_piece_diff: bool,
     index: &mut ContentIndex,
     log: &mut dyn FnMut(&str),
 ) -> Result<(CoverageStatus, String)> {
@@ -3585,6 +3613,7 @@ pub fn pull_published(
                 content_key,
                 &data,
                 review,
+                allow_piece_diff,
                 index,
                 log,
             );
@@ -3598,6 +3627,7 @@ pub fn pull_published(
         content_key,
         &tdata,
         None,
+        allow_piece_diff,
         index,
         log,
     )
@@ -3614,6 +3644,7 @@ pub(crate) fn pull_with_data(
     content_key: Option<&str>,
     tdata: &[u8],
     review: Option<(ReviewMark, String)>,
+    allow_piece_diff: bool,
     index: &mut ContentIndex,
     log: &mut dyn FnMut(&str),
 ) -> Result<(CoverageStatus, String)> {
@@ -3639,8 +3670,15 @@ pub(crate) fn pull_with_data(
                 .unwrap_or_default(),
         )
     };
-    let member = matching_local_member(qb, &index.contents[&key], tdata)?
-        .with_context(|| format!("目标种分片与本地内容 {key} 不一致，拒绝挂回"))?;
+    let member = match matching_local_member(qb, &index.contents[&key], tdata)? {
+        Some(member) => member,
+        None if allow_piece_diff => {
+            matching_local_member_by_layout(qb, &index.contents[&key], tdata)?.with_context(
+                || format!("目标种分片不同，且文件清单与本地内容 {key} 不一致，拒绝挂回"),
+            )?
+        }
+        None => bail!("目标种分片与本地内容 {key} 不一致，拒绝挂回"),
+    };
     let req = ReseedRequest {
         content_key: key,
         source_site,
@@ -3649,7 +3687,17 @@ pub(crate) fn pull_with_data(
         name: name.clone(),
     };
     let status = push_target_torrent(
-        cfg, qb, &req, &name, detail_url, tdata, None, false, member, index, log,
+        cfg,
+        qb,
+        &req,
+        &name,
+        detail_url,
+        tdata,
+        None,
+        allow_piece_diff,
+        member,
+        index,
+        log,
     )?;
     // 候选种也能下载、也能挂回 qB；做种状态不能盖掉页面上的候选标记，
     // 否则候选待审会被写成“做种待确认”，回访时看不出它还没过审。
@@ -4193,6 +4241,10 @@ fn run_reseed_inner(
     let piece_size_limit = torrent_rewrite::piece_size_limit_for_site(&tgt.site_id);
     let count_exceeded = piece_count_limit.is_some_and(|limit| source_pieces > limit);
     let size_exceeded = piece_size_limit.is_some_and(|limit| source_piece_len > limit);
+    // 记录本轮是否真的重算过 pieces。上传后挂回时只有这个标志为真，
+    // 才允许目标种和本地源种分片不同；不能只看片数/单片超限，
+    // 后面按 `.torrent` 文件大小重建的那条路也必须把它置真。
+    let mut piece_rebuilt = count_exceeded || size_exceeded;
     let rewritten = if count_exceeded || size_exceeded {
         let max_pieces = piece_count_limit.unwrap_or(100_000);
         let why = if count_exceeded {
@@ -4263,6 +4315,7 @@ fn run_reseed_inner(
                 tgt.site_name,
                 limit
             );
+            piece_rebuilt = true;
         }
     }
 
@@ -4361,6 +4414,7 @@ fn run_reseed_inner(
                     url,
                     Some(&req.content_key),
                     None,
+                    false,
                     index,
                     log,
                 ) {
@@ -4391,7 +4445,7 @@ fn run_reseed_inner(
                 None => "候选已提交，等站点审核（回包没给候选页地址；不是正式发布，未挂 qB；审核通过后 followup 会自动挂回 qB）".into(),
             }
         };
-        write_cell(
+        write_cell_preserving_verify(
             index,
             &req.content_key,
             &req.target_site,
@@ -4810,7 +4864,7 @@ fn run_reseed_inner(
         &reported_url,
         &tdata,
         Some(&rewritten.new_hash),
-        count_exceeded || size_exceeded,
+        piece_rebuilt,
         matched_member,
         index,
         log,
@@ -5005,6 +5059,28 @@ pub(crate) fn write_cell(
                 review_fixed_reason: None,
             },
         );
+    }
+}
+
+/// 写格子但保留上一步挂回留下的 `verify_hash`。候选种子挂回后，
+/// 外层还要把状态改回 CandidatePending；不能把刚记下的目标种 hash 清掉，
+/// 否则下一轮回访没有凭据核对 tracker。
+fn write_cell_preserving_verify(
+    index: &mut ContentIndex,
+    key: &str,
+    site: &str,
+    status: CoverageStatus,
+    url: Option<String>,
+    note: &str,
+) {
+    let previous = index
+        .contents
+        .get(key)
+        .and_then(|e| e.coverage.get(site))
+        .and_then(|c| c.verify_hash.clone());
+    write_cell(index, key, site, status, url, note);
+    if let Some(hash) = previous {
+        set_verify_hash(index, key, site, &hash);
     }
 }
 

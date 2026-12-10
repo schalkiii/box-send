@@ -1,10 +1,23 @@
 # Changelog
 
-版本以 git tag 为准（Rust workspace 当前 `0.2.0`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
+版本以 git tag 为准（Rust workspace 当前 `0.2.1`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
 
-## [0.2.0] - 2026-12-09
+## [0.2.1] - 2026-12-10
 
-Rust 版首个 GitHub Release 出包：`bsend.exe`、`bsend-gui.exe` 和 `SHA256SUMS.txt`。
+### Fix — 按站点上限重建的种子能补挂，普通挂回仍拒绝分片不同（2026-12-10）
+
+- 上传阶段因片数或 `.torrent` 文件大小超限、确实重建过 pieces 时，挂回允许“分片不同但文件清单一致”，作为独立种子加入 qB 重新校验；没重建过的普通挂回仍要求分片一致，避免把不同版本误当同一内容。
+- 修掉只覆盖片数超限、漏掉 `.torrent` 大小超限分支的问题：itzmx《周星驰 1988-2017 合集》按 16 MiB 重建后上传成功，自动挂回仍被“分片不一致”拒绝；补 `bsend pull --force` 后挂回 qB，校验 100%。
+- `bsend pull --force` 只给已确认重建过 pieces 的目标种用；普通补挂不带 `--force`，仍然拒绝分片不一致。
+- 北洋园候选种子挂回 qB 后，外层把状态改回 `candidate_pending` 时会清掉刚记下的 `verify_hash`；现在写回时保留目标种 hash，下一轮做种核验有凭据，不会把“qB 里已有种子”误判成没挂回。
+- 本机 `cargo test --workspace --exclude bsend-gui` 969 条通过；`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check` 通过。GUI 测试仍因本机 GNU 工具链缺 `-lktmw32` 不链接，由 CI 的 Windows 全 workspace 覆盖。
+
+### Test — 低发种站续测：panda、muxuege、fenghuang、itzmx（2026-12-10）
+
+- panda [143621](https://pandapt.net/details.php?id=143621)《伪装者》：原截图清单 3 张，站点最低 4 张；从本地 41 集抽 4 张 pixhost 图后最终 7 张，预检通过，站点改写标题/hash，按 pieces + 文件清单挂回，覆盖 `published_awaiting_review`。
+- muxuege [61294](https://pt.muxuege.org/details.php?id=61294)《大侦探波洛 S01-S13》294.27GB、17,540 片、371,620 字节，和 [61295](https://pt.muxuege.org/details.php?id=61295)《广告狂人 S01-S07》116.30GB、27,728 片、504,190 字节都被站点接受，不再按“大合集必须换小种”处理；两条覆盖 `published_awaiting_review`。Poirot 发完后列表序号前移，第二次按 `--draft 2` 实际发成 Mad Men，后续真实发种只用 `--only <名称片段>`。
+- fenghuang [40235](https://pt.521.best/details.php?id=40235)《知否知否应是绿肥红瘦》128.40GB、15,307 片、316,482 字节，站点改写标题/hash，挂回校验 100%，覆盖 `published_checking_seed`。
+- itzmx [13222](https://pt.itzmx.com/details.php?id=13222)《周星驰 1988-2017 合集》按 16 MiB 重建为 11,754 片、251,635 字节，低于站点 266,240 字节上限；`pull --force` 挂回，校验 100%，覆盖 `published_checking_seed`。
 
 ### Fix — 对齐原项目 1.6：音频制式与杜比视界识别（2026-12-10）
 
@@ -12,6 +25,10 @@ Rust 版首个 GitHub Release 出包：`bsend.exe`、`bsend-gui.exe` 和 `SHA256
 - MediaInfo 音频编码补 APE、Opus、ALAC/M4A、AAC、PCM/WAV、MP3、Vorbis/OGG；仍以第一条 Audio 轨为准，后续音轨不覆盖主音轨。
 - 杜比视界：标题里的独立 `DV` 词元和 `dvhe.`、`dvh1.`、`dvav.`、`dva1.` profile 会勾 `dovi`；`DVD`、`DVDRip` 不会误命中，中文“杜比视界”也认。
 - 新增 5 条回归测试；`cargo test --workspace` 990 条、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check` 全通过。
+
+## [0.2.0] - 2026-12-09
+
+Rust 版首个 GitHub Release 出包：`bsend.exe`、`bsend-gui.exe` 和 `SHA256SUMS.txt`。
 
 ### Fix — 上传前认领本地同站旧种，不再等站点回 existed（2026-12-09）
 
