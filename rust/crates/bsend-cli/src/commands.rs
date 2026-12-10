@@ -987,13 +987,14 @@ pub(super) fn cmd_pull(
     url: &str,
     key: Option<&str>,
     file: Option<&std::path::Path>,
+    force: bool,
 ) -> Result<()> {
     let _coverage_lock = bsend::lock::coverage_lock(cfg)?;
     let qb = connect_qb(cfg)?;
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
     let mut log = |line: &str| println!("  {line}");
     let (status, detail) =
-        bsend::reseed::pull_published(cfg, &qb, site, url, key, file, &mut index, &mut log)?;
+        bsend::reseed::pull_published(cfg, &qb, site, url, key, file, force, &mut index, &mut log)?;
     println!("挂回结果：{} → {}", status.label(), detail);
     Ok(())
 }
@@ -2739,11 +2740,13 @@ mod tests {
                 url,
                 key,
                 file,
+                force,
             } => {
                 assert_eq!(site, "hdvideo");
                 assert!(url.contains("78856"));
                 assert!(key.is_none());
                 assert!(file.is_none());
+                assert!(!force);
             }
             _ => panic!("expected pull command"),
         }

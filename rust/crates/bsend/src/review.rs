@@ -379,7 +379,18 @@ fn settle(
             ));
             return Ok(SettleKind::WouldPull);
         }
-        let (status, _) = pull_with_data(cfg, qb, site, url, Some(key), &tdata, None, index, log)?;
+        let (status, _) = pull_with_data(
+            cfg,
+            qb,
+            site,
+            url,
+            Some(key),
+            &tdata,
+            None,
+            false,
+            index,
+            log,
+        )?;
         log(&format!(
             "审核结束·{site}：站点种子已下回来挂进 qB（{}）",
             status.label()
@@ -631,8 +642,18 @@ pub fn recheck_reviews(
                             continue;
                         }
                     };
-                    match pull_with_data(cfg, qb, &site, &url, Some(&key), &tdata, None, index, log)
-                    {
+                    match pull_with_data(
+                        cfg,
+                        qb,
+                        &site,
+                        &url,
+                        Some(&key),
+                        &tdata,
+                        None,
+                        false,
+                        index,
+                        log,
+                    ) {
                         Ok((status, note)) => {
                             log(&format!(
                                 "审核已通过，站点种子已挂回 qB（{}：{note}）",

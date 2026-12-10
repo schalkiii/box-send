@@ -7616,6 +7616,23 @@ fn review_hold_and_seeding_outcomes_persist_distinct_cells() {
         "{:?}",
         cell.note
     );
+    // 外层候选分支还会再写一次 CandidatePending（更新 seed_note），
+    // 这次写入也必须保留刚挂回的目标种 hash。
+    write_cell_preserving_verify(
+        &mut index,
+        "m:cand",
+        "tjupt",
+        CoverageStatus::CandidatePending,
+        Some(url.to_string()),
+        "候选已提交，等站点审核；候选种子已下回并挂进 qB",
+    );
+    let cell = &index.contents["m:cand"].coverage["tjupt"];
+    assert_eq!(cell.status, CoverageStatus::CandidatePending);
+    assert_eq!(cell.verify_hash.as_deref(), Some("cand-hash"));
+    assert!(cell
+        .note
+        .as_deref()
+        .is_some_and(|n| n.contains("候选种子已下回")));
 
     // 页面标着“通过”＝正常发布完成：返回已发布，格子不动
     let out = review_seeding_outcome(

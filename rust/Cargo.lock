@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "bsend"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes",
  "anyhow",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "bsend-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "bsend",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "bsend-gui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "bsend",
