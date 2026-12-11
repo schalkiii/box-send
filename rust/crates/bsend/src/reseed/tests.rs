@@ -416,6 +416,31 @@ fn category_rule_cname_uses_plain_subtitle_before_descr_quote() {
 }
 
 #[test]
+fn category_rule_cname_ignores_language_bracket_when_plain_subtitle_has_name() {
+    // tjupt Coraline 现场：副标题名称区是「鬼妈妈 / …」，后面的 [英|评论音轨]
+    // 是语言标签，旧逻辑先取方括号会把 cname 写成「英」。
+    let fragment = r#"<form>
+<input type="text" name="cname">
+<input type="text" name="ename">
+<input type="text" name="district">
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE".into(),
+        subtitle: "鬼妈妈 / 怪诞随意门(港) / 第十四道门(台) [英|评论音轨][含花絮][英字] | 类型：动画 恐怖 奇幻 | 美版原盘 Shout Factory".into(),
+        descr: "◎译　　名　鬼妈妈".into(),
+        ..Default::default()
+    };
+    let mut fields = vec![("type".into(), "401".into())];
+    let mut gaps = Vec::new();
+    apply_category_rule_fields(&mut fields, &mut gaps, &info, fragment, &tjupt_movie_rule());
+    assert!(gaps.is_empty(), "{gaps:?}");
+    assert!(
+        fields.contains(&("cname".into(), "鬼妈妈".into())),
+        "{fields:?}"
+    );
+}
+
+#[test]
 fn category_rule_cname_skips_release_tag_bracket_for_series() {
     // 北洋园剧集现场：副标题是 `国产剧--伪装者[无台标完整版 全41集1080P]`，
     // 方括号里是版本说明，不能当 cname；中文名应取 `伪装者`。
@@ -4126,6 +4151,23 @@ fn longpt_and_city13_move_region_before_source() {
 }
 
 #[test]
+fn tjupt_strips_unambiguous_region_from_english_name() {
+    // 北洋园把国家填在 district，英文名里不再重复 USA。
+    assert_eq!(
+        normalize_title_for_site(
+            "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE",
+            "tjupt"
+        ),
+        "Coraline 2009 1080p Blu-ray AVC DTS-HD MA 5.1-PIXELPOLICE"
+    );
+    // `Us` 可能本身就是片名，不能当地区删掉。
+    assert_eq!(
+        normalize_title_for_site("Us 2019 1080p Blu-ray AVC DTS-HD MA 5.1-GRP", "tjupt"),
+        "Us 2019 1080p Blu-ray AVC DTS-HD MA 5.1-GRP"
+    );
+}
+
+#[test]
 fn longpt_region_reorder_preserves_spaces_inside_bracket_token() {
     assert_eq!(
         normalize_title_for_site("Movie [TAG  A] 1080p Blu-ray USA AVC", "longpt"),
@@ -4878,6 +4920,13 @@ fn type_inference_variants() {
     // 年份 + 无集数标记 = 电影惯用命名（强信号；仍由官方预审做最终闸门）
     let m = infer_type_candidates("Dune.2021.1080p.BluRay.x264-GRP", "").unwrap();
     assert!(m.0.contains(&"电影"));
+    // 欧美动画电影：副标题的「动画」只是题材，不能盖过年份推出的电影分类
+    let m = infer_type_candidates(
+        "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE",
+        "类型：动画 恐怖 奇幻",
+    )
+    .unwrap();
+    assert!(m.0.contains(&"电影"));
     assert!(infer_type_candidates("Plain.Title.1080p", "").is_none());
 }
 
@@ -4885,10 +4934,18 @@ fn type_inference_variants() {
 fn type_inference_prefers_genre_line_from_descr() {
     let descr =
         "导演: 百瀬義行<br>类型: 喜剧 / 动画 / 短片 / 奇幻<br>制片国家/地区: 日本<br>语言: 日语";
-    let hint = infer_type_from_descr(descr).unwrap();
+    let hint = infer_type_from_descr(descr, "Movie.2020.1080p", "").unwrap();
     assert_eq!(hint.0[0], "动画");
     // 简介正文里没有明确「类型」行时不猜
-    assert!(infer_type_from_descr("这是一部关于动画制作人的纪录片").is_none());
+    assert!(infer_type_from_descr("这是一部关于动画制作人的纪录片", "Movie.2020", "").is_none());
+    // 欧美动画电影仍归电影，不能因为「类型: 动画」就塞进动漫分类（tjupt Coraline 现场）
+    let western = "类型: 动画 / 恐怖 / 奇幻<br>制片国家/地区: 美国<br>语言: 英语";
+    assert!(infer_type_from_descr(western, "Coraline 2009 1080p Blu-ray", "").is_none());
+    // 豆瓣常见的「◎产　　地　日本」用全角空格，仍要认出日本动画
+    let japanese_fullwidth = "类型: 动画 / 奇幻<br>◎产　　地　日本<br>◎语　　言　日语";
+    assert!(infer_type_from_descr(japanese_fullwidth, "Movie.2020", "").is_some());
+    // 片名自带 Anime/OVA 标记时仍按动漫
+    assert!(infer_type_from_descr(western, "Some Anime Movie 2020", "").is_some());
 }
 
 #[test]

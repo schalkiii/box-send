@@ -1006,6 +1006,27 @@ fn space_ma_audio_tail(name: &str) -> String {
     out
 }
 
+/// tjupt 的国家/地区单独填在 `district` 字段，英文名里再写一遍会重复。
+/// 只删明确的地区标记（`USA`/`UK` 等），保留 `Us`、`De` 这类可能本身就是片名的短词。
+fn strip_unambiguous_region(name: &str) -> String {
+    let Some(sep) = release_title_separator(name) else {
+        return name.to_string();
+    };
+    let mut tokens = release_title_tokens(name, sep);
+    if !tokens.iter().any(|t| tech_rank(t) == Some(2)) {
+        return name.to_string();
+    }
+    const UNAMBIGUOUS: [&str; 12] = [
+        "usa", "uk", "jpn", "chn", "ger", "fra", "hk", "tw", "kor", "ita", "esp", "rus",
+    ];
+    let before = tokens.len();
+    tokens.retain(|t| !UNAMBIGUOUS.contains(&t.to_ascii_lowercase().as_str()));
+    if tokens.len() == before {
+        return name.to_string();
+    }
+    tokens.join(&sep.to_string())
+}
+
 /// LongPT、13City 的实站标题把地区写在片源前：`1080p USA Blu-ray AVC ...`。
 /// 通用重排按“分辨率 → 片源 → 地区”排，到了这些站再把地区挪回片源前。
 fn region_before_source(name: &str) -> String {
@@ -1033,6 +1054,9 @@ fn region_before_source(name: &str) -> String {
 /// 大小写（`Blu-ray`/`Blu-Ray`/`BLU-RAY`/`blu-ray`）、连字符/空格（`Blu ray`）、
 /// 无分隔（`BLURAY`）变体都归一到 `BluRay`。
 fn normalize_title_for_site(name: &str, site_id: &str) -> String {
+    if site_id == "tjupt" {
+        return strip_unambiguous_region(name);
+    }
     if site_id == "longpt" || site_id == "city13" {
         return region_before_source(name);
     }
@@ -2737,7 +2761,11 @@ impl ReseedOutcome {
             ),
             ReseedOutcome::Duplicate(d) if d.status == CoverageStatus::CandidatePending => {
                 let url = d.url.as_deref().unwrap_or("（回包没给候选页地址）");
-                format!("候选已提交，等站点审核：{url}（不是正式发布，未挂 qB）")
+                if d.mounted {
+                    format!("候选已提交，等站点审核：{url}（候选种子已挂回 qB 做种，审核通过后回访确认）")
+                } else {
+                    format!("候选已提交，等站点审核：{url}（不是正式发布，未挂 qB）")
+                }
             }
             ReseedOutcome::Duplicate(d) => format!("转种结束（{}）：{}", d.status.label(), d.note),
         }

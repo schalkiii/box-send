@@ -39,15 +39,20 @@ pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
         // lemonhd 2026-12-11 实测：同一份 27,728 片的《迷失》被回 `Too many pieces`。
         // 站点没公开具体上限，先按同类站 24,576 保守处理。
         "lemonhd" => Some(24_576),
+        // railgun 2026-12-11 实测：同一份 27,728 片的《迷失》被回 `Too many pieces`。
+        // 站点没公开具体上限，先按同类站 24,576 保守处理，用 8 MiB 重建后验证。
+        "railgun" => Some(24_576),
         _ => None,
     }
 }
 
 /// 已知的站点单片上限。肉丝 2026-12-03 新上传实测：32 MiB 源种连同
 /// `announce-list` 仍回 HTTP 400；站内新种以 8/16 MiB 为主，先按 16 MiB 重建。
+/// 北洋园 2026-12-11 实测：上传页明确只收分块 ≤16 MiB，32 MiB 的 BD50 源种
+/// 被回“上传失败！当前种子分块大小为：32.00 MiB…”。
 pub fn piece_size_limit_for_site(site_id: &str) -> Option<u64> {
     match site_id {
-        "rousi" => Some(16 * 1024 * 1024),
+        "rousi" | "tjupt" => Some(16 * 1024 * 1024),
         _ => None,
     }
 }
@@ -61,10 +66,10 @@ pub fn torrent_size_limit_for_site(site_id: &str) -> Option<usize> {
     }
 }
 
-/// 需要重建分片时使用的目标分片大小。肉丝按 16 MiB 重建后提交。
+/// 需要重建分片时使用的目标分片大小。肉丝、北洋园按 16 MiB 重建后提交。
 pub fn rebuild_piece_size_for_site(site_id: &str) -> u64 {
     match site_id {
-        "rousi" => 16 * 1024 * 1024,
+        "rousi" | "tjupt" => 16 * 1024 * 1024,
         _ => REBUILD_PIECE_SIZE,
     }
 }
@@ -789,10 +794,13 @@ mod tests {
         assert_eq!(piece_limit_for_site("tangpt"), Some(24_576));
         assert_eq!(piece_limit_for_site("baozi"), Some(24_576));
         assert_eq!(piece_limit_for_site("lemonhd"), Some(24_576));
+        assert_eq!(piece_limit_for_site("railgun"), Some(24_576));
         assert_eq!(piece_limit_for_site("qilin"), None);
         assert_eq!(piece_size_limit_for_site("rousi"), Some(16 * 1024 * 1024));
+        assert_eq!(piece_size_limit_for_site("tjupt"), Some(16 * 1024 * 1024));
         assert_eq!(piece_size_limit_for_site("qilin"), None);
         assert_eq!(rebuild_piece_size_for_site("rousi"), 16 * 1024 * 1024);
+        assert_eq!(rebuild_piece_size_for_site("tjupt"), 16 * 1024 * 1024);
         assert_eq!(rebuild_piece_size_for_site("lajidui"), REBUILD_PIECE_SIZE);
         assert_eq!(source_tag_for_site("lajidui"), "[pt.lajidui.top] lajidui");
         assert_eq!(source_tag_for_site("rousi"), "ROUSI");

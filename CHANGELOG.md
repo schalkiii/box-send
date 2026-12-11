@@ -1,8 +1,33 @@
 # Changelog
 
-版本以 git tag 为准（Rust workspace 当前 `0.2.1`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
+版本以 git tag 为准（Rust workspace 当前 `0.2.2`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
 
 ## [Unreleased]
+
+## [0.2.2] - 2026-12-12
+
+### Fix — UBits「原生原盘」不再误勾 DIY（2026-12-12）
+
+- UBits 的「原生原盘」标签会走 2x 上传 + 免费 24 小时促销，和「DIY」互斥；《绝世天劫》是二次 DIY 原盘，旧规则只看 BDMV/BDInfo，错误勾了原生原盘。
+- `is_bluray_disk` 现在排除标题/副标题里的 `diy`，另加 `is_bluray_diy` 供「原盘DIY」标签判断；DIY 完整目录只勾「DIY」，不再拿原生原盘促销。
+- 新增 1 条单测：带 BDInfo 的 DIY 原盘既不能算原生原盘，又必须命中原盘 DIY。
+
+### Fix — railgun 超过 24,576 片、北洋园超过 16 MiB 分块时自动重建（2026-12-12）
+
+- railgun 真实上传《迷失 S01-S06》被回 `Too many pieces`：源种 27,728 片，按 24,576 片上限用 8 MiB 重建为 13,864 片后发布 [61834](https://bilibili.download/details.php?id=61834)。
+- 北洋园真实上传 BD50《鬼妈妈》的 32 MiB 分片源种，被站点明确拒绝“不接收分块大于 16MiB 的种子”；`piece_size_limit_for_site` 给 `tjupt` 配 16 MiB，重建为 2,798 片后提交候选 [656835](https://www.tjupt.org/details.php?id=656835)。
+- 新增 railgun 片数上限、北洋园单片上限和重建大小的单测断言。
+
+### Fix — 北洋园动画电影不再误分类动漫，英文名去掉重复地区（2026-12-12）
+
+- 《鬼妈妈 Coraline》简介写“类型：动画”，旧逻辑直接判成动漫；北洋园已有两条 Coraline 都是“电影”。动画题材现在只有片名带 Anime/OVA/剧场版或产地是日本时才按动漫，否则让年份推断落到电影。
+- `cname` 改为先取副标题里的中文名，再取方括号；`[英|评论音轨]` 这类语言标签不会再被当成中文片名。
+- 北洋园英文名去掉 `USA`/`UK` 等明确地区标记，避免和 `district` 字段重复；`Us` 这类可能本身是片名的短词保留。
+
+### Fix — 候选种子已挂回 qB 时不再提示“未挂 qB”（2026-12-12）
+
+- 北洋园候选种实际已经下载并挂回 qB，CLI 末尾仍写“不是正式发布，未挂 qB”，和事实相反。
+- `ReseedOutcome::display()` 现在按 `mounted` 分开写：已挂回就写“候选种子已挂回 qB 做种，审核通过后回访确认”，没挂才写“未挂 qB”。
 
 ### Fix — LongPT 的 HDTV 重编码选 Encode，水管副标题补中文名（2026-12-11）
 

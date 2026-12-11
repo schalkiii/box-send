@@ -1499,9 +1499,11 @@ pub(super) fn apply_category_rule_fields(
                 if !cur.is_empty() {
                     continue;
                 }
-                let cname = first_bracket_name(&info.subtitle)
-                    .filter(|v| !looks_like_release_tag(v))
-                    .or_else(|| chinese_name_from_plain_subtitle(&info.subtitle))
+                let cname = chinese_name_from_plain_subtitle(&info.subtitle)
+                    .or_else(|| {
+                        first_bracket_name(&info.subtitle)
+                            .filter(|v| !looks_like_release_tag(v) && !is_language_tag(v))
+                    })
                     .or_else(|| chinese_name_from_descr(&info.descr));
                 match cname {
                     Some(v) => set_field(fields, &f.field, v),
@@ -1593,6 +1595,14 @@ fn looks_like_release_tag(name: &str) -> bool {
         || lower.contains("4k")
         || lower.contains("hdr")
         || lower.contains("web-dl")
+}
+
+/// 方括号里只有单个语言/国家字（`[英|评论音轨]`、`[国]`）时不是片名。
+fn is_language_tag(name: &str) -> bool {
+    matches!(
+        name.trim(),
+        "英" | "国" | "粤" | "中" | "台" | "日" | "韩" | "美" | "法" | "德"
+    )
 }
 
 /// 简介只在明确的 `◎译名/◎中文名/◎片名` 行里找中文名。
@@ -2741,7 +2751,8 @@ pub(super) fn infer_type_candidates(
         ("国家地理", &["纪录片", "纪录"], DOC),
         ("剧场版", &["剧场版"], ANIME),
         ("动漫", &["动漫", "动画"], ANIME),
-        ("动画", &["动漫", "动画"], ANIME),
+        // 「动画」只是题材词，不等于动漫分类：欧美动画电影仍归电影。
+        // 日本动画由简介产地或 Anime/OVA/剧场版 标记识别。
         ("anime", &["动漫", "动画"], ANIME),
         ("ova", &["动漫", "动画"], ANIME),
         ("综艺", &["综艺"], VARIETY),
@@ -2777,8 +2788,12 @@ pub(super) fn infer_type_candidates(
 
 /// 源站简介里「类型: 喜剧 / 动画 / 短片」这种明确题材行，优先于片名年份推断。
 /// 只认动画，避免把简介正文里偶尔出现的「动画」误当分类。
+/// 动画题材不自动等于「动漫」：欧美动画电影在 tjupt 这类站点仍归电影，
+/// 只有片名自带动漫标记或产地是日本时才按动漫处理。
 pub(super) fn infer_type_from_descr(
     descr: &str,
+    name: &str,
+    subtitle: &str,
 ) -> Option<(Vec<&'static str>, &'static [&'static str])> {
     const ANIME: &[&str] = &["动画", "动漫", "Anime", "Animation"];
     let plain = strip_html_tags(descr).to_lowercase();
@@ -2790,10 +2805,21 @@ pub(super) fn infer_type_from_descr(
         .min()
         .unwrap_or(tail.len().min(120));
     let genre_line = &tail[..end];
-    if ANIME
+    if !ANIME
         .iter()
         .any(|word| genre_line.contains(&word.to_lowercase()))
     {
+        return None;
+    }
+    let named = format!("{name} {subtitle}").to_lowercase();
+    let anime_marked = ["anime", "动漫", "ova", "剧场版"]
+        .iter()
+        .any(|word| named.contains(word));
+    let japanese = tail.lines().any(|line| {
+        let compact = line.replace([' ', '\u{3000}', '\t', ':', '：', '/'], "");
+        (compact.contains("制片国家") || compact.contains("产地")) && compact.contains("日本")
+    });
+    if anime_marked || japanese {
         Some((vec!["动画", "动漫", "Anime", "Animation"], ANIME))
     } else {
         None
@@ -3192,7 +3218,7 @@ pub(super) fn fill_selects(fields: &mut Vec<Field>, page: &str, info: &ReleaseIn
         let options = select_options(page, "type");
         if !options.is_empty() {
             let mut picked = None;
-            let inferred = infer_type_from_descr(&info.descr)
+            let inferred = infer_type_from_descr(&info.descr, &info.name, &info.subtitle)
                 .or_else(|| infer_type_candidates(&info.name, &info.subtitle));
             if let Some((phrases, syns)) = inferred {
                 for ph in &phrases {

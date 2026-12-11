@@ -841,7 +841,7 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 
 **一次误操作和 CLI 提示修正**：`reseed --draft 31 --yes` 没带 `--site itzmx`，草稿序号落到全局列表第 31 条，实际处理的是 Mad Men S01-S07 → tjupt [356456](https://www.tjupt.org/details.php?id=356456)。程序判重命中 tjupt 已有同分片，把目标种加入 qB 做辅种，没有上传；审计落 `skipped_duplicate`，覆盖 `published_checking_seed`，qB `progress=1`、单 tracker、`status=1`。这是合法辅种，但不是本轮目标。CLI 现在按站列草稿时提示 `bsend reseed --site <site> --draft N`；真实发种优先用 `--only <名称片段>`，避免站点列表序号和全局列表序号混用。
 
-**低发种站阻塞（本轮复核）**：gtk、muxuege 草稿仍只有 Poirot S01-S13、Mad Men S01-S07、Lost S01-S06 这类多季合集，站规只允许整季打包，不发；haoxue 回访只选出 1 条仍在等审核，没有审完可挂回的条目；UBits《绝世天劫》已有两次 `Disallowed Content Detected`，不再重发；ITZMX《An Inspector Calls》源页标“禁转”且 `standard_sel` 未选，预检阻断。hdfans 站内搜索接口已从 502 恢复 200，Ripley 和 Maltese 两条因此能完成目标站判重。
+**低发种站阻塞（本轮复核）**：gtk、muxuege 草稿仍只有 Poirot S01-S13、Mad Men S01-S07、Lost S01-S06 这类多季合集，站规只允许整季打包，不发；haoxue 回访只选出 1 条仍在等审核，没有审完可挂回的条目；UBits《绝世天劫》当时已有两次 `Disallowed Content Detected`，不再重发；ITZMX《An Inspector Calls》源页标“禁转”且 `standard_sel` 未选，预检阻断。hdfans 站内搜索接口已从 502 恢复 200，Ripley 和 Maltese 两条因此能完成目标站判重。
 
 ### 2.30 2026-12-06 城市 13 连发五条，青蛙、HDVideo 各一条
 
@@ -971,6 +971,27 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 **pthome 这次为什么又撞 existed**：本轮中间版本曾把“无 URL 的 seeding”当成未发布，pthome 因此重投了一次，站点回“该种子已存在！”。口径已纠正回“qB 有该站 tracker 就是已发布”，以后不会再重投；旧格子仍没有详情页链接，保持待人工核对。
 
 **hdtime 判重节流**：两次判重搜索背靠背会回“访问过于频繁”，IMDb 判重也走同一份检索预算后，本机 `siteIntervals.hdtime=60` 生效，预检通过；Windows 中文断连错误也加进了页面重试。
+
+### 2.39 2026-12-11 收尾续测：railgun、北洋园、UBits、星云阁、慕雪阁、凤凰
+
+按 `autoReseedSites` 从 railgun 推到 gtk。新发 6 条：railgun《迷失》、北洋园《鬼妈妈》候选、UBits《知否》、星云阁《弥留之国的爱丽丝 S01》、慕雪阁《伪装者》、凤凰《鬼妈妈》。都已从目标站下载种子、核对 pieces 和文件清单后挂回 qB，校验 100%；tracker 还没回包，不能写“已做种”。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| railgun | [61834](https://bilibili.download/details.php?id=61834)《迷失 S01-S06》 | 新发，做种待确认 | 源 carpt 1328；源种 27,728 片被站点回 `Too many pieces`，按 24,576 片上限用 8 MiB 重建为 13,864 片后发布；目标 hash `e8eb135d…`，构造 `747e9d4f…`；覆盖 `published_checking_seed` |
+| 北洋园 tjupt | [656835](https://www.tjupt.org/details.php?id=656835)《鬼妈妈 Coraline》BD50 | 候选待审，已挂回 qB | 源 carpt 198553；源种 32 MiB 分片被站点明确拒绝“不接收大于 16MiB 的种子”，按 16 MiB 重建为 2,798 片后提交；目标 hash `f9952b41…`，构造 `ee7a86e5…`；页面标“@待审核”，覆盖 `candidate_pending` |
+| UBits | [384640](https://ubits.club/details.php?id=384640)《知否知否应是绿肥红瘦》 | 新发，做种待确认 | 源 soulvoice 54682；标题 `The Story Of Ming Lan 2018 4k 60fps WEB-DL H265 10bit AAC-HDSWEB`；4K 2160p、H265、WEB-DL、AAC；标签「国语」；目标 hash `370fb219…`，构造 `8cfd065a…`；覆盖 `published_checking_seed` |
+| 星云阁 xingyunge | [194170](https://pt.xingyungept.org/details.php?id=194170)《弥留之国的爱丽丝 S01》 | 新发，等审核 | 源 hdfans 19025；标题 `Alice in Borderland 2020 S01 2160p WEB-DL H.265 NF DDP5.1-NOGRP`；站点改写标题/hash（构造 `ad614f1f…`、目标 `63ba21f2…`），pieces 和文件清单一致后挂回；页面标“未审”，覆盖 `published_awaiting_review` |
+| 慕雪阁 muxuege | [61390](https://pt.muxuege.org/details.php?id=61390)《伪装者》 | 新发，等审核 | 源 cyanbug 109308；标题 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`；站点改写标题/hash（构造 `0c87d34c…`、目标 `b639fc73…`）；页面标“未审”，覆盖 `published_awaiting_review` |
+| 凤凰 fenghuang | [40548](https://pt.521.best/details.php?id=40548)《鬼妈妈 Coraline》BD50 | 新发，做种待确认 | 源 carpt 198553；标题 `Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE`；站点改写标题/hash（构造 `f2fa5706…`、目标 `674ed4e6…`）；覆盖 `published_checking_seed` |
+
+**UBits 的「原生原盘」不能和 DIY 混勾**：UBits 上传页「原生原盘」标签会走 2x 上传 + 免费 24 小时促销，而《绝世天劫》是二次 DIY 原盘。旧的 `is_bluray_disk` 只看 BDMV/BDInfo，把这条误判成原生原盘；已改成 `is_bluray_disk` 排除标题里的 `diy`，另加 `is_bluray_diy` 供「原盘DIY」标签使用，并补了 DIY 断言。原盘 DIY 只能勾「DIY」，不能再拿原生原盘促销。
+
+**UBits《绝世天劫》第三次被拒**：修正标签后重发仍回 `Disallowed Content Detected`，这是站点对内容本身的拒绝，不是字段问题；按既有结论不再重发，保存失败页做证据。UBits 上《伪装者》[379266](https://ubits.club/details.php?id=379266) 已审核通过、页面 6 个做种者，本轮同名草稿按“站上已有”跳过，不重投。
+
+**AGSVPT 的《伪装者》没有确认发布**：预检和表单构造都通过，POST `takeupload.php` 回的是站点首页（当前未登录状态的页面），不是详情页，也不是候选页；按“上传回包认不出来”落 `posted_unresolved`，只 POST 一次，没有重投。随后直接访问站点确认 cookie 已掉登录，需重新登录后才能再验证，不能把这次当成已发布。
+
+**其余站点**：panda 的《伪装者》命中 [143621](https://pandapt.net/details.php?id=143621)、凤凰的《伪装者》命中 [39664](https://pt.521.best/details.php?id=39664)，都按站上已有跳过；gtk 只剩波洛 S01-S13、广告狂人 S01-S07 两条多季合集，站规只允许整季打包，未发。
 
 ### 2.10 2026-12-08 樱花换域复站
 
