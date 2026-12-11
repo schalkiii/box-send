@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fix — audiences 判重先走 curl 直连，浏览器只做兜底（2026-12-11）
+
+- 保存的 Cookie 直连 `torrents.php?search=...` 能直接拿到结果页，不需要 Turnstile；此前所有搜索都强制走 Kimi，浏览器窗口一失焦就报“标签页在后台”，只读预检直接卡死。
+- 直连用系统 curl（reqwest/rustls 会被 audiences 的 Cloudflare 挡成挑战页），拿到页面后校验标题是“搜索结果”且带结果表或“没有种子”提示；挑战页、登录页、非结果页才启动 Kimi。
+- 零结果有两种版式：带 `torrenttable` 表头，或只写“没有种子”没有表；两种都算“查过了、站内没有”，不再误报“判重未完成”。
+- 新增 2 条单测覆盖两种零结果版式和验证码/登录页拒绝；实机把 Edge 最小化后跑 `preflight --site audiences --draft 2`，判重完成并给出“没有命中”，不再依赖浏览器前台。
+
 ### Fix — audiences 判重改直接导航搜索页，不再被整页列表撑爆（2026-12-11）
 
 - 页面内 `fetch` 在没有 Turnstile token 时不会执行 `search`，站点返回整页种子列表（实测 1.26 MB、303 行）；Kimi WebBridge 把超长回包截断成“未知错误”，判重直接失败，还可能把列表误当搜索结果。
