@@ -8611,3 +8611,59 @@ fn upload_wait_note_distinguishes_confirmed_and_unconfirmed_uploads() {
     assert_eq!(upload_wait_note(true), "上传已返回详情页");
     assert_eq!(upload_wait_note(false), "上传回包还没确认");
 }
+
+#[test]
+fn longpt_hdtv_reencode_uses_encode_medium() {
+    let info = ReleaseInfo {
+        name: "The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="text" name="name" value="">
+<select name="medium_sel[4]"><option value="0">请选择一项</option><option value="5">HDTV</option><option value="7">Encode</option></select>
+</form>"#;
+    let (fields, _, notes) = build_upload_fields_for_site(&info, form, &[], "longpt");
+    assert_eq!(
+        field_lookup(&fields, "medium_sel"),
+        Some("7"),
+        "LongPT 的 HDTV 重编码必须选 Encode：{notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("LongPT") && n.contains("Encode")),
+        "应说明媒介改选原因：{notes:?}"
+    );
+}
+
+#[test]
+fn shuioudao_subtitle_gets_chinese_name_when_missing() {
+    let info = ReleaseInfo {
+        name: "Mad.Men.S01-S07.2007-2014.1080p.Blu-ray.x265.AC3".into(),
+        subtitle: "Mad Men S01-S07 2007-2014 1080p Blu-ray x265 AC3".into(),
+        descr: "◎译名 广告狂人".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="text" name="name" value=""><input type="text" name="small_descr" value=""></form>"#;
+    let (fields, _, notes) = build_upload_fields_for_site(&info, form, &[], "shuioudao");
+    assert_eq!(
+        field_lookup(&fields, "small_descr"),
+        Some("广告狂人 / Mad Men S01-S07 2007-2014 1080p Blu-ray x265 AC3"),
+        "副标题缺中文名时应从简介译名补：{notes:?}"
+    );
+}
+
+#[test]
+fn shuioudao_subtitle_keeps_existing_chinese_name() {
+    let info = ReleaseInfo {
+        name: "Mad.Men.S01-S07.2007-2014.1080p.Blu-ray.x265.AC3".into(),
+        subtitle: "广告狂人 / Mad Men S01-S07".into(),
+        descr: "◎译名 广告狂人".into(),
+        ..Default::default()
+    };
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="text" name="name" value=""><input type="text" name="small_descr" value=""></form>"#;
+    let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "shuioudao");
+    assert_eq!(
+        field_lookup(&fields, "small_descr"),
+        Some("广告狂人 / Mad Men S01-S07")
+    );
+}

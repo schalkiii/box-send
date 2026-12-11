@@ -203,6 +203,23 @@ pub fn evaluate_publish_gates(
         limited_repost: info.repost == RepostPolicy::Limited,
         main_title_names: &main_names,
     });
+    if site_id == "shuioudao" {
+        let subtitle = submitted_subtitle(prep, &info.subtitle);
+        let has_cjk = super::form::has_cjk(subtitle);
+        gates.push(crate::gates::GateResult {
+            gate: "G4 副标题中文名",
+            verdict: if has_cjk {
+                crate::gates::Verdict::Pass
+            } else {
+                crate::gates::Verdict::Block
+            },
+            message: if has_cjk {
+                "副标题带中文名".into()
+            } else {
+                "Shuioudao 的 AI 审种要求副标题必须带中文名；先从简介的译名/片名行补，补不到就人工补".into()
+            },
+        });
+    }
     if drill.candidate_only {
         gates.push(crate::gates::GateResult {
             gate: "G1 发布入口",

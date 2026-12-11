@@ -391,6 +391,12 @@ pub fn build_upload_fields_for_site(
     site_info.name = title_for_site(info, site_id);
     site_info.mediainfo = super::bdinfo_for_site(&site_info.mediainfo, site_id);
     let (mut fields, picked, mut notes) = build_upload_fields(&site_info, page, tags_wanted);
+    if site_id == "longpt" {
+        fill_longpt_quality_fields(&mut fields, page, &mut notes);
+    }
+    if site_id == "shuioudao" {
+        fill_shuioudao_subtitle(&mut fields, &site_info, &mut notes);
+    }
     if site_id == "audiences" {
         rewrite_audiences_mediainfo_tag(&mut fields);
     }
@@ -464,6 +470,48 @@ pub fn build_upload_fields_for_site(
         finalize_tjupt_fields(&mut fields, &site_info);
     }
     (fields, picked, notes)
+}
+
+/// LongPT 的媒介档把 HDTV 重编码归 `Encode`，不是 `HDTV`。
+/// 2026-12-11《伪装者》51992 被站点退审：标题检测媒介为 Encode、选择媒介为 HDTV。
+/// 只在标题明确带 HDTV、且表单确有 Encode 选项时改，其他媒介不动。
+fn fill_longpt_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
+    let name = field_lookup(fields, "name").unwrap_or_default();
+    if !name.to_ascii_lowercase().contains("hdtv") {
+        return;
+    }
+    if let Some((field, label)) = force_select_label(fields, page, "medium_sel", &["Encode"]) {
+        notes.push(format!(
+            "{field}：LongPT 把 HDTV 重编码归「{label}」，不选 HDTV"
+        ));
+    }
+}
+
+/// 水管站 AI 审种要求副标题必须带中文名。
+/// 2026-12-11《广告狂人》75027 被退：副标题缺少中文名。
+/// 只在副标题完全没有汉字时补，已有中文名（哪怕和英文名混排）不重复加。
+fn fill_shuioudao_subtitle(fields: &mut [Field], info: &ReleaseInfo, notes: &mut Vec<String>) {
+    let Some((field, current)) = fields.iter_mut().find(|(name, _)| name == "small_descr") else {
+        return;
+    };
+    if has_cjk(current) {
+        return;
+    }
+    let Some(cn_name) = main_title_names(info)
+        .into_iter()
+        .find(|name| has_cjk(name))
+    else {
+        return;
+    };
+    let original = current.trim().to_string();
+    *current = if original.is_empty() {
+        cn_name.clone()
+    } else {
+        format!("{cn_name} / {original}")
+    };
+    notes.push(format!(
+        "{field}：Shuioudao 要求副标题带中文名，补「{cn_name}」"
+    ));
 }
 
 /// 北洋园候选页的管理要求：副标题不再重复主标题已有的中英文名，

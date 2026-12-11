@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fix — LongPT 的 HDTV 重编码选 Encode，水管副标题补中文名（2026-12-11）
+
+- longpt 实测：[51992](https://longpt.org/details.php?id=51992)《伪装者》被站点自动审核退回“标题检测媒介为 Encode，选择媒介为 HDTV；标签错误：英字未选择”。`fill_longpt_quality_fields` 在标题明确带 `HDTV`、且表单有 `Encode` 选项时，把 `medium_sel` 从 HDTV 改成 Encode；站点对 HDTV 重编码的口径就是 Encode。
+- 水管 shuioudao 实测：[75027](https://sewerpt.com/details.php?id=75027)《广告狂人 S01-S07》被 AI 审种退回“副标题缺少中文名”。`fill_shuioudao_subtitle` 在副标题完全没有汉字时，从简介的译名/片名行取中文名，前缀成“中文名 / 原副标题”；已有中文名不重复加。
+- 门禁同步加 `G4 副标题中文名`：shuioudao 最终副标题没有汉字直接 Block，不再等站点退审才发现。
+- 三条单测覆盖：LongPT 的 HDTV→Encode、水管缺中文名时补、已有中文名时保持原样。
+- 两条已发种子已按同一规则手工修正：51992 补英字并把媒介改成 Encode，75027 补中文名后站点复查写“已修复，审核通过”。
+
 ### Fix — IMDb 判重纳入站点节奏并认出限流页（2026-12-11）
 
 - hdtime 实测：IMDb 区判重单独抓页面、不领检索预算，紧接的片名搜索被站点回“访问过于频繁”，预检永远停在判重。

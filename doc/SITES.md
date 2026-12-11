@@ -947,15 +947,21 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 | 站点 | 条目 | 结果 | 备注 |
 | --- | --- | --- | --- |
 | hdtime | [60448](https://hdtime.org/details.php?id=60448)《伪装者》 | 站上已有，已确认做种 | 预检按 IMDb/片名搜不到，上传回 `existed=1` 并给出 60448；详情页标题是站上旧写法 `The Disguiser Complete HDTV 1080p AAC x264-JING`，页面无“未审/禁止”标记。qB 里同 info hash `5175eed8…` 本来就挂着 hdtime tracker、`progress=1`、累计上传约 39 MB；`pull` 回填详情页 URL 后覆盖为 `seeding` |
-| longpt | [51990](https://longpt.org/details.php?id=51990)《迷失 S01-S06》 | 新发成功，等审核/做种确认 | 源 carpt 1328；27,728 片、574,627 字节，站点直接接受，没有触发片数上限；站点改写标题/hash（构造 `8d80729f…`、目标 `01395506…`），pieces 和文件清单一致后挂回；覆盖 `published_awaiting_review` |
-| longpt | [51992](https://longpt.org/details.php?id=51992)《伪装者》 | 新发成功，等审核/做种确认 | 源 cyanbug 109308；MediaInfo 由本地文件生成 4,202 字节；站点改写标题/hash（构造 `9c6ea950…`、目标 `68d44acf…`），pieces 和文件清单一致后挂回；覆盖 `published_awaiting_review` |
+| longpt | [51990](https://longpt.org/details.php?id=51990)《迷失 S01-S06》 | 已确认做种 | 源 carpt 1328；27,728 片、574,627 字节，站点直接接受，没有触发片数上限；站点改写标题/hash（构造 `8d80729f…`、目标 `01395506…`），pieces 和文件清单一致后挂回；回访 qB 校验 100%、tracker 已回包（做种 2 / 下载 4），站点同伴表看到账号，覆盖 `seeding` |
+| longpt | [51992](https://longpt.org/details.php?id=51992)《伪装者》 | 被站点退审，已修正，等重审 | 源 cyanbug 109308；MediaInfo 由本地文件生成 4,202 字节；站点改写标题/hash（构造 `9c6ea950…`、目标 `68d44acf…`），pieces 和文件清单一致后挂回。退审原因“标题检测媒介为 Encode，选择媒介为 HDTV；标签错误：英字未选择”，已把 `medium_sel[4]` 改成 Encode（7）、补英字（9），页面明写修改后自动进待审队列；旧退审横幅还在，覆盖保持 `published_review_rejected`，不重投 |
 | luckpt | 站上已有 [1898](https://pt.luckpt.de/details.php?id=1898) | 不是本账号的种子，未挂回 | 预检没命中，上传回 `existed=1`；详情页直接回“你没有该权限！”，说明这条是别人发布的重复种，不能下载、也不能记成自己的做种。覆盖保持 `manual_check_pending`，不重投 |
 | pthome | 站上已有同内容 | `existed` 回包没有详情页线索 | 上传直接回“该种子已存在！”，没有跳转 URL；本地旧格子是 `seeding`，按口径就是站上已发布，只是历史记录没存详情页链接。覆盖保持 `manual_check_pending`，不伪造链接 |
-| 水管 shuioudao | [75027](https://sewerpt.com/details.php?id=75027)《广告狂人 S01-S07》 | 新发成功，等审核/做种确认 | 源 1PTBA 5565；116.30GB / 107 文件；源种 4 MiB 分片、27,728 片、504,189 字节，站点直接接受；站点改写标题/hash（构造 `47981ead…`、目标 `0eaff9ce…`），pieces 和文件清单一致后挂回；qB 校验 100%，tracker 还没回包；覆盖 `published_awaiting_review` |
+| 水管 shuioudao | [75027](https://sewerpt.com/details.php?id=75027)《广告狂人 S01-S07》 | 审核通过，已确认做种 | 源 1PTBA 5565；116.30GB / 107 文件；源种 4 MiB 分片、27,728 片、504,189 字节，站点直接接受；站点改写标题/hash（构造 `47981ead…`、目标 `0eaff9ce…`），pieces 和文件清单一致后挂回。首次被 AI 审种退“副标题缺少中文名”，改成 `广告狂人 / Mad Men …` 后站点复查评论写“已修复，审核通过”；回访 qB 校验 100%、tracker 已回包，同伴表看到账号，覆盖 `seeding` |
 | 唐 PT tangpt | [77836](https://www.tangpt.top/details.php?id=77836)《人民的名义》 | 新发成功，等审核/做种确认 | 源 hdfans 133877；4K 60fps WEB-DL HEVC，55 集；MediaInfo 由本地文件生成 3,792 字节；站点改写标题/hash（构造 `83da28c1…`、目标 `404c1c1d…`），pieces 和文件清单一致后挂回；qB 校验 100%，tracker 还没回包；覆盖 `published_awaiting_review` |
 | 小豆芽 xdy | 同名《迷失 S01-S06》 | 上传回包中断，站内没搜到，待人工确认 | 预检通过后提交 `takeupload.php`，请求体发送阶段报 `receiver is gone`；按“上传 POST 中断不重投”处理，没有第二次 POST。随后按名称+总大小站内核对、以及 60 秒后重跑预检，目标站都还没搜到这条；覆盖 `posted_unresolved`，不重发，等站点侧确认或人工处理 |
+| 城市 13 city13 | [89165](https://13city.org/details.php?id=89165)《女权之声 Suffragette》 | 新发成功，等审核/做种确认 | 源 UBits 202105；Blu-ray AVC DTS-HD MA 5.1 DIY；上传回包 HTTP 200 未识别，按名称+总大小站内检索命中 89165，站点标题为 `Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies [免费]`；站点改写标题/hash（构造 `55a3ada0…`、目标 `9e399c5c…`），pieces 和文件清单一致后挂回；qB 校验 100%，tracker 还没回包；覆盖 `published_awaiting_review` |
+| 蟹黄堡 crabpt | [240242](https://crabpt.vip/details.php?id=240242)《伪装者》 | 本地已有同站种子，跳过上传，仍等审核 | 预检通过后真发，程序按本地同站覆盖记录直接跳过，没有第二次 POST；详情页 240242 仍在等审核，回访 6 条 crabpt 待审种子结论都没变。说明同一内容之前已发过，缺口判断正确，不需要再投 |
 
 **xdy 的 `receiver is gone` 怎么理解**：错误原文是 `send failed because receiver is gone`，发生在请求体还没发完的时候；按现有规则仍不重投，避免站点其实已经收下时再撞 `existed`。这次站内按名称+大小没定位到，说明更可能是真的没送出去；但结论只落到“未确认”，不猜成成功、也不立刻重发。
+
+**城市 13 的 HTTP 200 未识别回包**：上传页回的是普通页面、没有详情链接；程序没有记失败，按发布名 + 本地总大小检索到 89165，核对 pieces 和文件清单后挂回 qB。这条验证了“HTTP 200 认不出来时先站内核对”的路径。
+
+**LongPT 的英字标签可能按音轨语言判**：51992 的 MediaInfo 只有一条英语音轨（`Audio1-English`），没有 Text 字幕段；站点自动审核仍报“英字未选择”。这次按站点实际要求人工补了英字，并把媒介改成 Encode 后重审。程序暂未把“英语音轨”自动当成英字，避免给纯英语片误勾；后续 LongPT 再遇同类退审，按站点要求补，并把判据补进 `tags.rs` 的站点例外。
 
 **口径纠正与补链**：
 
