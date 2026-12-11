@@ -288,6 +288,16 @@ fn doctor_should_check(status: CoverageStatus, has_verify_hash: bool) -> bool {
     }
 }
 
+/// doctor 的一行结论：当前 tracker 状态在前，覆盖记录里的旧备注单独标出来。
+/// 旧备注可能是上一轮的结论，直接拼在状态后面会出现“已回包；还没回包”这种自相矛盾。
+fn doctor_detail(state: &str, note: &str) -> String {
+    if note.is_empty() {
+        state.to_string()
+    } else {
+        format!("{state}；旧备注：{}", note.replace('\n', " "))
+    }
+}
+
 pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     const WAKE_WINDOW_SECS: i64 = 3600;
     // 不走 connect_qb：它会先把“登录成功”打到 stdout，--json 时会把 JSON 弄脏。
@@ -336,20 +346,14 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     picks.sort_by(|a, b| a.0.cmp(&b.0));
     picks.dedup_by(|a, b| a.0 == b.0);
     picks.truncate(10);
-    let mut checks: Vec<(String, String, String, String)> = Vec::new();
+    let mut checks: Vec<(String, String, String, String, String)> = Vec::new();
     for (hash, name, site, note) in picks {
         let state = match qb.tracker_info(&hash) {
             Ok(infos) => bsend::qbittorrent::tracker_status_note(&infos),
             Err(e) => format!("查 tracker 失败：{e:#}"),
         };
-        // 备注里有换行，终端一行一条更好扫；过长截断，完整内容还在覆盖记录里。
-        // 当前 tracker 状态放最前，备注里的旧结论可能已经过时。
-        let detail = if note.is_empty() {
-            state
-        } else {
-            format!("{state}；{}", note.replace('\n', " "))
-        };
-        checks.push((hash, name, site, truncate_chars(&detail, 180)));
+        // 当前 tracker 状态放最前，旧备注单独交给展示层加“旧备注”前缀。
+        checks.push((hash, name, site, state, note));
     }
 
     if json {
@@ -362,12 +366,13 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             .collect();
         let checks_json: Vec<serde_json::Value> = checks
             .iter()
-            .map(|(hash, name, site, state)| {
+            .map(|(hash, name, site, state, note)| {
                 serde_json::json!({
                     "hash": hash,
                     "name": name,
                     "site": site,
                     "trackerState": state,
+                    "note": if note.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(note.clone()) },
                 })
             })
             .collect();
@@ -424,13 +429,14 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         println!("\n待核验种子：没有（覆盖记录里没有“校验中”或“候选待审”的格子）");
     } else {
         println!("\n待核验种子：{} 条（最多列 10 条）", checks.len());
-        for (hash, name, site, state) in &checks {
+        for (hash, name, site, state, note) in &checks {
+            let detail = truncate_chars(&doctor_detail(state, note), 180);
             println!(
                 "  {} {}（{}）：{}",
                 hash,
                 truncate_chars(name, 40),
                 site,
-                state
+                detail
             );
         }
     }
@@ -2582,6 +2588,22 @@ mod tests {
             "没挂回 qB 的待审种没有可查的目标 hash，不能拿别的种冒充"
         );
         assert!(!doctor_should_check(CoverageStatus::Seeding, true));
+    }
+
+    #[test]
+    fn doctor_detail_marks_stale_note_instead_of_appending_it() {
+        assert_eq!(
+            doctor_detail("tracker 已回包（做种 1 / 下载 0）", ""),
+            "tracker 已回包（做种 1 / 下载 0）"
+        );
+        assert_eq!(
+            doctor_detail("tracker 已回包（做种 1 / 下载 0）", "tracker 还没回包"),
+            "tracker 已回包（做种 1 / 下载 0）；旧备注：tracker 还没回包"
+        );
+        assert_eq!(
+            doctor_detail("tracker 还没回包", "看种子\n等下一轮回访"),
+            "tracker 还没回包；旧备注：看种子 等下一轮回访"
+        );
     }
 
     #[test]
