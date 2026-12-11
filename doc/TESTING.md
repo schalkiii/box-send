@@ -90,10 +90,10 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-11 第 50 轮核对）**：本机 `cargo test --workspace --exclude bsend-gui` 共 **976 条**全绿；按 GUI 22 条推算全 workspace 为 **998 条**，以 CI Windows runner 为准。
-（核心库 856、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-11 第 52 轮核对）**：本机 `cargo test --workspace` 共 **999 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
+（核心库 857、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
 CLI 38、`cli_smoke` 19、GUI 22）；Python **103 条**；`cargo fmt --all -- --check` 和
-`cargo clippy --workspace --all-targets -- -D warnings` 都通过。本机 GNU 工具链缺 `-lktmw32`，GUI 测试二进制链接不了，所以本机门禁跑 `cargo test --workspace --exclude bsend-gui`（976 条），推算全 workspace 998 条由 CI 的 Windows runner 覆盖。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
+`cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
 
