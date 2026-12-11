@@ -534,6 +534,15 @@ fn is_bluray_source(info: &ReleaseInfo) -> bool {
 /// 真蓝光原盘：标题/内容名要有 BD25/BD50/BDMV/ISO/原盘这类结构标记。
 /// 不能只看 `Bluray`：`Bluray x265` 是重编码，`Bluray` 只说明片源。
 fn is_bluray_disk(info: &ReleaseInfo) -> bool {
+    is_bluray_structure(info) && !title_hay(info).contains("diy")
+}
+
+/// 原盘 DIY：结构上仍是完整蓝光目录，但标题/副标题明确写了 DIY。
+fn is_bluray_diy(info: &ReleaseInfo) -> bool {
+    is_bluray_structure(info) && title_hay(info).contains("diy")
+}
+
+fn is_bluray_structure(info: &ReleaseInfo) -> bool {
     let h = title_hay(info);
     if [
         "remux", "bdrip", "brrip", "web-dl", "webrip", "x264", "x265", "h264", "h265", "hevc",
@@ -587,7 +596,7 @@ fn should_check(key: TagKey, info: &ReleaseInfo, labels: &BTreeSet<String>, site
         TagKey::Diy => title_hay(info).contains("diy"),
         TagKey::BluRay => is_bluray_source(info),
         TagKey::BluRayDisk => is_bluray_disk(info),
-        TagKey::BluRayDiy => is_bluray_disk(info) && title_hay(info).contains("diy"),
+        TagKey::BluRayDiy => is_bluray_diy(info),
         TagKey::UhdBluRay => is_uhd(info) && is_bluray_source(info),
         TagKey::WebDl => is_webdl(info),
         TagKey::MUhd => is_muhd(info),
@@ -904,6 +913,18 @@ Audio: English / DTS-HD Master Audio / 2.0 / 48 kHz / 24-bit";
             ..Default::default()
         };
         assert!(!is_bluray_disk(&remux), "Remux 不是原生原盘");
+
+        let diy = ReleaseInfo {
+            name: "Bitter Moon 1992 1080p Blu-ray AVC DTS-HD MA 2.0-DIY".into(),
+            subtitle: "[原盘DIY]".into(),
+            mediainfo: bdinfo.into(),
+            ..Default::default()
+        };
+        assert!(
+            !is_bluray_disk(&diy),
+            "DIY 不是原生原盘，不能拿原生原盘促销"
+        );
+        assert!(is_bluray_diy(&diy), "完整目录 + DIY 应勾原盘 DIY");
     }
 
     #[test]
