@@ -2,6 +2,15 @@
 
 版本以 git tag 为准（Rust workspace 当前 `0.2.1`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
 
+## [Unreleased]
+
+### Fix — audiences 判重改直接导航搜索页，不再被整页列表撑爆（2026-12-11）
+
+- 页面内 `fetch` 在没有 Turnstile token 时不会执行 `search`，站点返回整页种子列表（实测 1.26 MB、303 行）；Kimi WebBridge 把超长回包截断成“未知错误”，判重直接失败，还可能把列表误当搜索结果。
+- 改成用真实浏览器直接导航到带 `search=` 的结果页，再读 DOM；导航报 30 秒超时先按 `location.href` 和页面状态确认，不直接判失败。
+- 结果只保留含 `details.php?id=` 的行，最多 120 行/120000 字符；标题不含“搜索结果”且行数过多时明确报“没有进入结果页，先完成人机验证”，不再拿列表页当“没有命中”。
+- 新增 4 条单测覆盖列表页、验证码页、后台标签页、导航超时但结果页已打开；`cargo test -p bsend kimi` 9 条通过。
+
 ## [0.2.1] - 2026-12-10
 
 ### Fix — 按站点上限重建的种子能补挂，普通挂回仍拒绝分片不同（2026-12-10）

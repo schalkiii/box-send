@@ -205,14 +205,15 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 
 `scripts/edit-seed.py` 默认只读演练，`--apply` 才 POST；除指定字段外其余表单原样回填，避免误改分类/媒介/标签。`--processing` 改文件容器下拉，`--team` 改制作组下拉，`--append-image` 在简介末尾追加图片并跳过已有链接。北洋园编辑页的 `cname`/`ename`/`district` 由 JS 异步加载，脚本会先读 `showcategorydetail.php?torid=<id>` 回填；`--tjupt-finalize --mediainfo-file` 负责把 MediaInfo 放到首图前并去掉副标题重复片名。编辑已发布种子后，站点会重新进审核队列，是否通过以站点状态为准。
 
-### 5.5.2 站内判重：audiences 走 Kimi WebBridge（2026-11-25 起）
+### 5.5.2 站内判重：audiences 走 Kimi WebBridge（2026-11-25 起，2026-12-11 改导航）
 
 audiences 的 `torrents.php` 有 Cloudflare Turnstile，无头 HTTP 拿不到搜索结果，还可能把挑战页当成“站内没有”。这条路固定走 Kimi WebBridge：
 
-- 用用户已登录的真实浏览器打开 `{base}/torrents.php`，轮询 `input[name=cf-turnstile-response]`，最多 40 次、每 500ms；没有挑战区或 token 非空才算页面就绪。状态里同时读 `document.visibilityState` 和 `hasFocus`。
-- 就绪后用同源 `fetch(url, {credentials:'include'})` 抓带查询的搜索页，HTTP 非 200 或回包含“搜索人机验证未通过”直接报错。
+- 用用户已登录的真实浏览器打开 `{base}/torrents.php` 建标签页；页面有长连接，`navigate` 可能报 30 秒超时，但标签页其实已经打开，后续按 `location.href` 和 `document.visibilityState` 确认，不把导航超时直接判失败。
+- 搜索改为直接导航到带 `search=` 的结果页，再读页面 DOM。不要退回页面内 `fetch`：没有 Turnstile token 时站点会忽略 `search` 参数，返回整页种子列表（实测 1.26 MB、303 行），WebBridge 会把超长回包截断成“未知错误”，还可能把整页列表误当搜索结果。
+- 结果页只保留含 `details.php?id=` 的结果行，最多 120 行、120000 字符，再附 3000 字正文摘要；标题不含“搜索结果”且详情链接超过 120 行时，明确报“没有进入结果页，先完成人机验证”，不拿列表页当“没有命中”。
 - IMDb 区判重也走同一个浏览器抓取入口，不再单独发无头 HTTP 请求；否则挑战页会被误读成“没有 IMDb 命中”。
-- token 为空且页面 `visibilityState=hidden` 时，明确报“标签页在后台，Turnstile 不会生成验证框”，提示把标签页切到前台；不退回无头 HTTP、不盲发。2026-11-25 实测：Kimi 能选中已打开的 audiences 标签页，但 Edge 窗口最小化时页面一直是 hidden，显式 `turnstile.render` 也没有 token；把页面切到前台后重试。
+- 页面 `visibilityState=hidden` 时明确报“标签页在后台”，提示切到前台；不退回无头 HTTP、不盲发。2026-11-25 实测：Kimi 能选中已打开的 audiences 标签页，但 Edge 窗口最小化时页面一直是 hidden，显式 `turnstile.render` 也没有 token；把页面切到前台后重试。
 
 代码在 `kimi.rs` 和 `sites/nexusphp.rs` 的 `uses_kimi_search` / `fetch_search_html` / `search_sized_browser`；`KimiBrowser` 默认 `http://127.0.0.1:10086/command`，session 固定 `bsend-audiences`，可用 `KIMI_WEBBRIDGE_URL` 覆盖地址。
 
