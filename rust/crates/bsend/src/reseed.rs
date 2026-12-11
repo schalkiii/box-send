@@ -3890,7 +3890,13 @@ fn run_reseed_inner(
             }
         }
     } else {
-        match target_has_imdb(&rel.tgt, imdb_for_search, &rel.info.name, log) {
+        match target_has_imdb(
+            &rel.tgt,
+            imdb_for_search,
+            &rel.info.name,
+            Some(throttle),
+            log,
+        ) {
             Ok(Some(hit)) => Some(hit),
             Ok(None) => match rel.tgt.search_sized(
                 &rel.info.name,
@@ -5257,8 +5263,24 @@ fn push_target_torrent(
     // progress=1，就是已经在给目标站做种，不能误记成“跳过”。
     if matches!(qb.torrent_progress(&target_hash), Ok(Some(_))) {
         if let Some(prior) = prior_confirmed_status(index, &req.content_key, &req.target_site) {
+            // 以前只从 qB tracker 认出“在做种”，格子没有详情页；这次带着真实
+            // 详情页回来，必须补上，否则下次又只能拿到一条没有 URL 的结论。
+            let note = format!(
+                "此前已确认在目标站做种（{}）；本次拉回目标种补记详情页",
+                prior.label()
+            );
+            write_cell(
+                index,
+                &req.content_key,
+                &req.target_site,
+                prior,
+                Some(detail_url.to_string()),
+                &note,
+            );
+            set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
+            index.save()?;
             log(&format!(
-                "下载器里已有同 info hash 种子，且这条此前已确认在目标站做种（{}）；保留原结论，不降成同 hash 跳过",
+                "下载器里已有同 info hash 种子，且这条此前已确认在目标站做种（{}）；保留原结论并补详情页 {detail_url}",
                 prior.label()
             ));
             return Ok(prior);
@@ -5323,8 +5345,24 @@ fn push_target_torrent(
         // 同 hash：qB 不允许同 hash 两条；先看原种到底挂的是不是目标站，
         // 只挂目标站就是已在做种，只挂别站/没有 tracker 才是真没挂上。
         if let Some(prior) = prior_confirmed_status(index, &req.content_key, &req.target_site) {
+            // 以前只从 qB tracker 认出“在做种”，格子没有详情页；这次带着真实
+            // 详情页回来，必须补上，否则下次又只能拿到一条没有 URL 的结论。
+            let note = format!(
+                "此前已确认在目标站做种（{}）；本次拉回目标种补记详情页",
+                prior.label()
+            );
+            write_cell(
+                index,
+                &req.content_key,
+                &req.target_site,
+                prior,
+                Some(detail_url.to_string()),
+                &note,
+            );
+            set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
+            index.save()?;
             log(&format!(
-                "下载器里已有同 info hash 种子，且这条此前已确认在目标站做种（{}）；保留原结论，不降成同 hash 跳过",
+                "下载器里已有同 info hash 种子，且这条此前已确认在目标站做种（{}）；保留原结论并补详情页 {detail_url}",
                 prior.label()
             ));
             return Ok(prior);

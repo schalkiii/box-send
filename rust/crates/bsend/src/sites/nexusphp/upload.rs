@@ -16,6 +16,10 @@ pub(super) fn retryable_page_error(msg: &str) -> bool {
         "connection reset",
         "connection closed",
         "broken pipe",
+        // Windows 中文系统的系统错误原文：reqwest 不套英文短语时只给这一句。
+        // 2026-12-11 hdtime 抓上传表单实测，未命中这条会直接放弃本次预检。
+        "远程主机强迫关闭",
+        "现有的连接",
     ]
     .iter()
     .any(|m| lower.contains(m))
