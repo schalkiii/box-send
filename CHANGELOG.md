@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — baozi 超过 24,576 片时按 8 MiB 重建（2026-12-11）
+
+- baozi 真实上传《迷失 S01-S06》时回 `Too many pieces`：源种 27,728 片、574,634 字节，超过站点上限，上传没有成功。
+- `piece_limit_for_site` 把 `baozi` 加进 24,576 片上限名单；和 lajidui、tangpt 一样走 `rewrite_for_target_with_piece_rebuild`，按 8 MiB 重读本地文件、重算 pieces 后一次提交，不追加第二次 POST。
+- 新增 1 条单测断言 baozi 的上限；站点没公开具体数字，先按同类站保守值处理，重建后约 13,864 片，再用真实上传验证。
+
 ### Fix — audiences 判重先走 curl 直连，浏览器只做兜底（2026-12-11）
 
 - 保存的 Cookie 直连 `torrents.php?search=...` 能直接拿到结果页，不需要 Turnstile；此前所有搜索都强制走 Kimi，浏览器窗口一失焦就报“标签页在后台”，只读预检直接卡死。

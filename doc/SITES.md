@@ -176,7 +176,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | 站点 | 额外门禁 / 发前必查 | 适配经验（站点侧差异） |
 | --- | --- | --- |
 | audiences | 默认；判重必须走 Kimi WebBridge；User 等级提交进候选区，`G1 发布入口` 硬拦；合集只允许 Untouched 原盘，Encode/Remux/DIY/WEB-DL 合集由 `G4 合集规则` 硬拦 | Cloudflare Turnstile 只在页面可见时生成 iframe；后台标签页要报“标签页在后台”，不盲发，也不把验证页当“站内没有”。分类/质量下拉是 `ui-dropdown` 小部件，隐藏 input + `data-value` 选项已能解析。只读预览 `upload_preview.php` 已接进正式提交前：error 或候选区提示直接停，预览自身失败只记警告；2026-12-04 Poirot 回放返回候选区提示，随后该合集被管理员按“禁转合集”删除。MediaInfo 必须用 `[mediainfo]` 标签 |
-| baozi | 默认 | 常规 NexusPHP；tracker 别名已补，按 qB 覆盖真值核对 |
+| baozi | 默认；源种超过 24,576 片时按 8 MiB 重建后再传 | 常规 NexusPHP；tracker 别名已补，按 qB 覆盖真值核对。2026-12-11 实测 27,728 片的《迷失》被回 `Too many pieces`，已把站点加进片数上限名单 |
 | cangbao | 主标题禁中文；简介 BBCode；≥3 张可达图；链接 + MediaInfo | 死图先剪再计数；死图用 imgbox 重传，不要关图门禁。审核会在提交后再查一次图，2026-11-28 的《知否》《Quick Change》都是先因图拒绝、修图后同标题通过 |
 | dragonhd | 默认 | 上传表单没有“中字/国语/HDR10”复选框时，发布后人工补标签 |
 | hdfans | 默认 | 同 hash 必须查 qB：只挂 hdfans tracker、progress=1 才算做种，不能只看历史日志 |
@@ -765,7 +765,16 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 下载核对 | 站点 `.torrent` 297,368 字节；8,388,608 字节/片、13,864 片、134 文件、116,299,551,478 字节，`info.source` 与上传一致；hash `5954dc4eaa5025e84208bd23a2da6ba452f8baf3` |
 | qB 挂回 | 已加入 qB 5.3.0，保存路径 `J:\Download`，单 tracker；校验 100%，状态 `stalledUP`。2026-12-03 09:46 对这条大种子再跑一次强制校验时 qB 5.3.0 崩过一次，重启后 `.fastresume` 仍恢复到 100%；tracker 状态仍为 1（未回包），站点同伴表未确认，不能写“已做种” |
 
-**bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。`lajidui`、`tangpt` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 没有配片数上限，2026-12-10 直接接受 17,540 片的波洛合集，不能套这条重建逻辑。
+**bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。`lajidui`、`tangpt`、`baozi` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 没有配片数上限，2026-12-10 直接接受 17,540 片的波洛合集，不能套这条重建逻辑。
+
+### 2.26b 2026-12-11 baozi 27,728 片被拒，按 8 MiB 重建后发布
+
+| 种子 | 源 | 结果 | 详情页 |
+| --- | --- | --- | --- |
+| 迷失 S01-S06 | carpt `1328`，27,728 片 | 首次原样提交被 `Too many pieces` 拒绝；把 baozi 加进 24,576 片上限名单后，按 8 MiB 重建为 13,864 片、297,354 字节，新 hash `4fa2fd74b49b`，站点改写后目标 hash `5a211242b617` | [86447](https://p.t-baozi.cc/details.php?id=86447) |
+| 人民的名义 S01 4K | hdfans `133877`，源种 464,615 字节 | 源片数未超上限，原样改写后直接发布；站点改写标题和 `info.source`，目标 hash `c2eb1128e35a` | [86449](https://p.t-baozi.cc/details.php?id=86449) |
+
+两条都显示“未审”，qB 均校验到 100%、状态 `stalledUP`；到 2026-12-11 16:10 为止 baozi tracker 仍为状态 1（未回包），不能写“已确认做种”。第一条证明 8 MiB 重建路径在 baozi 可用，第二条证明未超限的正常路径没有副作用。
 
 ### 2.27 2026-12-05 北洋园候选入口与青蛙退审修正
 
@@ -1108,7 +1117,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 代理可达、等发布窗口 | gtk | 配该站 `overrides.proxy` 后走代理链路可达；波洛合集站内真重复不重发，知否字段补齐但 User 等级限周六 12:00–周日 23:59 发布，等窗口；站内已有 5 个其他版本知否，有判重风险 | 已临时加进 `autoReseedSites`，窗口内再发，见 2.9 |
 | 特定种子/入口被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换该入口允许的客户端前只记 `published_awaiting_review`/`published_checking_seed` |
 | 缺媒介档 | tey | 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 或 Encode；两条 Blu-ray 草稿被 G2 阻断 | 不硬选 WEB-DL，换站内真有对应媒介的内容再发；2026-12-05 已改发 WEB-DL《Liar Game》，站内 630，等审核/做种确认 |
-| 上传被站点限制 | muxuege、lajidui | 旧记录里 muxuege 大合集回 `Too many pieces`；2026-12-10 实测 294.27GB / 17,540 片 / 371,620 字节和 116.30GB / 27,728 片 / 504,190 字节都被接受 | 不再把 muxuege 当“只能换小种”；lajidui 仍按 24,576 片上限走 8 MiB 重建，muxuege 当前按源种原样提交，若站点再回超限再按实测分片重建 |
+| 上传被站点限制 | muxuege、lajidui、tangpt、baozi | 旧记录里 muxuege 大合集回 `Too many pieces`；2026-12-10 实测 294.27GB / 17,540 片 / 371,620 字节和 116.30GB / 27,728 片 / 504,190 字节都被接受。lajidui、tangpt 的 27,728 片被拒；baozi 2026-12-11 同样 27,728 片被拒 | 不再把 muxuege 当“只能换小种”；muxuege 当前按源种原样提交。lajidui、tangpt、baozi 按 24,576 片上限走 8 MiB 重建，重建后约 13,864 片 |
 | 上传 POST 403 | xingyunge | 2026-12-02 上传页 GET 200、`takeupload.php` POST 403；2026-12-10 复测同一流程成功发布 [193856](https://pt.xingyungept.org/details.php?id=193856)，403 没有复现 | 旧 403 只作历史记录，不再作为站点级阻断；后续遇到再按 WAF/频率限制单独排查 |
 
 ## 5. 已确认关站的站
