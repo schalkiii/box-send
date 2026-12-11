@@ -267,6 +267,113 @@ pub struct OtherVersions {
     pub note: Option<String>,
 }
 
+/// audiences 搜索页先直连，直连拿不到结果页再转真实浏览器。
+///
+/// 2026-12-11 实测：保存的 Cookie 直连 `torrents.php?search=...` 返回完整结果表
+/// （`id="torrenttable"`；零结果时也可能只有“没有种子”提示），不需要 Turnstile；
+/// 此前所有搜索都走 Kimi，浏览器窗口一失焦就报“标签页在后台”，把只读预检卡死。
+/// 这里把直连作为首选通道，只有遇到人机验证页/登录页/非结果页才启动 Kimi。
+struct AudiencesSearch<'a> {
+    site: &'a NexusPhp,
+    kimi: Option<crate::kimi::KimiBrowser>,
+    warned: bool,
+}
+
+impl<'a> AudiencesSearch<'a> {
+    fn new(site: &'a NexusPhp) -> Self {
+        Self {
+            site,
+            kimi: None,
+            warned: false,
+        }
+    }
+
+    /// 直连搜索优先用系统 curl：同一份 Cookie、同一个 UA，curl 的 TLS 指纹能过
+    /// audiences 的 Cloudflare，reqwest/rustls 会被挡成挑战页（2026-12-11 实测）。
+    /// 站点本身配了 useCurl 时走站点统一通道；curl 不可用再退回 reqwest。
+    fn direct_fetch(&self, url: &str) -> Result<String> {
+        if self.site.use_curl {
+            return self.site.fetch_html(url, self.site.base.as_str());
+        }
+        match self.site.fetch_raw_via_curl(url, self.site.base.as_str()) {
+            Ok((200, body, _)) => Ok(body),
+            Ok((status, body, _)) => {
+                let head: String = body.chars().take(120).collect();
+                Err(anyhow!("HTTP {status} 抓页面 {url}：{head}"))
+            }
+            Err(curl_err) => self
+                .site
+                .fetch_html(url, self.site.base.as_str())
+                .with_context(|| format!("curl 直连失败：{curl_err:#}")),
+        }
+    }
+
+    fn fetch(&mut self, url: &str) -> Result<String> {
+        match self.direct_fetch(url) {
+            Ok(html) if audiences_search_page_ok(&html) => return Ok(html),
+            Ok(html) => {
+                if !self.warned {
+                    eprintln!(
+                        "audiences 直连搜索没拿到结果页（标题“{}”，{} 字节），改走真实浏览器",
+                        page_title(&html),
+                        html.len()
+                    );
+                    self.warned = true;
+                }
+            }
+            Err(e) => {
+                if !self.warned {
+                    eprintln!("audiences 直连搜索失败，改走真实浏览器：{e:#}");
+                    self.warned = true;
+                }
+            }
+        }
+        if self.kimi.is_none() {
+            let kimi = crate::kimi::KimiBrowser::new("bsend-audiences")?;
+            kimi.prepare_search_page(self.site.base.as_str())?;
+            self.kimi = Some(kimi);
+        }
+        self.kimi
+            .as_ref()
+            .expect("Kimi 已在上面初始化")
+            .fetch_search_html(url)
+    }
+}
+
+/// 从 HTML 里取 `<title>` 的纯文本，只用于日志；取不到返回空串。
+fn page_title(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let Some(start) = lower.find("<title>") else {
+        return String::new();
+    };
+    let rest = &html[start + "<title>".len()..];
+    let end = rest
+        .to_ascii_lowercase()
+        .find("</title>")
+        .unwrap_or(rest.len());
+    rest[..end].trim().to_string()
+}
+
+/// 直连拿到的页面是不是可用的搜索结果页。
+/// 零结果有两种版式：带 `torrenttable` 表头，或只写“没有种子”没有表；
+/// 两种都算“查过了、站内没有”，不能因为没有详情链接就当成挑战页。
+/// 人机验证页、Cloudflare 挑战页、登录页标题都不是“搜索结果”，必须转浏览器。
+fn audiences_search_page_ok(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    if lower.contains("搜索人机验证未通过")
+        || lower.contains("just a moment")
+        || lower.contains("cf-chl")
+        || lower.contains("challenge-platform")
+    {
+        return false;
+    }
+    let title = page_title(html);
+    let is_search_page = title.contains("搜索结果") || title.contains("搜索結果");
+    let has_table = html.contains("id=\"torrenttable\"") || html.contains("id='torrenttable'");
+    let has_no_result = NO_RESULT_MARKERS.iter().any(|m| html.contains(m));
+    is_search_page && (has_table || has_no_result)
+}
+
 impl NexusPhp {
     pub fn new(
         site_id: &str,
@@ -508,14 +615,12 @@ impl NexusPhp {
         Ok((status, body, final_url))
     }
 
-    /// 搜索页抓取：audiences 走 Kimi 真浏览器；其他站仍用带 cookie 的 HTTP。
-    /// 搜 IMDb 区的判重也走这里，避免 `target_has_imdb` 单独发无头请求被 Turnstile
-    /// 静默返回挑战页，把“验证未通过”误当成“站内没有”。
+    /// 搜索页抓取：audiences 先直连，直连被 Turnstile/登录墙挡住时才走 Kimi 真浏览器；
+    /// 其他站仍用带 cookie 的 HTTP。搜 IMDb 区的判重也走这里，避免 `target_has_imdb`
+    /// 单独发无头请求被 Turnstile 静默返回挑战页，把“验证未通过”误当成“站内没有”。
     pub fn fetch_search_html(&self, url: &str) -> Result<String> {
         if self.uses_kimi_search() {
-            let kimi = crate::kimi::KimiBrowser::new("bsend-audiences")?;
-            kimi.prepare_search_page(self.base.as_str())?;
-            return kimi.fetch_search_html(url);
+            return AudiencesSearch::new(self).fetch(url);
         }
         self.fetch_html(url, self.base.as_str())
     }
@@ -771,6 +876,7 @@ impl NexusPhp {
         let mut versions: Vec<SearchHit> = Vec::new();
         let mut same_size: Vec<SearchHit> = Vec::new();
         let mut seen_hits: HashSet<String> = HashSet::new();
+        let mut audience = self.uses_kimi_search().then(|| AudiencesSearch::new(self));
         for (q, source_name) in &queries {
             if !gate() {
                 return OtherVersions {
@@ -781,13 +887,8 @@ impl NexusPhp {
                 };
             }
             let url = self.build_search_url(&tmpl, q, "");
-            let fetched: Result<(u16, String)> = if self.uses_kimi_search() {
-                (|| {
-                    let kimi = crate::kimi::KimiBrowser::new("bsend-audiences")?;
-                    kimi.prepare_search_page(self.base.as_str())?;
-                    let html = kimi.fetch_search_html(&url)?;
-                    Ok((200, html))
-                })()
+            let fetched: Result<(u16, String)> = if let Some(search) = audience.as_mut() {
+                search.fetch(&url).map(|html| (200, html))
             } else {
                 retry_fetch(&url, &mut |u: &str| self.fetch_search_page(u))
             };
@@ -845,10 +946,8 @@ impl NexusPhp {
         }
     }
 
-    /// audiences 的搜索页挂了 Cloudflare Turnstile，HTTP 脚本请求会被判“搜索人机验证
-    /// 未通过”。改走 Kimi WebBridge 的真实浏览器：直接导航到搜索结果页再读 DOM，
-    /// 不在页面内 `fetch`（没有 token 时站点会返回整页列表，桥会截断成“未知错误”）。
-    /// 人机验证仍需用户在浏览器里点一次。
+    /// audiences 的搜索页挂了 Cloudflare Turnstile。保存的 Cookie 直连通常能直接拿到
+    /// 结果表；只有直连被挑战页/登录页挡住时才启动 Kimi 真浏览器。
     fn search_sized_browser(
         &self,
         name: &str,
@@ -858,10 +957,9 @@ impl NexusPhp {
         expected_size: Option<i64>,
         gate: &mut dyn FnMut() -> bool,
     ) -> Result<SearchOutcome> {
-        let kimi = crate::kimi::KimiBrowser::new("bsend-audiences")?;
-        kimi.prepare_search_page(self.base.as_str())?;
+        let mut search = AudiencesSearch::new(self);
         self.search_sized_with(name, subtitle, relaxed, imdb, expected_size, gate, |url| {
-            let html = kimi.fetch_search_html(url)?;
+            let html = search.fetch(url)?;
             Ok((200, html))
         })
     }
@@ -1487,6 +1585,36 @@ mod tests {
         assert!(a.uses_kimi_search());
         let b = NexusPhp::new("luckpt", "LuckPT", "https://pt.luckpt.de/", None, None).unwrap();
         assert!(!b.uses_kimi_search());
+    }
+
+    #[test]
+    fn audiences_direct_search_accepts_result_table_with_zero_rows() {
+        // 零结果页有两种版式：带 torrenttable 表头，或只写“没有种子”没有表；
+        // 两种都算“查过了、站内没有”，不能因为没有详情链接就当成挑战页。
+        let zero = r#"<title>Audiences :: 搜索结果 - tt0411008</title>
+            <table class="torrents" id="torrenttable"><tr id="torrenttable-head"></tr></table>"#;
+        assert!(audiences_search_page_ok(zero));
+
+        let zero_no_table = r#"<title>Audiences :: 搜索结果 - Lost S01-S06</title>
+            <div class="notice">没有种子</div>"#;
+        assert!(audiences_search_page_ok(zero_no_table));
+
+        let hit = r#"<title>Audiences :: 搜索结果 - tt0411008</title>
+            <table id='torrenttable'><tr><td><a href="details.php?id=7696">x</a></td></tr></table>"#;
+        assert!(audiences_search_page_ok(hit));
+    }
+
+    #[test]
+    fn audiences_direct_search_rejects_captcha_and_login_pages() {
+        for html in [
+            r#"<title>Audiences :: 搜索结果</title><div>搜索人机验证未通过</div>"#,
+            r#"<title>Just a moment...</title><div id="cf-chl-widget"></div>"#,
+            r#"<title>登录</title><form action="login.php"></form>"#,
+            // 标题像结果页但没有结果表也没有“没有种子”，仍然不能当成零结果。
+            r#"<title>Audiences :: 搜索结果</title><div>请登录后继续</div>"#,
+        ] {
+            assert!(!audiences_search_page_ok(html), "{html}");
+        }
     }
 
     #[test]
