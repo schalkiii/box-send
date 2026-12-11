@@ -177,7 +177,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | --- | --- | --- |
 | audiences | 默认；判重必须走 Kimi WebBridge；User 等级提交进候选区，`G1 发布入口` 硬拦；合集只允许 Untouched 原盘，Encode/Remux/DIY/WEB-DL 合集由 `G4 合集规则` 硬拦 | Cloudflare Turnstile 只在页面可见时生成 iframe；后台标签页要报“标签页在后台”，不盲发，也不把验证页当“站内没有”。分类/质量下拉是 `ui-dropdown` 小部件，隐藏 input + `data-value` 选项已能解析。只读预览 `upload_preview.php` 已接进正式提交前：error 或候选区提示直接停，预览自身失败只记警告；2026-12-04 Poirot 回放返回候选区提示，随后该合集被管理员按“禁转合集”删除。MediaInfo 必须用 `[mediainfo]` 标签 |
 | baozi | 默认；源种超过 24,576 片时按 8 MiB 重建后再传 | 常规 NexusPHP；tracker 别名已补，按 qB 覆盖真值核对。2026-12-11 实测 27,728 片的《迷失》被回 `Too many pieces`，已把站点加进片数上限名单 |
-| cangbao | 主标题禁中文；简介 BBCode；≥3 张可达图；链接 + MediaInfo | 死图先剪再计数；死图用 imgbox 重传，不要关图门禁。审核会在提交后再查一次图，2026-11-28 的《知否》《Quick Change》都是先因图拒绝、修图后同标题通过 |
+| cangbao | 主标题禁中文；简介 BBCode；≥3 张可达图；链接 + MediaInfo | 死图先剪再计数；死图用 imgbox 重传，不要关图门禁。审核会在提交后再查一次图，2026-11-28 的《知否》《Quick Change》都是先因图拒绝、修图后同标题通过。2026-12-11 实测 27,728 片 / 504,186 字节直接接受，不需要把 cangbao 加进片数上限名单 |
 | dragonhd | 默认 | 上传表单没有“中字/国语/HDR10”复选框时，发布后人工补标签 |
 | hdfans | 默认 | 同 hash 必须查 qB：只挂 hdfans tracker、progress=1 才算做种，不能只看历史日志 |
 | hdtime | 默认 | 上传表单没有分辨率下拉，不要硬找分辨率字段 |
@@ -776,6 +776,15 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 两条都显示“未审”，qB 均校验到 100%、状态 `stalledUP`；到 2026-12-11 16:10 为止 baozi tracker 仍为状态 1（未回包），不能写“已确认做种”。第一条证明 8 MiB 重建路径在 baozi 可用，第二条证明未超限的正常路径没有副作用。
 
+### 2.26c 2026-12-11 cangbao 接受 27,728 片，连发两条待审
+
+| 种子 | 源 | 结果 | 详情页 |
+| --- | --- | --- | --- |
+| 广告狂人 S01-S07 | ptba `5565`，27,728 片、504,186 字节 | 原样改写后直接发布，站点未回 `Too many pieces`；cangbao 当前不需要加片数上限 | [44805](https://cangbao.ge/details.php?id=44805) |
+| 弥留之国的爱丽丝 S01 4K | hdfans `19025` | 第一次真发在 IMDb 判重时被远端断开（`10054`），程序拒绝在未确认重复的情况下上传；等 60 秒重试成功，站点改写标题和 `info.source`，目标 hash `697b6c569117` | [44806](https://cangbao.ge/details.php?id=44806) |
+
+两条页面都还标“未审”，qB 都是 100% / `stalledUP`，cangbao tracker 也是状态 1（未回包）。同一天已发 2 条，按保守上限停手，不再发第 3 条；配置里 cangbao 没写 `dailyLimit`，这次按 2 条处理。
+
 ### 2.27 2026-12-05 北洋园候选入口与青蛙退审修正
 
 **北洋园**：652794 是普通 `upload.php` → `takeupload.php` 提交后，站点按该分类现存种子数已≥3 直接放行；654512 也是普通上传，提交时剧集类现存只有 1 个，站点按“每类前 3 个种子需经候选区”自动放进候选区，不是走 `offers.php`。显式候选入口是 `offers.php` → `upload.php?isoffer=1`（表单 action `takeupload.php?isoffer=1`，页面标题“添加候选”，没有 `waitcheck`）；程序已接入 `--candidate --yes`，尚未在站上真实提交候选。
@@ -1008,7 +1017,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | aling | 爱玲 | pt.aling.de | NexusPHP | 是 | — | — | fail | 抓目标站上传表单失败: HTTP 500 抓页面 https://pt.aling.de/upload.php： | 未测 | 1 | 2026-11-27 两次真实浏览器复核：首页/登录页/上传页全 HTTP ERROR 500；`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站两百多毫秒就报错，不是边缘排队超时也不是 WAF；已移出白名单，待站点恢复后复测，见 2.9 |
 | audiences | 观众 | audiences.me | NexusPHP | 是 | — | — | ok |  | unsupported | 6 | 2026-12-04 复核：上传页 `form#compose`、`takeupload.php`、`input type=file name=file` 都在，静态字段 17 个；分类/媒介/编码/音频/分辨率是 `ui-dropdown` 小部件（隐藏 input + `data-value` 选项），旧解析只读 `<select>` 导致全是 0，现已接进 `reseed/form.rs` 解析器。`formcheck --sites audiences` 得到 17 字段、8 下拉，选中“剧集/HDTV/H.264(AVC)/AAC/1080p”。判重仍要走 Kimi WebBridge 真实浏览器前台 Turnstile；当前账号 `Schalkiii`、UID 19325、等级 User，页面明写“提交会进入候选区等待审核”。普通模式 `G1 发布入口` 仍 Block；`reseed --candidate --yes` 已真实提交 Poirot 候选 [753959](https://audiences.me/details.php?id=753959)，随后被管理员以“禁转合集”删除，覆盖 `gone_from_site`；站规只允许 Untouched 原盘合集，Encode/Remux/DIY/WEB-DL 合集由 `G4 合集规则` 硬拦；未改白名单。旧结论“自定义 JS 表单、静态解析不到可提交结构”作废 |
 | baozi | 包子 | p.t-baozi.cc | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 |  |
-| cangbao | 藏宝阁 | cangbao.ge | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 43994 图片死链已修。两次核对说法不一致，分别记录：2026-11-24 回访时详情页审核图标标 `title="通过"`；2026-11-26 复核页面仍标“未审”，qB 已 100% 做种。当前以 11-26 页面标记为准，11-24 的“通过”不作定论，待下次回访再确认。另：[44189](https://cangbao.ge/details.php?id=44189) 是《知否》本条，11-26 回访判定干净、`reseeded` 已做种，见 2.6；[43994](https://cangbao.ge/details.php?id=43994) 是《Quick Change》本条。**2026-11-28 收件箱**：58106《知否》因“简介图片 1/3 无法访问”拒绝，58117 同标题 1 天 12 时前通过；58042/58048《Quick Change》因缺媒介/分辨率/图片和图片全失效拒绝，58072 同标题 3 天 11 时前通过。两条都是先拒后过，当前无遗留；审核会再查一次图。**2026-11-28 发后自检**：新种详情页抓下来后会再解析简介并逐图探测，打不开的图在发后警告里点名数量；只警告、不改状态、不自动换图，也没有 10 分钟定时器。对应详情：[44189](https://cangbao.ge/details.php?id=44189) 是《知否》本条，[43994](https://cangbao.ge/details.php?id=43994) 是《Quick Change》本条。 |
+| cangbao | 藏宝阁 | cangbao.ge | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 43994 图片死链已修。两次核对说法不一致，分别记录：2026-11-24 回访时详情页审核图标标 `title="通过"`；2026-11-26 复核页面仍标“未审”，qB 已 100% 做种。当前以 11-26 页面标记为准，11-24 的“通过”不作定论，待下次回访再确认。另：[44189](https://cangbao.ge/details.php?id=44189) 是《知否》本条，11-26 回访判定干净、`reseeded` 已做种，见 2.6；[43994](https://cangbao.ge/details.php?id=43994) 是《Quick Change》本条。**2026-11-28 收件箱**：58106《知否》因“简介图片 1/3 无法访问”拒绝，58117 同标题 1 天 12 时前通过；58042/58048《Quick Change》因缺媒介/分辨率/图片和图片全失效拒绝，58072 同标题 3 天 11 时前通过。两条都是先拒后过，当前无遗留；审核会再查一次图。**2026-11-28 发后自检**：新种详情页抓下来后会再解析简介并逐图探测，打不开的图在发后警告里点名数量；只警告、不改状态、不自动换图，也没有 10 分钟定时器。**2026-12-11 实测**：27,728 片 / 504,186 字节的《广告狂人》直接接受，不需要片数重建；同天发布 [44805](https://cangbao.ge/details.php?id=44805)、[44806](https://cangbao.ge/details.php?id=44806)，两条都待审，tracker 未回包。 |
 | city13 | 13City | 13city.org | NexusPHP | 是 | — | — | ok | processing_sel[4] 未选 | ok | 1 | 2026-11-27 实发 88464（《波洛合集》，源 carpt 532），已发布并挂回 qB 校验 100%；`tracker.13city.org` 先 `status=1`，恢复 qB 诊断配置后变 `status=4`（stream truncated）；17:50 站点页出现自己 1 个做种者、上传 70.08 MB、45 KB/s、连接 30:24，按人工证据判已做种，见 2.10。晚场再发 88467（《伪装者》，源 hdsky 27637），已挂回 100%；19:52 tracker 转为 `status=2`、上传 71.1 MB、2 个下载者，实际做种已确认；站点页 20:00 仍标“未审”，见 2.11 |
 | crabpt | 蟹黄堡 | crabpt.vip | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-23 已实发 240242，`732e…`；此前候选源站 hdfans 502，被失败冷却挡住，改选 hdsky 源后成功；站点改写 hash，已加入白名单，挂回校验 100%；2026-11-24 晚《伪装者》简介 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图） |
 | cspt | 财神 | cspt.top | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 5 | 2026-11-23 已实发 259870，`cf56…`；tracker 在 `tracker.cspt.cc`，已补别名；站点改写 hash，挂回校验 100%。**2026-11-26 复核：当天 4 条审计都是“该账号无发布权限”**；**2026-11-28 晚复核：收件箱 211299/211298 只是《The Disguiser 1080p HDTV》和《知否》两条种子审核通过，不代表上传权限恢复；带登录态访问 `upload.php` 仍回“你没有发布种子的权限，普通会员请到候选区提交”**。结构门禁已补：MediaInfo 独立栏、简介不带 MediaInfo、图片不包 `[url]`、1 张海报 + 3 张截图。259870 仍是旧重复草稿、页面 `(禁止)`，正确合集 `Mad Men S01-S07` 已另发，不编辑成第二条重复。 |
