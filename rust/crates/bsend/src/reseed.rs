@@ -4773,7 +4773,8 @@ fn run_reseed_inner(
             break;
         }
         log(&format!(
-            "上传已成功，站点种子还拿不到；{} 秒后再试（第 {pull_round}/{POST_UPLOAD_PULL_ATTEMPTS} 轮）",
+            "{}，站点种子还拿不到；{} 秒后再试（第 {pull_round}/{POST_UPLOAD_PULL_ATTEMPTS} 轮）",
+            upload_wait_note(detail_url.is_some() || up.detail_url.is_some()),
             POST_UPLOAD_PULL_INTERVAL_SEC
         ));
         thread::sleep(Duration::from_secs(POST_UPLOAD_PULL_INTERVAL_SEC));
@@ -5098,6 +5099,16 @@ pub(crate) fn set_verify_hash(index: &mut ContentIndex, key: &str, site: &str, h
         if let Some(c) = e.coverage.get_mut(site) {
             c.verify_hash = Some(hash.to_string());
         }
+    }
+}
+
+/// 发后重试下载站点种子时，日志要先说清上传到底有没有回详情页。
+/// 回包中断、还没确认收没收到时写“上传已成功”是假话，会让人误以为站点已经发出来了。
+fn upload_wait_note(has_detail: bool) -> &'static str {
+    if has_detail {
+        "上传已返回详情页"
+    } else {
+        "上传回包还没确认"
     }
 }
 

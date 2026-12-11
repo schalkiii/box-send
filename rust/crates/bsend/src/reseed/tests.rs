@@ -8605,3 +8605,9 @@ fn hidden_mode_rows_are_not_counted_as_gaps() {
         d.notes
     );
 }
+
+#[test]
+fn upload_wait_note_distinguishes_confirmed_and_unconfirmed_uploads() {
+    assert_eq!(upload_wait_note(true), "上传已返回详情页");
+    assert_eq!(upload_wait_note(false), "上传回包还没确认");
+}
