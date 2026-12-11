@@ -38,5 +38,40 @@ class FitUploadSizeTest(unittest.TestCase):
             self.assertIn("--shrink-oversize", str(raised.exception))
 
 
+class ResolveTargetContentsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.idx = {
+            "contents": {
+                "m:a": {"name": "白色巨塔 第一季"},
+                "m:b": {"name": "白色巨塔 第二季"},
+                "m:c": {"name": "别的剧"},
+            }
+        }
+
+    def test_for_name_alone_picks_first_match_as_primary(self) -> None:
+        content, targets = seed_images.resolve_target_contents(
+            "", [], "白色巨塔", self.idx
+        )
+        self.assertEqual(content, "m:a")
+        self.assertEqual(targets, ["m:a", "m:b"])
+
+    def test_content_and_for_name_dedupe_without_losing_order(self) -> None:
+        content, targets = seed_images.resolve_target_contents(
+            "m:b", ["m:c"], "白色巨塔", self.idx
+        )
+        self.assertEqual(content, "m:b")
+        self.assertEqual(targets, ["m:b", "m:c", "m:a"])
+
+    def test_for_name_without_match_is_an_error(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            seed_images.resolve_target_contents("", [], "不存在", self.idx)
+        self.assertIn("没有名字含", str(raised.exception))
+
+    def test_no_content_and_no_for_name_is_an_error(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            seed_images.resolve_target_contents("", [], "", self.idx)
+        self.assertIn("--for-name", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

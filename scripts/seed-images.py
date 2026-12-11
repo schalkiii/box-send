@@ -529,6 +529,33 @@ def resolve_content_key(source_url: str) -> str:
     raise SystemExit("在审计/转种日志里找不到这个详情 URL 对应的内容键；请直接传 --content")
 
 
+def resolve_target_contents(
+    content: str,
+    also_content: list[str],
+    for_name: str,
+    idx: dict,
+) -> tuple[str, list[str]]:
+    """把 --content / --also-content / --for-name 合成一个去重后的目标键列表。
+    返回 (主内容键, 目标键列表)；只给 --for-name 时，用第一个匹配键做 qB 视频查找。
+    """
+    targets: list[str] = [content] if content else []
+    targets.extend(also_content)
+    if for_name:
+        matched = [
+            key
+            for key, entry in (idx.get("contents") or {}).items()
+            if for_name in str(entry.get("name", ""))
+        ]
+        if not matched:
+            raise SystemExit(f"coverage.json 里没有名字含「{for_name}」的内容键")
+        if not content:
+            content = matched[0]
+        targets.extend(matched)
+    if not content:
+        raise SystemExit("必须给 --content、--find-url 或 --for-name")
+    return content, list(dict.fromkeys(targets))
+
+
 def qb_videos(content_key: str) -> list[Path]:
     """从 qB 里找该内容键对应的全部视频文件（取一个已完成的种子）。"""
     cfg = json.loads((BASE / "boxsend.json").read_text(encoding="utf-8"))["downloader"]
@@ -726,24 +753,16 @@ def main() -> int:
         raise SystemExit("--upload-cache-days 不能是负数")
 
     content = args.content or (resolve_content_key(args.find_url) if args.find_url else "")
-    if not content:
-        raise SystemExit("必须给 --content 或 --find-url")
-    targets = [content, *args.also_content]
+    idx = {}
     if args.for_name:
         idx_path = BASE / "coverage.json"
         try:
             idx = json.loads(idx_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise SystemExit(f"读不了 {idx_path}：{exc}") from exc
-        matched = [
-            key
-            for key, entry in (idx.get("contents") or {}).items()
-            if args.for_name in str(entry.get("name", ""))
-        ]
-        if not matched:
-            raise SystemExit(f"coverage.json 里没有名字含「{args.for_name}」的内容键")
-        targets.extend(matched)
-    targets = list(dict.fromkeys(targets))
+    content, targets = resolve_target_contents(
+        content, args.also_content, args.for_name or "", idx
+    )
 
     explicit = bool(args.video)
     videos = [Path(v) for v in args.video] if args.video else qb_videos(content)
