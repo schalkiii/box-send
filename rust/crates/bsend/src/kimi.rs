@@ -2,11 +2,12 @@
 //!
 //! 大部分 PT 站可以直接用带 cookie 的 HTTP 请求检索；audiences 的检索页额外挂了
 //! Cloudflare Turnstile，脚本请求会被判“搜索人机验证未通过”。这里改成驱动用户
-//! 已经登录的真实 Chrome：先打开站点种子列表页，等页面拿到 Turnstile token，再在
-//! 同源页面里 `fetch` 搜索 URL。这样请求带的是真实浏览器的登录态和验证结果。
+//! 已经登录的真实浏览器：直接打开搜索 URL，再读结果页 DOM。这样搜索由浏览器自己
+//! 发起，带的是真实登录态和 Turnstile 结果。
 //!
-//! 人机验证本身仍由用户在浏览器里完成一次；daemon 不可用或 token 一直为空时
-//! 返回明确错误，不伪造“站内没有”。
+//! 不要退回页面内 `fetch`：没有 token 时站点会忽略 search 参数，返回整页种子列表，
+//! 响应能到 1 MB 以上，WebBridge 会截断成“未知错误”，还可能把整页列表误当搜索结果。
+//! daemon 不可用、页面没进结果页或标签页在后台时返回明确错误，不伪造“站内没有”。
 
 use std::thread::sleep;
 use std::time::Duration;
@@ -92,51 +93,36 @@ impl KimiBrowser {
             .and_then(|t| t.get("url").and_then(|v| v.as_str()).map(str::to_string))
     }
 
-    /// 打开站点种子列表页，等待 Cloudflare Turnstile token 就绪。
-    /// 验证码本身不能由脚本代点；用户第一次在这个浏览器窗口点一下即可。
+    /// 确认当前会话里有可用的同站标签页；没有就打开种子列表页建一个。
+    /// 搜索本身由 [`fetch_search_html`](Self::fetch_search_html) 直接导航到结果页，
+    /// 不依赖列表页预先拿到 Turnstile token。
     pub fn prepare_search_page(&self, base_url: &str) -> Result<()> {
         let base = base_url.trim_end_matches('/');
         let list_url = format!("{base}/torrents.php");
         if let Some(active_url) = self.active_tab_for(base) {
             let _ = self.command("find_tab", json!({ "url": active_url, "active": true }));
+            return Ok(());
         }
-        let state_code = r#"(() => {
-            const token = document.querySelector('input[name=cf-turnstile-response]');
-            const challenge = document.querySelector('.torrent-search-box__captcha');
-            return JSON.stringify({
-                ready: document.readyState === 'complete',
-                token: token ? token.value : null,
-                challenge: !!challenge,
-                visible: document.visibilityState,
-                focused: document.hasFocus(),
-                href: location.href
-            });
-        })()"#;
-        // 先看当前标签页是否已经在同一站点且 token 还在。用户点过一次后，
-        // 后续判重不要再 navigate 刷新页面，否则可能把已验证的 token 刷掉。
-        let mut last = self.evaluate_string(state_code).unwrap_or_default();
-        if let Ok(state) = serde_json::from_str::<Value>(&last) {
-            let ready = state.get("ready") == Some(&Value::Bool(true));
-            let token = state.get("token").and_then(|v| v.as_str()).unwrap_or("");
-            let href = state.get("href").and_then(|v| v.as_str()).unwrap_or("");
-            if ready && !token.is_empty() && href.starts_with(base) {
-                return Ok(());
-            }
-        }
-
-        let nav = self.command("navigate", json!({ "url": list_url, "newTab": false }))?;
-        if nav.get("success") != Some(&Value::Bool(true)) {
-            return Err(anyhow!("Kimi 打开 {list_url} 失败：{nav}"));
-        }
-
+        // 页面有长连接，navigate 可能报 30 秒超时，但标签页其实已经打开并在加载。
+        // 超时先不判失败，下面按页面状态确认；只有状态一直不对才报错。
+        let _ = self.command(
+            "navigate",
+            json!({ "url": list_url, "newTab": true, "group_title": "BoxSend 观众站判重" }),
+        );
+        let state_code = r#"(() => JSON.stringify({
+            ready: document.readyState === 'complete',
+            visible: document.visibilityState,
+            href: location.href
+        }))()"#;
+        let mut last = String::new();
         for _ in 0..40 {
-            last = self.evaluate_string(state_code)?;
-            let state: Value = serde_json::from_str(&last).unwrap_or(Value::Null);
-            let ready = state.get("ready") == Some(&Value::Bool(true));
-            let challenge = state.get("challenge") == Some(&Value::Bool(true));
-            let token = state.get("token").and_then(|v| v.as_str()).unwrap_or("");
-            if ready && (!challenge || !token.is_empty()) {
-                return Ok(());
+            last = self.evaluate_string(state_code).unwrap_or_default();
+            if let Ok(state) = serde_json::from_str::<Value>(&last) {
+                let ready = state.get("ready") == Some(&Value::Bool(true));
+                let href = state.get("href").and_then(|v| v.as_str()).unwrap_or("");
+                if ready && href.starts_with(base) {
+                    return Ok(());
+                }
             }
             sleep(Duration::from_millis(500));
         }
@@ -152,45 +138,62 @@ impl KimiBrowser {
         Err(wait_timeout_error(&last, hidden))
     }
 
-    /// 在已准备好的站点页面里，用浏览器登录态 fetch 搜索 URL。
-    /// 整页 HTML 常有近 1 MB，直接回传会被 WebBridge 截断成“未知错误”；
-    /// 这里在页面里先只留含详情链接的结果行，再附一小段正文给“无结果/限流”标记用。
+    /// 用真实浏览器打开搜索 URL，再把结果页压成一小段 HTML 返回。
+    /// 搜索由页面导航触发，站点自己带 Turnstile 结果，不需要脚本伪造 token。
+    /// 只保留含详情链接的结果行，并限行数/字符数，避免 WebBridge 截断。
     pub fn fetch_search_html(&self, url: &str) -> Result<String> {
-        let url_json = serde_json::to_string(url).context("搜索 URL 无法转 JSON")?;
-        let code = format!(
-            r#"(async () => {{
-                const r = await fetch({url_json}, {{ credentials: 'include' }});
-                const text = await r.text();
-                const doc = new DOMParser().parseFromString(text, 'text/html');
-                const detail = 'a[href*="details.php?id="]';
-                const rows = [...doc.querySelectorAll('tr')].filter((tr) => tr.querySelector(detail));
-                let picked = rows.map((tr) => tr.outerHTML).join('\n');
-                if (!picked) {{
-                    picked = [...doc.querySelectorAll(detail)].map((a) => a.outerHTML).join('\n');
-                }}
-                doc.querySelectorAll('script,style').forEach((el) => el.remove());
-                const plain = (doc.body ? doc.body.textContent : '')
-                    .replace(/\s+/g, ' ')
-                    .replace(/</g, '&lt;')
-                    .slice(0, 3000);
-                return JSON.stringify({{ status: r.status, url: r.url, html: picked + '\n<div>' + plain + '</div>' }});
-            }})()"#
-        );
-        let raw = self.evaluate_string(&code)?;
-        let value: Value = serde_json::from_str(&raw).context("Kimi fetch 返回不是 JSON")?;
-        let status = value.get("status").and_then(|v| v.as_u64()).unwrap_or(0);
+        // 导航超时可能只是页面长连接没结束，先记下错误，页面状态对得上就继续。
+        let nav_error = self
+            .command("navigate", json!({ "url": url, "newTab": false }))
+            .err();
+        let code = r#"(() => {
+            const detail = 'a[href*="details.php?id="]';
+            const rows = [...document.querySelectorAll('tr')].filter((tr) => tr.querySelector(detail));
+            let picked = rows.slice(0, 120).map((tr) => tr.outerHTML).join('\n');
+            if (!picked) {
+                picked = [...document.querySelectorAll(detail)].slice(0, 120).map((a) => a.outerHTML).join('\n');
+            }
+            picked = picked.slice(0, 120000);
+            const plain = (document.body ? document.body.textContent : '')
+                .replace(/\s+/g, ' ')
+                .replace(/</g, '&lt;')
+                .slice(0, 3000);
+            return JSON.stringify({
+                status: 200,
+                url: location.href,
+                title: document.title,
+                rows: rows.length,
+                visible: document.visibilityState,
+                html: picked + '\n<div>' + plain + '</div>'
+            });
+        })()"#;
+        let raw = self.evaluate_string(code)?;
+        let value: Value = serde_json::from_str(&raw).context("Kimi 搜索页返回不是 JSON")?;
         let html = value
             .get("html")
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
-        if status != 200 {
-            let head: String = html.chars().take(120).collect();
-            return Err(anyhow!("HTTP {status} 检索 {url}：{head}"));
+        let title = value.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        let final_url = value.get("url").and_then(|v| v.as_str()).unwrap_or("");
+        let rows = value.get("rows").and_then(|v| v.as_u64()).unwrap_or(0);
+        let visible = value.get("visible").and_then(|v| v.as_str()).unwrap_or("");
+        if visible == "hidden" {
+            return Err(anyhow!(
+                "audiences 搜索标签页在后台（document.visibilityState=hidden），先切到前台再重试"
+            ));
+        }
+        if !final_url.contains("search=") || (!title.contains("搜索结果") && rows > 120) {
+            let detail = nav_error
+                .map(|e| format!("；导航报错：{e:#}"))
+                .unwrap_or_default();
+            return Err(anyhow!(
+                "audiences 搜索没有进入结果页（当前 {final_url}，标题“{title}”，{rows} 行详情链接）{detail}；先完成页面上的“请验证您是真人”再重试"
+            ));
         }
         if html.contains("搜索人机验证未通过") {
             return Err(anyhow!(
-                "audiences 搜索人机验证仍未通过：请先在 Kimi 浏览器里完成一次“请验证您是真人”，再重试"
+                "audiences 搜索人机验证仍未通过：请先在浏览器里完成一次“请验证您是真人”，再重试"
             ));
         }
         Ok(html)
@@ -303,41 +306,95 @@ mod tests {
         assert!(err.contains("类型异常"), "{err}");
     }
 
+    /// 搜索通道会先 navigate 再 evaluate。假服务按请求里的 action 分别回包。
+    fn search_bridge(nav_ok: bool, eval_value: Value) -> String {
+        mock_bridge(move |request| {
+            if request.contains("\"action\":\"navigate\"") {
+                if nav_ok {
+                    json!({"ok": true, "data": {"success": true, "url": "https://audiences.example/search"}})
+                        .to_string()
+                } else {
+                    json!({"ok": false, "error": "navigate: page load timeout (30s)"}).to_string()
+                }
+            } else {
+                json!({"ok": true, "data": {"value": eval_value.to_string()}}).to_string()
+            }
+        })
+    }
+
+    fn search_page_value(title: &str, rows: u64, html: &str) -> Value {
+        json!({
+            "status": 200,
+            "url": "https://audiences.example/torrents.php?search=tt0114996",
+            "title": title,
+            "rows": rows,
+            "visible": "visible",
+            "html": html
+        })
+    }
+
     #[test]
-    fn fetch_search_html_rejects_non_200_and_captcha_text() {
-        let status = mock_bridge(|_| {
-            json!({
-                "ok": true,
-                "data": {"value": json!({
-                    "status": 500,
-                    "url": "https://audiences.example/search",
-                    "html": "<p>bad</p>"
-                }).to_string()}
-            })
-            .to_string()
-        });
-        let err = browser_at(&status)
-            .fetch_search_html("https://audiences.example/search")
+    fn fetch_search_html_rejects_listing_page_and_captcha_text() {
+        let listing = search_bridge(
+            true,
+            search_page_value(
+                "Audiences :: 种子 - Powered by NexusPHP",
+                303,
+                "<div>list</div>",
+            ),
+        );
+        let err = browser_at(&listing)
+            .fetch_search_html("https://audiences.example/torrents.php?search=tt0114996")
             .unwrap_err()
             .to_string();
-        assert!(err.contains("HTTP 500"), "{err}");
+        assert!(err.contains("没有进入结果页"), "{err}");
+        assert!(err.contains("303"), "{err}");
 
-        let captcha = mock_bridge(|_| {
-            json!({
-                "ok": true,
-                "data": {"value": json!({
-                    "status": 200,
-                    "url": "https://audiences.example/search",
-                    "html": "搜索人机验证未通过"
-                }).to_string()}
-            })
-            .to_string()
-        });
+        let captcha = search_bridge(
+            true,
+            search_page_value("Audiences :: 搜索结果 - tt0114996", 0, "搜索人机验证未通过"),
+        );
         let err = browser_at(&captcha)
-            .fetch_search_html("https://audiences.example/search")
+            .fetch_search_html("https://audiences.example/torrents.php?search=tt0114996")
             .unwrap_err()
             .to_string();
         assert!(err.contains("人机验证仍未通过"), "{err}");
+    }
+
+    #[test]
+    fn fetch_search_html_rejects_hidden_tab() {
+        let hidden = search_bridge(
+            true,
+            json!({
+                "status": 200,
+                "url": "https://audiences.example/torrents.php?search=tt0114996",
+                "title": "Audiences :: 搜索结果 - tt0114996",
+                "rows": 1,
+                "visible": "hidden",
+                "html": "<table>hit</table>"
+            }),
+        );
+        let err = browser_at(&hidden)
+            .fetch_search_html("https://audiences.example/torrents.php?search=tt0114996")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("后台"), "{err}");
+    }
+
+    #[test]
+    fn fetch_search_html_returns_results_after_nav_timeout() {
+        let endpoint = search_bridge(
+            false,
+            search_page_value(
+                "Audiences :: 搜索结果 - tt0114996 - Powered by NexusPHP",
+                1,
+                "<table>hit</table>",
+            ),
+        );
+        let html = browser_at(&endpoint)
+            .fetch_search_html("https://audiences.example/torrents.php?search=tt0114996")
+            .expect("导航超时但结果页已打开时要返回正文");
+        assert_eq!(html, "<table>hit</table>");
     }
 
     #[test]
@@ -357,25 +414,6 @@ mod tests {
             browser_at(&endpoint).active_tab_for("https://audiences.example"),
             Some("https://audiences.example/torrents.php".into())
         );
-    }
-
-    #[test]
-    fn fetch_search_html_returns_body_on_success() {
-        let endpoint = mock_bridge(|_| {
-            json!({
-                "ok": true,
-                "data": {"value": json!({
-                    "status": 200,
-                    "url": "https://audiences.example/search",
-                    "html": "<table>hit</table>"
-                }).to_string()}
-            })
-            .to_string()
-        });
-        let html = browser_at(&endpoint)
-            .fetch_search_html("https://audiences.example/search")
-            .expect("200 要返回正文");
-        assert_eq!(html, "<table>hit</table>");
     }
 
     #[test]

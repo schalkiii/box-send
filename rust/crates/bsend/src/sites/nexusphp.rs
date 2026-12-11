@@ -846,8 +846,9 @@ impl NexusPhp {
     }
 
     /// audiences 的搜索页挂了 Cloudflare Turnstile，HTTP 脚本请求会被判“搜索人机验证
-    /// 未通过”。改走 Kimi WebBridge 的真实 Chrome：先打开种子列表页，等 token；
-    /// 再在同源页面里 `fetch` 搜索 URL。人机验证仍需用户在浏览器里点一次。
+    /// 未通过”。改走 Kimi WebBridge 的真实浏览器：直接导航到搜索结果页再读 DOM，
+    /// 不在页面内 `fetch`（没有 token 时站点会返回整页列表，桥会截断成“未知错误”）。
+    /// 人机验证仍需用户在浏览器里点一次。
     fn search_sized_browser(
         &self,
         name: &str,
