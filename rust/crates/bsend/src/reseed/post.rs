@@ -434,7 +434,7 @@ fn check_target_duplicate(
     let tgt = &carry.tgt;
     let imdb = review.info.imdb.as_deref();
     log("目标站判重：先看 IMDb/片名…");
-    match target_has_imdb(tgt, imdb, &review.info.name, log) {
+    match target_has_imdb(tgt, imdb, &review.info.name, throttle, log) {
         Ok(Some((detail_url, title))) => {
             log(&format!("目标站判重命中（IMDb）：{title} {detail_url}"));
             return TargetDuplicateScan {
@@ -827,6 +827,7 @@ pub(super) fn target_has_imdb(
     target: &NexusPhp,
     imdb: Option<&str>,
     expected_name: &str,
+    throttle: Option<&SiteThrottle>,
     log: &mut dyn FnMut(&str),
 ) -> Result<Option<(String, String)>> {
     let Some(tt) = imdb else {
@@ -834,6 +835,14 @@ pub(super) fn target_has_imdb(
     };
     if !tt.starts_with("tt") {
         return Ok(None);
+    }
+    // IMDb 判重也是检索请求：必须和后面的片名检索共用同一份站点节奏。
+    // 之前绕过节流直接抓，hdtime 这类「两次搜索必须隔 60 秒」的站会被
+    // 第二次请求打成「访问过于频繁」，预检永远停在判重。
+    if let Some(t) = throttle {
+        if !t.acquire(&target.site_id, BudgetKind::Search) {
+            return Err(anyhow!("目标站检索预算用完"));
+        }
     }
     let url = format!(
         "{}/torrents.php?search={}&search_area=4&notnewword=1",
@@ -847,6 +856,14 @@ pub(super) fn target_has_imdb(
             return Err(e);
         }
     };
+    // HTTP 200 也可能是限流/人机验证提示页。这里不认出来，会把「被拦」
+    // 当成「IMDb 区没有」，紧接着的片名搜索再撞限流，报告只剩后半句。
+    if let Some(notice) = crate::sites::nexusphp::block_notice(&html) {
+        if let Some(t) = throttle {
+            t.note_rate_limited(&target.site_id);
+        }
+        return Err(anyhow!("IMDb 区判重被拦（{notice}）：{url}"));
+    }
     // 只认搜索结果锚点：<a title="..." href="details.php?id=N...">。
     // 侧栏/用户信息里也有 details.php?id=，不能当判重结果（曾误抓 id=10230）；
     // 侧栏推荐位还可能带 title（13city 的 “Old Fox”），所以还要复核标题。

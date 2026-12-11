@@ -903,7 +903,11 @@ pub(super) fn cmd_preflight(
             println!("  {line}");
         }
     };
-    let report = bsend::reseed::preflight_reseed(cfg, &req, &mut log, None, auto_images)?;
+    // 预检也要按站点节奏走：判重可能是两次搜索（IMDb + 片名），
+    // 传 None 会让 hdtime 这类“两次搜索间隔 60 秒”的站直接撞限流。
+    let throttle = bsend::SiteThrottle::from_coverage(&cfg.coverage);
+    let report =
+        bsend::reseed::preflight_reseed(cfg, &req, &mut log, Some(&throttle), auto_images)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report.to_json(0))?);
     } else {

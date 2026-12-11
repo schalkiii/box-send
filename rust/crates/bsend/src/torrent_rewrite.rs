@@ -36,6 +36,9 @@ pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
         // baozi 2026-12-11 实测：27,728 片的《迷失》被回 `Too many pieces`。
         // 站点没公开具体上限，先按同类站 24,576 保守处理，用 8 MiB 重建后验证。
         "baozi" => Some(24_576),
+        // lemonhd 2026-12-11 实测：同一份 27,728 片的《迷失》被回 `Too many pieces`。
+        // 站点没公开具体上限，先按同类站 24,576 保守处理。
+        "lemonhd" => Some(24_576),
         _ => None,
     }
 }
@@ -785,6 +788,7 @@ mod tests {
         assert_eq!(piece_limit_for_site("lajidui"), Some(24_576));
         assert_eq!(piece_limit_for_site("tangpt"), Some(24_576));
         assert_eq!(piece_limit_for_site("baozi"), Some(24_576));
+        assert_eq!(piece_limit_for_site("lemonhd"), Some(24_576));
         assert_eq!(piece_limit_for_site("qilin"), None);
         assert_eq!(piece_size_limit_for_site("rousi"), Some(16 * 1024 * 1024));
         assert_eq!(piece_size_limit_for_site("qilin"), None);

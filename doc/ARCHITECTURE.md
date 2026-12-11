@@ -115,7 +115,7 @@ qB 没有 tracker，也不等于站上一定没发过。可能是站上已经有
 
 `info.files`、`info.pieces`、`info.name`、`piece length` 这些决定“这是什么文件”的内容原样保留。这样本地已有的文件可以直接复用，不需要重新下载。
 
-例外只有目标站明确限制片数时：`piece_limit_for_site` 目前给 `lajidui`、`tangpt`、`baozi` 配了 24,576 片上限；源种超过上限时，`rewrite_for_target_with_piece_rebuild` 按 8 MiB 重读 qB 保存目录里的文件、重算 pieces，并保留文件清单和总大小。正常站、正常片数的种子仍走上面的原样保留路径，不能无条件重算。2026-12-03 已用 8 MiB / 13,864 片的《迷失》在 lajidui 实测通过（[86634](https://pt.lajidui.top/details.php?id=86634)）；tangpt 同一条 27,728 片源种首次被站点以 `Too many pieces` 拒绝，按 24,576 片上限重建为 13,864 片后发布 [77679](https://www.tangpt.top/details.php?id=77679)。baozi 2026-12-11 也被同一条 27,728 片源种以 `Too many pieces` 拒绝，按同一上限重建为 13,864 片后发布 [86447](https://p.t-baozi.cc/details.php?id=86447)。muxuege 2026-12-10 直接接受 17,540 片、371,620 字节的波洛合集，不需要重建，不能反推它有 24,576 片上限。
+例外只有目标站明确限制片数时：`piece_limit_for_site` 目前给 `lajidui`、`tangpt`、`baozi`、`lemonhd` 配了 24,576 片上限；源种超过上限时，`rewrite_for_target_with_piece_rebuild` 按 8 MiB 重读 qB 保存目录里的文件、重算 pieces，并保留文件清单和总大小。正常站、正常片数的种子仍走上面的原样保留路径，不能无条件重算。2026-12-03 已用 8 MiB / 13,864 片的《迷失》在 lajidui 实测通过（[86634](https://pt.lajidui.top/details.php?id=86634)）；tangpt 同一条 27,728 片源种首次被站点以 `Too many pieces` 拒绝，按 24,576 片上限重建为 13,864 片后发布 [77679](https://www.tangpt.top/details.php?id=77679)。baozi 2026-12-11 也被同一条 27,728 片源种以 `Too many pieces` 拒绝，按同一上限重建为 13,864 片后发布 [86447](https://p.t-baozi.cc/details.php?id=86447)；lemonhd 同日同样拒绝 27,728 片，重建为 13,864 片、297,357 字节后发布 [50946](https://lemonhd.net/details.php?id=50946)。muxuege 2026-12-10 直接接受 17,540 片、371,620 字节的波洛合集，不需要重建，不能反推它有 24,576 片上限。
 
 `info.source` 是种子信息块里的来源标记，PT 站通常用它区分不同站的同内容种子。写入目标站的值以后，新种子的 info hash 会和源种子不同，qB 才能把两份种子同时挂住。
 

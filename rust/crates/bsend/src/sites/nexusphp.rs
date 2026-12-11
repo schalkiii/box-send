@@ -1912,6 +1912,9 @@ mod tests {
     fn page_retry_only_matches_transient_network_errors() {
         assert!(retryable_page_error("请求没通：operation timed out"));
         assert!(retryable_page_error("connection reset by peer"));
+        assert!(retryable_page_error(
+            "client error (Connect): 远程主机强迫关闭了一个现有的连接。 (os error 10054)"
+        ));
         assert!(!retryable_page_error(
             "站点回 HTTP 403（多半是 cookie 失效）"
         ));

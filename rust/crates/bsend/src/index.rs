@@ -443,6 +443,9 @@ impl ContentIndex {
     /// 同名内容在目标站已经有“站上已存在”的结论时，返回那个内容键和格子。
     /// 只认已做种、已辅种、已转种、发布后待确认、待审、候选待审、审核没过；
     /// 待人工核对、失败、草稿、站内没有都不算。
+    /// “已做种但没有详情页 URL”仍然是站上已发布：qB 里挂着该站 tracker 就说明
+    /// 这条种子来自该站，只是历史记录没存详情页。不能因为缺 URL 就再投一遍，
+    /// 否则只会拿到 existed。详情页链接由 `pull` 回填。
     /// 用途：上传前先认领本地旧记录，避免同一内容换个内容键又投一遍。
     pub fn same_name_site_coverage(
         &self,
@@ -1635,6 +1638,29 @@ mod tests {
             Some("https://www.pthome.net/details.php?id=1")
         );
         assert!(idx.same_name_site_coverage("h:aaaa", "ptfans").is_none());
+
+        // 只有 tracker 痕迹、没有详情页 URL 的“已做种”仍然算站上已发布：
+        // qB 里挂着该站 tracker 就说明种子来自该站。缺 URL 不能成为重投的理由，
+        // 详情页链接由 pull 回填。
+        idx.contents
+            .get_mut("m:old")
+            .unwrap()
+            .coverage
+            .get_mut("pthome")
+            .unwrap()
+            .url = None;
+        let (key, cell) = idx
+            .same_name_site_coverage("h:aaaa", "pthome")
+            .expect("没有详情页 URL 也要认领旧种");
+        assert_eq!(key, "m:old");
+        assert!(cell.url.is_none());
+        idx.contents
+            .get_mut("m:old")
+            .unwrap()
+            .coverage
+            .get_mut("pthome")
+            .unwrap()
+            .url = Some("https://www.pthome.net/details.php?id=1".into());
 
         // 人工待核对不是“站上已经有”，不能拿来阻止上传。
         idx.contents

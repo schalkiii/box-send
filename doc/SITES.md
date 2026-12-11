@@ -38,7 +38,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | tangpt | 可发 | 已发布，五项发布检查全过 | https://www.tangpt.top/details.php?id=72943 ｜ `2c7da189…` | 第一次抓到的是搜索表单；TLS 需要跳过校验 |
 | ptlgs | 可发 | 已发布，五组下拉全填 | https://ptlgs.org/details.php?id=115117 ｜ `aa85a3ad…` | 硬性要求海报、至少 3 张截图（总图 ≥4）、MediaInfo；没有 DDP/E-AC3 |
 | dragonhd | 可发 | 已发布并挂回 | https://www.dragonhd.xyz/details.php?id=48745 ｜ `bac2dd51…` | 中字、国语、HDR10 标签要人工补 |
-| hdtime | 可发 | 已发布并挂回 | https://hdtime.org/details.php?id=238600 ｜ `77b02a63…` | 上传表单里没有分辨率下拉 |
+| hdtime | 可发 | 已发布并挂回 | https://hdtime.org/details.php?id=238600 ｜ `77b02a63…`；2026-12-11《伪装者》站上早有 [60448](https://hdtime.org/details.php?id=60448)，qB 同 hash `5175eed8…` 做种、页面无未审标记 | 上传表单里没有分辨率下拉；判重搜索间隔按 60 秒 |
 | hdvideo | 已补挂 | 必填项修好后发布成功，新种 78856（11.56 GB） | https://hdvideo.top/details.php?id=78856 ｜ qB hash `dd7f6097…` | 必填的地区 `region_sel[4]=2`、题材 `style_sel[4][]=6` 已补；发后定位取错旧种 id（缺陷已修）。2026-11-23 已从详情页下载目标种补挂，qB 校验 100%、tracker 正常 |
 | luckpt | 缺口待修 | 站点自带发布检查 95/100 | — | 豆瓣防盗链已修（补 `Referer` 后 418 变 200）；`img.pterclub.com` 在本机 TLS 连不上，截图数量不足 |
 | qingwa | 无主流缺口 | 665/667 条有记录，约 99.7% | — | 没覆盖的是成人合集（被内容黑名单拦）和多片合集，不是适配器故障 |
@@ -180,11 +180,11 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | cangbao | 主标题禁中文；简介 BBCode；≥3 张可达图；链接 + MediaInfo | 死图先剪再计数；死图用 imgbox 重传，不要关图门禁。审核会在提交后再查一次图，2026-11-28 的《知否》《Quick Change》都是先因图拒绝、修图后同标题通过。2026-12-11 实测 27,728 片 / 504,186 字节直接接受，不需要把 cangbao 加进片数上限名单 |
 | dragonhd | 默认 | 上传表单没有“中字/国语/HDR10”复选框时，发布后人工补标签 |
 | hdfans | 默认 | 同 hash 必须查 qB：只挂 hdfans tracker、progress=1 才算做种，不能只看历史日志 |
-| hdtime | 默认 | 上传表单没有分辨率下拉，不要硬找分辨率字段 |
+| hdtime | 默认；判重搜索间隔按 60 秒 | 上传表单没有分辨率下拉，不要硬找分辨率字段。2026-12-11 实测两次判重搜索背靠背会回“访问过于频繁”；IMDb 判重现在也走同一份检索节奏，本机配置把 hdtime 的单站间隔设成 60 秒 |
 | hdvideo | `region_sel=美国(2)`、`style_sel=剧情` 必填；标题 ≤200 | 不填会被通用“上传失败！”拒绝；发后定位按 id 配对，不能抓回包第一条旧种 |
 | kufei | 默认 | 没有独立 MediaInfo/IMDb 字段，内容并进简介；上传回包正文可能才带唯一详情链接 |
 | lajidui | `processing_sel`=文件容器（MP4/MKV）；`source_sel`=地区；`team_sel`=制作组 | 2026-11-26 起程序按容器、地区、名尾制作组自动填；制作组不在站点列表时选 Other，不冒充驻站组 |
-| lemonhd | 默认（无规则） | 站上会改写元信息，按 pieces + 文件清单核对（白名单仅日志）；回包可能不给详情链接，必要时下载目标种补挂 |
+| lemonhd | 默认（无规则）；源种超过 24,576 片时按 8 MiB 重建后再传 | 站上会改写元信息，按 pieces + 文件清单核对（白名单仅日志）；回包可能不给详情链接，必要时下载目标种补挂。2026-12-11 实测 27,728 片的《迷失》被回 `Too many pieces`，重建 13,864 片、297,357 字节后发布 [50946](https://lemonhd.net/details.php?id=50946) |
 | longpt | 自动审核看标签：60fps 要「高帧」、HDR 要「HDR」、豆瓣 8 分以上要「高分」；带登录态上传页有 `takeupload.php` 真表单 | 2026-11-28 复核：51248 补「高帧」、51065 补「HDR」「英字」「高分」后，站点页标签已出现、断种警告消失；51065 的 qB 目标是独立种 `91882f95…`，不要把它和 0ff 同内容种 `ae9d48d6…` 混成一条。2026-11-29 带有效登录态抓 `upload.php`，除 `bonusrain.php` 捐款表单外还有 `takeupload.php` 真表单（file input + textarea）；旧“只有捐款表单”是没带登录态，已真发 [51416](https://longpt.org/details.php?id=51416)；51416 又因豆瓣 8.5 分未勾「高分」被退审，已补标签 13；08:15 页面无审核标记、同伴表看到做种，覆盖 `reseeded` |
 | luckpt | LuckAudit 官方预审；BDRip → `medium_sel=Encode(7)`；每日 20；链接 + MediaInfo | 预审 100/100 才发；截图不足先换图，不靠关图门禁；表单没有 BDRip 档。LuckAudit 还查“中字”标签：标题/简介有中文字幕时必须勾「中字」（LuckPT 表单值 6；23 是「原创」，不要混）。2026-11-28 的 61102 旧拒绝里写中字未选，但实际编辑页已勾中字=6，旧拒绝原因已不成立。程序侧 `preflight` 对幸运站把这条记硬错误，`enforce_chinese_sub_tag` 再按最终勾选查一次；官方 LuckAudit 仍是最终证据，不能把“预检通过”当成预审通过。2026-12-02 起 `team_sel[4]` 在源组不是驻站组时自动回填「Other」=5；`About.Kim.Sohee` 只有韩语音轨和法语 PGS 字幕、没有中字，17 个内容标签里没有可如实勾选的项，程序只写提示、不硬勾「中字/原创/DIY」，空标签只能交站点人工复核或暂不发 |
 | ptba | 默认 | 站上改写 `info.source`，按 pieces + 文件清单核对（白名单仅日志）；下载目标种后核对 pieces 和文件清单，不要求标题一字不差 |
@@ -765,7 +765,7 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 | 下载核对 | 站点 `.torrent` 297,368 字节；8,388,608 字节/片、13,864 片、134 文件、116,299,551,478 字节，`info.source` 与上传一致；hash `5954dc4eaa5025e84208bd23a2da6ba452f8baf3` |
 | qB 挂回 | 已加入 qB 5.3.0，保存路径 `J:\Download`，单 tracker；校验 100%，状态 `stalledUP`。2026-12-03 09:46 对这条大种子再跑一次强制校验时 qB 5.3.0 崩过一次，重启后 `.fastresume` 仍恢复到 100%；tracker 状态仍为 1（未回包），站点同伴表未确认，不能写“已做种” |
 
-**bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。`lajidui`、`tangpt`、`baozi` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 没有配片数上限，2026-12-10 直接接受 17,540 片的波洛合集，不能套这条重建逻辑。
+**bsend 兜底（代码已加并通过门禁）**：`torrent_rewrite.rs` 新增 `piece_limit_for_site`、`source_tag_for_site` 和 `rewrite_for_target_with_piece_rebuild`。`lajidui`、`tangpt`、`baozi`、`lemonhd` 配了 24,576 片上限；源片数超过上限时按 8 MiB 重读本地文件重算 pieces，仍写目标站 `info.source`；正常转种仍原样保留源 pieces。新增单测覆盖：站点上限/来源标记、跨文件边界的 pieces、重建后文件清单不变且 `piece length` 改为 16 KiB（测试用小分片）。muxuege 没有配片数上限，2026-12-10 直接接受 17,540 片的波洛合集，不能套这条重建逻辑。
 
 ### 2.26b 2026-12-11 baozi 27,728 片被拒，按 8 MiB 重建后发布
 
@@ -939,6 +939,32 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 **muxuege 的草稿序号教训**：muxuege 第一次列表是 Poirot、Lost 两条，发完 Poirot 后列表变成 Lost、Mad Men；第二次仍按 `--draft 2` 取，实际发的是 Mad Men，不是原计划的 Lost。两条都是站点真实缺口、字段和挂回都正常，但这说明同一个站发完一条后草稿序号会前移；以后真实发种只用 `--only <名称片段>`，不靠列表序号。Lost S01-S06 仍是 muxuege 的未发缺口。
 
 **没发成的**：`gtk` 今天不在周六 12:00–周日 23:59 的发布窗口；`tey` 仍缺 Blu-ray/Encode 媒介档；`hbao`、`agsvpt` 当前没有缺口草稿；`city13`、`crabpt`、`nanyang`、`novahd`、`oshen`、`qilin`、`railgun`、`ubits` 的最新记录仍是上一轮状态，本轮没有新草稿。
+
+### 2.38 2026-12-11 低发种站续测：hdtime、longpt 落地，luckpt/pthome 已存在
+
+按 `autoReseedSites` 顺序从 hdfans 往后推进：hdtime 的《伪装者》站上本来就有，longpt 新发两条，luckpt 和 pthome 回 `existed` 但不是本账号可挂的种子。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| hdtime | [60448](https://hdtime.org/details.php?id=60448)《伪装者》 | 站上已有，已确认做种 | 预检按 IMDb/片名搜不到，上传回 `existed=1` 并给出 60448；详情页标题是站上旧写法 `The Disguiser Complete HDTV 1080p AAC x264-JING`，页面无“未审/禁止”标记。qB 里同 info hash `5175eed8…` 本来就挂着 hdtime tracker、`progress=1`、累计上传约 39 MB；`pull` 回填详情页 URL 后覆盖为 `seeding` |
+| longpt | [51990](https://longpt.org/details.php?id=51990)《迷失 S01-S06》 | 新发成功，等审核/做种确认 | 源 carpt 1328；27,728 片、574,627 字节，站点直接接受，没有触发片数上限；站点改写标题/hash（构造 `8d80729f…`、目标 `01395506…`），pieces 和文件清单一致后挂回；覆盖 `published_awaiting_review` |
+| longpt | [51992](https://longpt.org/details.php?id=51992)《伪装者》 | 新发成功，等审核/做种确认 | 源 cyanbug 109308；MediaInfo 由本地文件生成 4,202 字节；站点改写标题/hash（构造 `9c6ea950…`、目标 `68d44acf…`），pieces 和文件清单一致后挂回；覆盖 `published_awaiting_review` |
+| luckpt | 站上已有 [1898](https://pt.luckpt.de/details.php?id=1898) | 不是本账号的种子，未挂回 | 预检没命中，上传回 `existed=1`；详情页直接回“你没有该权限！”，说明这条是别人发布的重复种，不能下载、也不能记成自己的做种。覆盖保持 `manual_check_pending`，不重投 |
+| pthome | 站上已有同内容 | `existed` 回包没有详情页线索 | 上传直接回“该种子已存在！”，没有跳转 URL；本地旧格子是 `seeding`，按口径就是站上已发布，只是历史记录没存详情页链接。覆盖保持 `manual_check_pending`，不伪造链接 |
+| 水管 shuioudao | [75027](https://sewerpt.com/details.php?id=75027)《广告狂人 S01-S07》 | 新发成功，等审核/做种确认 | 源 1PTBA 5565；116.30GB / 107 文件；源种 4 MiB 分片、27,728 片、504,189 字节，站点直接接受；站点改写标题/hash（构造 `47981ead…`、目标 `0eaff9ce…`），pieces 和文件清单一致后挂回；qB 校验 100%，tracker 还没回包；覆盖 `published_awaiting_review` |
+| 唐 PT tangpt | [77836](https://www.tangpt.top/details.php?id=77836)《人民的名义》 | 新发成功，等审核/做种确认 | 源 hdfans 133877；4K 60fps WEB-DL HEVC，55 集；MediaInfo 由本地文件生成 3,792 字节；站点改写标题/hash（构造 `83da28c1…`、目标 `404c1c1d…`），pieces 和文件清单一致后挂回；qB 校验 100%，tracker 还没回包；覆盖 `published_awaiting_review` |
+| 小豆芽 xdy | 同名《迷失 S01-S06》 | 上传回包中断，站内没搜到，待人工确认 | 预检通过后提交 `takeupload.php`，请求体发送阶段报 `receiver is gone`；按“上传 POST 中断不重投”处理，没有第二次 POST。随后按名称+总大小站内核对、以及 60 秒后重跑预检，目标站都还没搜到这条；覆盖 `posted_unresolved`，不重发，等站点侧确认或人工处理 |
+
+**xdy 的 `receiver is gone` 怎么理解**：错误原文是 `send failed because receiver is gone`，发生在请求体还没发完的时候；按现有规则仍不重投，避免站点其实已经收下时再撞 `existed`。这次站内按名称+大小没定位到，说明更可能是真的没送出去；但结论只落到“未确认”，不猜成成功、也不立刻重发。
+
+**口径纠正与补链**：
+
+1. **qB 里挂着某个站的 tracker 就算该站已发布**，即使覆盖记录没有详情页 URL。hdtime 这次证明旧格子是对的：站上确实早有 60448，上传只回 `existed`。`same_name_site_coverage` 继续用这类格子挡住重复上传，不能把“缺 URL”当成“没发过”。
+2. `pull` 命中“下载器已有同 info hash、此前只按 tracker 确认做种”时，以前只保留状态、不写 URL；现在保留原状态同时补写详情页 URL 和 verify hash，hdtime 60448 已按这条回填。
+
+**pthome 这次为什么又撞 existed**：本轮中间版本曾把“无 URL 的 seeding”当成未发布，pthome 因此重投了一次，站点回“该种子已存在！”。口径已纠正回“qB 有该站 tracker 就是已发布”，以后不会再重投；旧格子仍没有详情页链接，保持待人工核对。
+
+**hdtime 判重节流**：两次判重搜索背靠背会回“访问过于频繁”，IMDb 判重也走同一份检索预算后，本机 `siteIntervals.hdtime=60` 生效，预检通过；Windows 中文断连错误也加进了页面重试。
 
 ### 2.10 2026-12-08 樱花换域复站
 
@@ -1135,7 +1161,7 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 | 代理可达、等发布窗口 | gtk | 配该站 `overrides.proxy` 后走代理链路可达；波洛合集站内真重复不重发，知否字段补齐但 User 等级限周六 12:00–周日 23:59 发布，等窗口；站内已有 5 个其他版本知否，有判重风险 | 已临时加进 `autoReseedSites`，窗口内再发，见 2.9 |
 | 特定种子/入口被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换该入口允许的客户端前只记 `published_awaiting_review`/`published_checking_seed` |
 | 缺媒介档 | tey | 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 或 Encode；两条 Blu-ray 草稿被 G2 阻断 | 不硬选 WEB-DL，换站内真有对应媒介的内容再发；2026-12-05 已改发 WEB-DL《Liar Game》，站内 630，等审核/做种确认 |
-| 上传被站点限制 | muxuege、lajidui、tangpt、baozi | 旧记录里 muxuege 大合集回 `Too many pieces`；2026-12-10 实测 294.27GB / 17,540 片 / 371,620 字节和 116.30GB / 27,728 片 / 504,190 字节都被接受。lajidui、tangpt 的 27,728 片被拒；baozi 2026-12-11 同样 27,728 片被拒 | 不再把 muxuege 当“只能换小种”；muxuege 当前按源种原样提交。lajidui、tangpt、baozi 按 24,576 片上限走 8 MiB 重建，重建后约 13,864 片 |
+| 上传被站点限制 | muxuege、lajidui、tangpt、baozi、lemonhd | 旧记录里 muxuege 大合集回 `Too many pieces`；2026-12-10 实测 294.27GB / 17,540 片 / 371,620 字节和 116.30GB / 27,728 片 / 504,190 字节都被接受。lajidui、tangpt 的 27,728 片被拒；baozi、lemonhd 2026-12-11 同样 27,728 片被拒 | 不再把 muxuege 当“只能换小种”；muxuege 当前按源种原样提交。lajidui、tangpt、baozi、lemonhd 按 24,576 片上限走 8 MiB 重建，重建后约 13,864 片 |
 | 上传 POST 403 | xingyunge | 2026-12-02 上传页 GET 200、`takeupload.php` POST 403；2026-12-10 复测同一流程成功发布 [193856](https://pt.xingyungept.org/details.php?id=193856)，403 没有复现 | 旧 403 只作历史记录，不再作为站点级阻断；后续遇到再按 WAF/频率限制单独排查 |
 
 ## 5. 已确认关站的站

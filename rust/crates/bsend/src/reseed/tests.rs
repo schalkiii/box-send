@@ -8467,6 +8467,99 @@ fn first_imdb_hit_ignores_anchor_without_title_attribute() {
 }
 
 #[test]
+fn target_has_imdb_takes_search_budget_before_request() {
+    // hdtime 实测：IMDb 判重和片名判重背靠背发，第二次必被「访问过于频繁」打回。
+    // IMDb 这一步必须先领检索预算，否则它绕过节流，永远不会等。
+    let server = MockServer::start(|_, _| raw_http_response(200, b"<html></html>"));
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let throttle = SiteThrottle::new(Duration::ZERO, Duration::ZERO, 0, 10, 1);
+    let mut log = |_: &str| {};
+
+    let error = target_has_imdb(
+        &target,
+        Some("tt5154296"),
+        "The Disguiser 2015",
+        Some(&throttle),
+        &mut log,
+    )
+    .expect_err("检索预算为 0 时不能绕过门禁直接发请求");
+    assert!(format!("{error:#}").contains("预算"), "{error:#}");
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
+#[test]
+fn target_has_imdb_still_hits_when_budget_allows() {
+    let server = MockServer::start(|_, _| {
+        raw_http_response(
+            200,
+            br#"<a title="The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING" href="details.php?id=287791">x</a>"#,
+        )
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let throttle = SiteThrottle::new(Duration::ZERO, Duration::ZERO, 2, 10, 1);
+    let mut log = |_: &str| {};
+
+    let hit = target_has_imdb(
+        &target,
+        Some("tt5154296"),
+        "The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING",
+        Some(&throttle),
+        &mut log,
+    )
+    .unwrap()
+    .expect("应命中详情页");
+    assert_eq!(hit.0, format!("{}/details.php?id=287791", server.base));
+    assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+}
+
+#[test]
+fn target_has_imdb_reports_rate_limit_page_instead_of_miss() {
+    let server = MockServer::start(|_, _| {
+        raw_http_response(
+            200,
+            r#"<html><head><title>提示</title></head><body>请求过于频繁，限制访问间隔 60 秒/次</body></html>"#
+                .as_bytes(),
+        )
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "mock",
+        "Mock",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let throttle = SiteThrottle::new(Duration::ZERO, Duration::ZERO, 2, 10, 1);
+    let mut log = |_: &str| {};
+
+    let error = target_has_imdb(
+        &target,
+        Some("tt5154296"),
+        "The Disguiser 2015",
+        Some(&throttle),
+        &mut log,
+    )
+    .expect_err("限流页不能被当成 IMDb 区没有");
+    let message = format!("{error:#}");
+    assert!(message.contains("被拦"), "{message}");
+    assert!(message.contains("频繁"), "{message}");
+}
+
+#[test]
 fn hidden_mode_rows_are_not_counted_as_gaps() {
     // xingtan 实测：328 个 mode_<分类id> 隐藏行，只有当前分类那行可见；
     // 静态演练只看可见行，隐藏行的空下拉不计缺口。
