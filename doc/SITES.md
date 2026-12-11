@@ -785,6 +785,15 @@ qB 当前有 **42,763** 条种子（不是 1,300 条）。抽查前 60 条，tra
 
 两条页面都还标“未审”，qB 都是 100% / `stalledUP`，cangbao tracker 也是状态 1（未回包）。同一天已发 2 条，按保守上限停手，不再发第 3 条；配置里 cangbao 没写 `dailyLimit`，这次按 2 条处理。
 
+### 2.26d 2026-12-11 dragonhd 继续：旧种被拦，Alice 发成功
+
+| 种子 | 源 | 结果 | 详情页 |
+| --- | --- | --- | --- |
+| 伪装者 全 41 集 | cyanbug `109308` | 预检通过，但上传前发现本地同内容已在 dragonhd 有旧记录（内容键 `m:6670376785b4a878`，覆盖状态 `reseeded`，verifyHash `58302b6b9744`）。程序直接跳过，没有重复上传 | [49334](https://www.dragonhd.xyz/details.php?id=49334)（旧记录） |
+| 弥留之国的爱丽丝 S01 4K | hdfans `19025` | 真发成功，站点改写标题和 `info.source`，目标 hash `4f845e9e39c80905`。页面没有“未审/通过”标记，按站点直接放行处理；当时页面显示 0 个做种者 | [49771](https://www.dragonhd.xyz/details.php?id=49771) |
+
+Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, updating=true`，没回包，做种状态留到下一轮复核。伪装者这条也验证了“上传前拦本地同站已做种”的守卫：即使草稿还在可发列表里，只要覆盖记录已有同站旧种且状态是 `reseeded`，就不会再发一遍。
+
 ### 2.27 2026-12-05 北洋园候选入口与青蛙退审修正
 
 **北洋园**：652794 是普通 `upload.php` → `takeupload.php` 提交后，站点按该分类现存种子数已≥3 直接放行；654512 也是普通上传，提交时剧集类现存只有 1 个，站点按“每类前 3 个种子需经候选区”自动放进候选区，不是走 `offers.php`。显式候选入口是 `offers.php` → `upload.php?isoffer=1`（表单 action `takeupload.php?isoffer=1`，页面标题“添加候选”，没有 `waitcheck`）；程序已接入 `--candidate --yes`，尚未在站上真实提交候选。
