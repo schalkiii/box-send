@@ -17,6 +17,12 @@
 - `--json` 的 `pendingChecks` 把 `trackerState` 和 `note` 拆成两个字段，消费方不用再从一段拼接文本里猜哪句是旧的。
 - 新增 1 条单测覆盖空备注、旧备注和换行；`cargo test -p bsend-cli` 57 条通过。
 
+### Fix — seed-images 只给 `--for-name` 也能用（2026-12-11）
+
+- 以前只传 `--for-name` 会先被“必须给 `--content` 或 `--find-url`”挡住，和 `--help` 写的不一致；现在按名字匹配到内容键后，用第一个匹配键查 qB 视频，其余匹配键一起写截图清单。
+- 把目标键合并抽成纯函数 `resolve_target_contents`，`--content`、`--also-content`、`--for-name` 混合使用时保持原有顺序并去重。
+- 新增 4 条单测；用 `--for-name 周星驰 --dry-run` 实测匹配到 `m:179bdc3e84597937` 并抽出 1 张图，上传前 10 MB 检查通过。
+
 ## [0.2.1] - 2026-12-10
 
 ### Fix — 按站点上限重建的种子能补挂，普通挂回仍拒绝分片不同（2026-12-10）
