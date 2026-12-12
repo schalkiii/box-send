@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Chore — 第 69 轮复核：tjupt 两条确认（2026-12-13）
+
+- 《我们的父辈》[652794](https://www.tjupt.org/details.php?id=652794) 校验 100%，tracker 已回包（做种 33 / 下载 0），站点同伴表看到当前账号在做种，覆盖升 `reseeded`。
+- 《广告狂人 S01-S07》[356456](https://www.tjupt.org/details.php?id=356456) 校验 100%，tracker 已回包（做种 10 / 下载 1），同伴表看到当前账号在做种（做种 8 / 下载 0），覆盖升 `assisted`。
+- tjupt 的《About Kim Sohee》[656924](https://www.tjupt.org/details.php?id=656924) 和《Coraline》[656835](https://www.tjupt.org/details.php?id=656835) 仍是 `candidate_pending`，等候选审核，不重复提交。
+- `bsend doctor` 待核验从 67 降到 65；期间 qB WebUI 有一次登录超时，30 秒后重试正常。
+
 ### Chore — 第 68 轮复核：ptfans 五条全部确认（2026-12-13）
 
 - 《伪装者》[11367](https://ptfans.cc/details.php?id=11367)、《迷失 S01-S06》[11202](https://ptfans.cc/details.php?id=11202)、《知否》[11124](https://ptfans.cc/details.php?id=11124)、《人民的名义》[11125](https://ptfans.cc/details.php?id=11125)、《大侦探波洛 S01-S13 合集》[11111](https://ptfans.cc/details.php?id=11111) 都校验 100%，tracker 已回包，站点同伴表看到当前账号在做种，覆盖升 `reseeded`。
