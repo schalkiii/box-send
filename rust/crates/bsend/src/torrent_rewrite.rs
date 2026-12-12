@@ -42,6 +42,10 @@ pub fn piece_limit_for_site(site_id: &str) -> Option<usize> {
         // railgun 2026-12-11 实测：同一份 27,728 片的《迷失》被回 `Too many pieces`。
         // 站点没公开具体上限，先按同类站 24,576 保守处理，用 8 MiB 重建后验证。
         "railgun" => Some(24_576),
+        // 樱花 2026-12-13 实测：183 GiB 的《周星驰作品合集》按源 4 MiB 分片约 4.7 万片，
+        // 上传被回 `Too many pieces`。站点没公开具体上限，按同类站 24,576 保守处理；
+        // 8 MiB 重建后约 2.3 万片，正好落在上限内。
+        "yinghua" => Some(24_576),
         _ => None,
     }
 }
@@ -795,6 +799,7 @@ mod tests {
         assert_eq!(piece_limit_for_site("baozi"), Some(24_576));
         assert_eq!(piece_limit_for_site("lemonhd"), Some(24_576));
         assert_eq!(piece_limit_for_site("railgun"), Some(24_576));
+        assert_eq!(piece_limit_for_site("yinghua"), Some(24_576));
         assert_eq!(piece_limit_for_site("qilin"), None);
         assert_eq!(piece_size_limit_for_site("rousi"), Some(16 * 1024 * 1024));
         assert_eq!(piece_size_limit_for_site("tjupt"), Some(16 * 1024 * 1024));

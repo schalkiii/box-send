@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — 樱花超过 24,576 片时按 8 MiB 重建（2026-12-13）
+
+- 樱花真发《周星驰作品合集》[126721](https://pt.yinghuapt.top/details.php?id=126721) 时，183 GiB 源种的 47,014 片被站点回 `Too many pieces`；`piece_limit_for_site` 补 `yinghua = 24,576`，按 8 MiB 重建为 23,507 片、486,700 字节后一次提交成功。
+- 站点改写了 `info.name` 和目标 hash（构造 `0e5e4e95…`、目标 `1a969223…`）；pieces 和文件清单一致后挂回 qB，校验 100%，tracker 仍 `status=1`，覆盖记 `published_checking_seed`，不能写成已做种。
+- 同轮 LongPT 真发《弥留之国的爱丽丝 S01》[52054](https://longpt.org/details.php?id=52054)，构造 hash `0cf9a084…`、目标 hash `7901427e…`；页面已无审核标记，tracker 同样没回包，覆盖 `published_checking_seed`。gtk 的《广告狂人 S01-S07》命中站内 [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)，没有提交。
+
 ### Feat — 发布窗口代码级拦截（2026-12-12）
 
 - gtk、LongPT、樱花三个站统一按北京时间 `周六 12:00–周日 23:59` 判定；窗口外 `G1 发布窗口` 直接阻断，窗口内也输出 Pass 结论，真发、预检、候选提交共用同一条门禁，不再只靠人工看日期。

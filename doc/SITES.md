@@ -1063,6 +1063,22 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 - **熊猫两条都没发**：`#1`《伪装者》命中 [143621](https://pandapt.net/details.php?id=143621&hit=1)，同样是 Complete 整包判重；`#2` 源页实际是 1080p CMCT 版，不是列表显示的 UHD，命中站上已有 [49359](https://pandapt.net/details.php?id=49359&hit=1) 后不发。这里记录的是源页内容和内容键列表名称不一致，不是目标站判重放宽。
 - **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1027 条**。
 
+### 2.45 2026-12-13 周末发布窗口：LongPT、樱花真发，gtk 判重
+
+北京时间周日 00:26–01:40，gtk、LongPT、樱花三站都在 `周六 12:00–周日 23:59` 窗口内；`preflight` 的 `G1 发布窗口` 都返回 Pass。几条候选按站点判重和本地旧记录分别处理，最终真发 LongPT、樱花各一条，gtk 两条都没提交。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| gtk | [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)《广告狂人 S01-S07》 | 站内判重命中，不提交 | 源 ptba 5565；标题 `Mad Men S01-S07 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS`；预检 14 个字段、标签「中字」，简介从 14 张剪到 12 张；目标站已有同条目，按“站上已有”跳过 |
+| LongPT | [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》 | 已发布，做种待确认 | 源 hdfans 19025；构造 hash `0cf9a084…`，站点改写目标 hash `7901427e…`，标题改为 `Alice.in.Borderland.S01.2160p.NF.WEB-DL.DDP5.1.H.265`；pieces 和文件清单一致后挂回 qB，校验 100%，tracker `status=1`；页面已无审核标记，覆盖 `published_checking_seed` |
+| 樱花 yinghua | [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》 | 已发布，做种待确认 | 源 hdfans 127；183 GiB、102 个文件；首次按源种 47,014 片提交被站点回 `Too many pieces`；补 `piece_limit_for_site("yinghua") = 24,576` 后按 8 MiB 重建为 23,507 片、486,700 字节，构造 hash `0e5e4e95…`，站点改写目标 hash `1a969223…`；pieces 和文件清单一致后挂回 qB，校验 100%，tracker `status=1`；页面无审核标记，覆盖 `published_checking_seed` |
+
+LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.org/details.php?id=51992)（内容键 `m:6670376785b4a878`，等审核），预检会跳过上传；樱花的波洛合集也仍是历史已知重复。两条都没有重投。
+
+**樱花片数上限是实测出来的，不是猜的**：第一次失败时站点只回 `Too many pieces`，没有给具体数字；源种 47,014 片、183.6 GiB，按同类站 24,576 片上限用 8 MiB 重建后是 23,507 片，第二次提交成功，说明这个上限对樱花成立。重建后种子文件 486,700 字节，站点接受；后续遇到同站超片数仍按这条走，不追加第二次 POST。
+
+**两条新种的 tracker 都还没回包**：qB 里 progress 都是 100%，`torrents/trackers` 里目标站 `status=1`、没有 message；LongPT 和樱花详情页都没有“未审 / 候选 / 审核不通过”标记，但不能因此写成“已做种”，下一步由 `bsend followup` 继续核。
+
 ### 2.10 2026-12-08 樱花换域复站
 
 旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。
@@ -1078,6 +1094,8 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 - 2026-12-08 首轮 `bsend run --sites yinghua` 已把这条写成 `reseed_draft`，但 `bsend reseed --site yinghua --only ...` 当时报“没有草稿”：手动点名目标站时，草稿派生只用了 `assist.autoReseedSites`，樱花不在自动白名单就被过滤；另外 `--only` 按名称找草稿前，先被每站每日额度截断。两处已修：手动 `--site` 会把该站临时加入草稿筛选，`--only` 找单条时不套每日额度；列表预览仍按额度显示。修后同一条草稿能正常审阅，标签为「完结、国语、中字」，字段 15 个，提交地址 `https://pt.yinghuapt.top/takeupload.php`（未提交）。
 
 站规 [rules.php](https://pt.yinghuapt.top/rules.php) 明确「不要把本站的种子文件上传到其他 Tracker」。因此配置里给这个站加了 `overrides.sourceDisabled=true`：它仍能当目标站发布、审阅、挂回，也照常参与目标站覆盖扫描；但作为别的目标站的源站候选时会被跳过，避免把樱花种子转到别的站。`assist.autoReseedSites` 没有加它，等发布窗口再手动发。
+
+2026-12-13 周日 00:40 左右的发布窗口内，樱花首次真发《周星驰作品合集》[126721](https://pt.yinghuapt.top/details.php?id=126721)：源 hdfans 127，183 GiB、102 个文件；源种 47,014 片被站点回 `Too many pieces`，补 `piece_limit_for_site("yinghua") = 24,576` 后按 8 MiB 重建为 23,507 片、486,700 字节，一次提交成功。站点改写了 `info.name` 和目标 hash（构造 `0e5e4e95…`、目标 `1a969223…`），pieces 和文件清单一致后挂回 qB；qB 校验 100%，tracker 仍 `status=1`，覆盖记 `published_checking_seed`，不能写成已做种。上传表单没有 4K、没有 H.265，这条 1080p x265 的 `codec_sel` 落 `Other=5`，实测站点接受这个兜底。
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
 
@@ -1239,7 +1257,7 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 | tlf | 吐鲁番 | pt.eastgame.org | NexusPHP | — | — | — | 未测 |  | 未测 | 0 |  |
 | torrentleech | TorrentLeech | torrentleech.cc | custom | — | — | — | 未测 |  | 未测 | 0 |  |
 | yemapt | 野马 | yemapt.org | YemaPT | — | — | — | 未测 |  | 未测 | 2 |  |
-| yinghua | 樱花 | pt.yinghuapt.top | NexusPHP | 是 | — | — | ok | 字段15 / 下拉8 / MediaInfo:内嵌简介；标签识别“完结、国语、中字” | 未测 | 1 | 2026-12-08 换域复站；登录态有效（Schalkiii / UID 12443，User）；表单可解析，但 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker，`overrides.sourceDisabled=true`，只当目标站，见 2.10 |
+| yinghua | 樱花 | pt.yinghuapt.top | NexusPHP | 是 | — | — | ok | 字段15 / 下拉8 / MediaInfo:内嵌简介；标签识别“完结、国语、中字” | 未测 | 1 | 2026-12-08 换域复站；登录态有效（Schalkiii / UID 12443，User）；表单可解析，但 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker，`overrides.sourceDisabled=true`，只当目标站；2026-12-13 窗口内真发 [126721](https://pt.yinghuapt.top/details.php?id=126721)，源种 47,014 片被 `Too many pieces` 拒绝后按 24,576 片上限 / 8 MiB 重建为 23,507 片通过，见 2.10 |
 | yzyy | YZYY | yzyy.org | Discuz | — | — | — | 未测 |  | 未测 | 0 |  |
 | zhuque | 朱雀 | zhuque.in | TNode | — | — | — | 未测 |  | 未测 | 1 |  |
 
@@ -1253,12 +1271,12 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 | 镜像双入口 | freefarm | `pt.0ff.cc` 和 `farmm.cc` 是同一站点的镜像，配置维持 `pt.0ff.cc`、不切 `farmm.cc`；两域都已登录 Schalkiii / UID 5481（LV1 User），62 控件静态表单 | 仍在 `pausedSites`，本轮不改 URL |
 | 类目不符 | haitang、kelu、vclib、nicept、ziran、soulvoice、musopia、dicmusic、xingtan | 曲艺、有声书、音乐、电子书；xingtan 是学术教材方向，无电影/剧集类目（书籍/PDF 类目 2026-11-27 手动发成一条 456304，见 2.8） | 影视只做提示，不算表单缺口 |
 | 关站或换形态 | momentpt、ptlao、movie52 | 告别页、404、域名解析失败 | 已从暂停名单摘除，保持 `enabled:false`，备注写 `statusNote` |
-| 换域复站、只做目标站 | yinghua | 旧域 2026-09-20 关站；2026-12-08 新域 `https://pt.yinghuapt.top/` 复站，登录态有效，上传页 15 字段 / 8 下拉；账号 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker | 已启用并配 `overrides.sourceDisabled=true`；不参与源站扫描、不加 `autoReseedSites`，等发布窗口再真发，见 2.10 |
+| 换域复站、只做目标站 | yinghua | 旧域 2026-09-20 关站；2026-12-08 新域 `https://pt.yinghuapt.top/` 复站，登录态有效，上传页 15 字段 / 8 下拉；账号 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker；2026-12-13 窗口内已真发 [126721](https://pt.yinghuapt.top/details.php?id=126721) | 已启用并配 `overrides.sourceDisabled=true`；不参与源站扫描、不加 `autoReseedSites`；超过 24,576 片按 8 MiB 重建，见 2.10 和 2.45 |
 | 源站故障/过载 | aling、hdu | aling 首页/登录页/上传页全 HTTP 500（`cfOrigin;dur` 241/238/234 ms、`cfEdge;dur` 3–8 ms，源站报错，不是 WAF）；hdu 四个页面都回 200 但都是 253–264 字节「服务器负载过高，正在重试，请稍后...」刷新壳，页面上的 `[EASY-UPLOAD]` 是本机浏览器扩展注入，不是站点组件 | 待恢复后复测，不伪造字段 |
 | 代理可达、等发布窗口 | gtk | 配该站 `overrides.proxy` 后走代理链路可达；波洛合集站内真重复不重发，知否字段补齐但 User 等级限周六 12:00–周日 23:59 发布，等窗口；站内已有 5 个其他版本知否，有判重风险 | 已临时加进 `autoReseedSites`，窗口内再发，见 2.9 |
 | 特定种子/入口被 tracker 拒绝 | city13、hdvideo 的 `hdvideo.top` 入口 | city13 只允许 uTorrent/Deluge/Transmission 等，qB 5.3.0 回 `Banned Client`；hdvideo 主入口同样，`tracker.hdvideo.top` 可用但 qB 仍 `status=1` | 站点收下种子后仍不能记做种；换该入口允许的客户端前只记 `published_awaiting_review`/`published_checking_seed` |
 | 缺媒介档 | tey | 只有 WEB-DL/HDTV/DVDR/CD/Track，没有 Blu-ray 或 Encode；两条 Blu-ray 草稿被 G2 阻断 | 不硬选 WEB-DL，换站内真有对应媒介的内容再发；2026-12-05 已改发 WEB-DL《Liar Game》，站内 630，等审核/做种确认 |
-| 上传被站点限制 | muxuege、lajidui、tangpt、baozi、lemonhd | 旧记录里 muxuege 大合集回 `Too many pieces`；2026-12-10 实测 294.27GB / 17,540 片 / 371,620 字节和 116.30GB / 27,728 片 / 504,190 字节都被接受。lajidui、tangpt 的 27,728 片被拒；baozi、lemonhd 2026-12-11 同样 27,728 片被拒 | 不再把 muxuege 当“只能换小种”；muxuege 当前按源种原样提交。lajidui、tangpt、baozi、lemonhd 按 24,576 片上限走 8 MiB 重建，重建后约 13,864 片 |
+| 上传被站点限制 | muxuege、lajidui、tangpt、baozi、lemonhd、railgun、yinghua | 旧记录里 muxuege 大合集回 `Too many pieces`；2026-12-10 实测 294.27GB / 17,540 片 / 371,620 字节和 116.30GB / 27,728 片 / 504,190 字节都被接受。lajidui、tangpt 的 27,728 片被拒；baozi、lemonhd 2026-12-11 同样 27,728 片被拒；railgun 2026-12-11 也被同一份 27,728 片拒绝；樱花 2026-12-13 的 47,014 片被拒 | 不再把 muxuege 当“只能换小种”；muxuege 当前按源种原样提交。lajidui、tangpt、baozi、lemonhd、railgun、yinghua 按 24,576 片上限走 8 MiB 重建；樱花重建后 23,507 片，其余同类源种约 13,864 片 |
 | 上传 POST 403 | xingyunge | 2026-12-02 上传页 GET 200、`takeupload.php` POST 403；2026-12-10 复测同一流程成功发布 [193856](https://pt.xingyungept.org/details.php?id=193856)，403 没有复现 | 旧 403 只作历史记录，不再作为站点级阻断；后续遇到再按 WAF/频率限制单独排查 |
 
 ## 5. 已确认关站的站
