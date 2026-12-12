@@ -9,6 +9,7 @@
 - `bsend followup` 新增 `--seeding-only <片段>`：只筛做种核验候选，按名称、不区分大小写；审核回访不受影响。
 - 用于人工点名复核：`bsend followup --sites sbpt --limit 0 --seeding-limit 5 --seeding-only Intouchables`，不用再靠 `lastSeedCheck` 轮转碰运气。
 - 新增 `seeding_content_filter_matches_name_case_insensitively` 单测；`cmd_followup` 参数超过 clippy 阈值，按现有命令入口惯例显式 allow。
+- release 重建后实测：sbpt《The Intouchables》[22039](https://sbpt.link/details.php?id=22039) 确认做种（tracker 做种 2 / 下载 0，同伴表看到自己 2 / 0）；rousi《周星驰》[10674](https://rousi.pro/torrents/10674) 也确认（tracker 做种 1 / 下载 1，同伴表这次看到自己 2 / 1）。`bsend doctor` 待核验 61 → 59，`published_checking_seed` 清零。
 
 ### Chore — 第 74 轮复核：sbpt 再确认一条（2026-12-13）
 
