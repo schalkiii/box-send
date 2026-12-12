@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — 做种核验失败的格子也推进轮转（2026-12-13）
+
+- 旧版遇到详情页 500、登录墙、找回接口失败时只记日志，不更新 `lastSeedCheck`；这些格子会一直停在最旧位置，每轮都先占请求额度，健康的格子反而排不上。
+- 现在失败尝试也推进 `lastSeedCheck`，只改轮转时间，不改状态、备注和结论时间；打不开仍然不算结论，不会写成失败或已做种。
+- 新增 `touch_seed_check_only_moves_rotation_time` 单测；`cargo fmt`、`clippy -D warnings` 和 `cargo test --workspace` 1030 条全绿。
+
 ### Chore — 第 54 轮回访：20 条做种核验、11 条确认（2026-12-13）
 
 - `followup --seeding-limit 20` 回访 119 条详情页：4 条审核结束收尾，1 条 ubits 旧种落 `gone_from_site`，2 条退审修正后站点仍挂旧横幅、继续等审核，105 条仍在等审核。

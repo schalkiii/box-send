@@ -908,6 +908,21 @@ fn write_seed_cell(
     true
 }
 
+/// 只推进做种核验的轮转时间，不改状态、备注和结论时间。
+/// 详情页 500、找回失败这类“这次没验出结论”的情况也要记一次尝试，
+/// 否则这些格子会一直停在最旧位置，每轮都先占请求额度。
+fn touch_seed_check(index: &mut ContentIndex, key: &str, site: &str, now: i64) -> bool {
+    let Some(cell) = index
+        .contents
+        .get_mut(key)
+        .and_then(|entry| entry.coverage.get_mut(site))
+    else {
+        return false;
+    };
+    cell.last_seed_check = Some(now);
+    true
+}
+
 type RecoveredSeedingPage = (String, TorrentPage, Option<(ReviewMark, String)>);
 type SeedingCandidate = (
     String,
@@ -1142,6 +1157,9 @@ pub fn check_seeding(
                         log(&format!(
                             "找回的详情 URL 不属于目标站，拒绝保存（{name} → {site}）：{error:#}"
                         ));
+                        if !opts.dry_run {
+                            dirty |= touch_seed_check(index, &key, &site, now_unix());
+                        }
                         summary.errors += 1;
                         continue;
                     }
@@ -1158,6 +1176,9 @@ pub fn check_seeding(
                         "还没能按名称+大小和 verify_hash 找回详情页，保留{}下轮再试（{name} → {site}）",
                         current.label()
                     ));
+                    if !opts.dry_run {
+                        dirty |= touch_seed_check(index, &key, &site, now_unix());
+                    }
                     summary.pending += 1;
                     continue;
                 }
@@ -1182,6 +1203,9 @@ pub fn check_seeding(
                         "找回详情页失败，保留{}（{name} → {site}）：{error:#}",
                         current.label()
                     ));
+                    if !opts.dry_run {
+                        dirty |= touch_seed_check(index, &key, &site, now_unix());
+                    }
                     summary.errors += 1;
                     continue;
                 }
@@ -1213,6 +1237,9 @@ pub fn check_seeding(
                     log(&format!(
                         "打不开详情页，做种核验不算结论，格子不动（{name} → {site}）：{e:#}"
                     ));
+                    if !opts.dry_run {
+                        dirty |= touch_seed_check(index, &key, &site, now_unix());
+                    }
                     summary.errors += 1;
                 }
                 continue;
@@ -1523,6 +1550,52 @@ mod tests {
         ] {
             assert!(!should_check_seeding(st), "{st:?}");
         }
+    }
+
+    #[test]
+    fn touch_seed_check_only_moves_rotation_time() {
+        let mut index = ContentIndex::in_memory();
+        let mut coverage = std::collections::BTreeMap::new();
+        coverage.insert(
+            "ptzone".to_string(),
+            crate::index::SiteCoverage {
+                status: CoverageStatus::Verifying,
+                at: 10,
+                url: Some("https://ptzone.xyz/details.php?id=1".to_string()),
+                note: Some("旧备注".to_string()),
+                verify_hash: Some("abc123".to_string()),
+                last_seed_check: None,
+                last_review_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
+            },
+        );
+        index.contents.insert(
+            "m:test".to_string(),
+            crate::index::ContentEntry {
+                name: "测试种子".to_string(),
+                total_size: 1,
+                file_count: 1,
+                manifest_digest: String::new(),
+                torrents: std::collections::BTreeMap::new(),
+                tracker_hosts: Vec::new(),
+                first_seen: 0,
+                gone_since: None,
+                coverage,
+                source: None,
+                forbid_reseed: false,
+            },
+        );
+
+        assert!(touch_seed_check(&mut index, "m:test", "ptzone", 20));
+        let cell = &index.contents["m:test"].coverage["ptzone"];
+        assert_eq!(cell.status, CoverageStatus::Verifying);
+        assert_eq!(cell.at, 10);
+        assert_eq!(cell.note.as_deref(), Some("旧备注"));
+        assert_eq!(cell.verify_hash.as_deref(), Some("abc123"));
+        assert_eq!(cell.last_seed_check, Some(20));
+
+        assert!(!touch_seed_check(&mut index, "m:test", "missing", 30));
     }
 
     #[test]
