@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Chore — 第 71 轮复核：xdy/sbpt/itzmx 四条确认（2026-12-13）
+
+- sbpt《如父如子》[21668](https://sbpt.link/details.php?id=21668)、《宝宝巴士之奇妙的节日》[21669](https://sbpt.link/details.php?id=21669)、《金枝欲孽》[21673](https://sbpt.link/details.php?id=21673) 校验 100%，tracker 回包，同伴表看到当前账号在做种。
+- xdy《金枝欲孽》[8073](https://xdypt.vip/details.php?id=8073) 校验 100%，tracker 回包（做种 2 / 下载 0），同伴表看到当前账号在做种（做种 1 / 下载 0）。
+- itzmx《欺诈游戏 S01》[13134](https://pt.itzmx.com/details.php?id=13134) 校验 100%，tracker 回包（做种 1 / 下载 0），同伴表看到当前账号在做种（做种 2 / 下载 0）。
+- xdy《人民的名义》[8049](https://xdypt.vip/details.php?id=8049) 首次回访时 qB 读不到 tracker 列表，重试后 tracker 回包，但同伴表仍未确认，继续留 `published_checking_seed`。
+- `bsend doctor` 待核验仍为 63；这轮确认 4 条，同时有其他格子转入待核验。
+
 ### Chore — 第 70 轮复核：qingwa 两条确认（2026-12-13）
 
 - 《侠女 A Touch of Zen》[208804](https://qingwapt.com/details.php?id=208804) 校验 100%，tracker 已回包（做种 0 / 下载 0），站点同伴表看到当前账号在做种（做种 1 / 下载 0），覆盖升 `reseeded`。
