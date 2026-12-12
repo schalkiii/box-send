@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Chore — 第 70 轮复核：qingwa 两条确认（2026-12-13）
+
+- 《侠女 A Touch of Zen》[208804](https://qingwapt.com/details.php?id=208804) 校验 100%，tracker 已回包（做种 0 / 下载 0），站点同伴表看到当前账号在做种（做种 1 / 下载 0），覆盖升 `reseeded`。
+- 《弥留之国的爱丽丝 S01》[209538](https://qingwapt.com/details.php?id=209538) 校验 100%，tracker 已回包（做种 10 / 下载 0），同伴表看到当前账号在做种，覆盖升 `reseeded`。
+- `bsend doctor` 待核验从 65 降到 63。
+
 ### Chore — 第 69 轮复核：tjupt 两条确认（2026-12-13）
 
 - 《我们的父辈》[652794](https://www.tjupt.org/details.php?id=652794) 校验 100%，tracker 已回包（做种 33 / 下载 0），站点同伴表看到当前账号在做种，覆盖升 `reseeded`。
