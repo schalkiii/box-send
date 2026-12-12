@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Chore — 第 74 轮复核：sbpt 再确认一条（2026-12-13）
+
+- sbpt《蜘蛛侠：平行宇宙》校验 100%，tracker 已回包（做种 20 / 下载 0），同伴表看到当前账号在做种，已确认；https://sbpt.link/details.php?id=20565
+- rousi《Bitter Moon》[10571](https://rousi.pro/torrents/10571) 复确认；《周星驰》[10674](https://rousi.pro/torrents/10674) 这轮没轮到。
+- `bsend doctor` 待核验 61；`published_checking_seed` 只剩 rousi《周星驰》和 sbpt《The Intouchables》[22039](https://sbpt.link/details.php?id=22039)。轮转按 `lastSeedCheck` 排序，这两条最近刚核过，排在大量旧格子后面；下一轮给做种核验加名称筛选，避免只能反复轮转才能点到指定条目。
+
 ### Chore — 第 73 轮复核：xdy/sbpt 九条确认（2026-12-13）
 
 - xdy 确认 4 条：《伪装者》[8392](https://xdypt.vip/details.php?id=8392)、《Quick Change》[7877](https://xdypt.vip/details.php?id=7877)、《人民的名义》[8049](https://xdypt.vip/details.php?id=8049)、《金枝欲孽》[8073](https://xdypt.vip/details.php?id=8073)。
