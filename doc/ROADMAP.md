@@ -71,6 +71,15 @@
 
 ## 3. 代码和工程待处理
 
+- **通用 `offers.php` 候选填表还没做**：目前只有 `waitcheck`（audiences 等）和北洋园 `isoffer=1` 两条受控候选路径；青蛙等站回 `torrent_too_large` 后仍停在 `pending_offers`，需要人工提交或明确放弃。
+- **发布窗口仍靠人工核对**：gtk、LongPT 等站的周六/等级限制只在 preflight 里列成人工项，没有代码级时间窗口拦截；误发前只能靠人看。
+- **v2-only 和 hybrid 种子不完整**：v2-only 只算 `info hash`、不解析 `file tree`；hybrid 的 `.pad` 重建直接拒绝；116GB 级整条哈希自检没有在 bsend 内完整跑完。
+- **动态站点没有通用浏览器兜底**：audiences 依赖 Kimi WebBridge/真实浏览器，haoxue 是 Next.js/SPA，hdwing 要站点 UA + 系统 curl；新站遇到同类页面仍要写专用适配。
+- **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
+- **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
+- **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
+- **异步回访有积压**：等审核约 102 条、做种待确认约 30 条、候选待审约 12 条；HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
+- **Rust 和 Python 有重复规则**：北洋园字段收尾在 `reseed.rs` 和 `edit-seed.py` 各有一套，存在契约漂移风险。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
 - **Swift/.NET 遗留包**：本机没有 Swift，`dotnet` 只有运行时没有 SDK；只做静态核对，真实链路未跑。
@@ -79,9 +88,14 @@
 
 ## 4. 隐私与凭据
 
-**公开 Git 历史里仍有真实形态的 passkey，需要用户在 haidan、hdsky、pter 三个站点逐个轮换。** 当前工作树已脱敏；历史重写属于破坏性操作，必须单独确认。详见 `PRIVACY.md`。
+**公开 Git 历史已完成改写并强制推送。** haidan、hdsky、pter 三个站的真实 passkey 在 2026-12-12 用 `git filter-repo` 从提交、分支和标签里替换成占位值；当前树和本地可达历史已无真实值，`fixture_secrets` 测试会拦住新增夹具里的非占位 `passkey=`。
 
-`Tests/BoxSendTests/Fixtures/` 下 76 个含 `userdetails.php?id=` 的第三方页面快照未大规模脱敏；后续新增夹具先替换用户名和用户 ID。
+仍有两件事没解决：
+
+1. GitHub 强制推送只改引用，旧提交 SHA 仍可能直接访问旧对象；要彻底清掉需向 GitHub Support 提交敏感数据移除请求，或删除/重建仓库，必须先得到用户明确确认。
+2. haidan、hdsky、pter 三个站的 passkey 必须在站点侧轮换，并更新本机 `%LOCALAPPDATA%\BoxSend\boxsend.json` / qB tracker；历史改写不能替代轮换。
+
+`Tests/BoxSendTests/Fixtures/` 下仍有含 `userdetails.php?id=` 的第三方页面快照，能看到其他站点的用户名、用户 ID 和勋章；后续新增夹具先替换用户名和用户 ID。详见 `PRIVACY.md`。
 
 ## 5. 文档维护边界
 
