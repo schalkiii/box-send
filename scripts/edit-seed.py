@@ -244,7 +244,7 @@ def strip_encoded_params_section(descr: str) -> str:
                 any(marker in plain for marker in ("视频截图", "影片截图", "截图"))
                 and len(plain) <= 40
             )
-            if is_heading or low.startswith("[img") or low.startswith("<img"):
+            if is_heading or low.startswith(("[img", "<img")):
                 skipping = False
                 out.append(line)
             continue
