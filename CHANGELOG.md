@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Chore — 第 72 轮复核：rousi 周星驰仍未确认（2026-12-13）
+
+- rousi《Bitter Moon》[10571](https://rousi.pro/torrents/10571) 复核确认做种（做种 1 / 下载 0）。
+- rousi《周星驰》[10674](https://rousi.pro/torrents/10674) 再次核验：qB 校验 100%，tracker 已回包（做种 1 / 下载 1），但 PeerGo 同伴表仍只列下载者 shigure152，没有当前账号；备注已明确写成“做种 0 / 下载 1”，继续保留 `published_checking_seed`，不凭 qB 上传量改已做种。
+- 这轮没有发现新的代码缺口；同伴表接口对这条就是不列本账号，下一轮继续按轮转复核。
+
 ### Chore — 第 71 轮复核：xdy/sbpt/itzmx 四条确认（2026-12-13）
 
 - sbpt《如父如子》[21668](https://sbpt.link/details.php?id=21668)、《宝宝巴士之奇妙的节日》[21669](https://sbpt.link/details.php?id=21669)、《金枝欲孽》[21673](https://sbpt.link/details.php?id=21673) 校验 100%，tracker 回包，同伴表看到当前账号在做种。
