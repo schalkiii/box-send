@@ -1,6 +1,7 @@
 //! 极简 bencode 读取器：只解析 .torrent 顶层结构，取 info hash / 文件清单 / 发布名 / tracker。
 //! 与 Swift 版 `Sources/BoxSendKit/Util/Bencode.swift` 逐函数对齐；
-//! v2 种子只算 info hash（sha256），文件清单不解析（判级时落到「名字像」，与 Swift 一致）。
+//! v2 种子的 `file tree` 会解析成文件清单和总大小，但 v2-only 没有 v1 `pieces`，
+//! 分片比对仍会落到 None（调用方转人工核对，不能当相同）。
 
 use sha1::{Digest as _, Sha1};
 use sha2::Sha256;
@@ -234,12 +235,13 @@ pub fn info_name(data: &[u8]) -> Option<String> {
 }
 
 /// info 内的文件清单。多文件：根目录名补成路径首段（`root/rel/path`）；单文件：路径 = info.name。
-/// v2 的 file tree 不解析（与 Swift 版一致），解析不出返回 None。
+/// v1 的 `files` 优先；只有 `file tree` 的 v2-only 种子按树递归解析，单文件树回退到 info.name。
 pub fn file_list(data: &[u8]) -> Option<Vec<(String, i64)>> {
     let (s, e) = info_range(data)?;
     let mut name: Option<String> = None;
     let mut single: Option<i64> = None;
     let mut multi: Option<Vec<(String, i64)>> = None;
+    let mut tree: Option<Vec<(String, i64)>> = None;
     let mut i = s + 1;
     while i < e && i < data.len() {
         if data[i] == b'e' {
@@ -269,6 +271,11 @@ pub fn file_list(data: &[u8]) -> Option<Vec<(String, i64)>> {
                 multi = Some(list);
                 i = ni2;
             }
+            "file tree" => {
+                let (list, ni2) = read_file_tree(data, i)?;
+                tree = Some(list);
+                i = ni2;
+            }
             _ => i = skip_value(data, i)?,
         }
     }
@@ -282,10 +289,109 @@ pub fn file_list(data: &[u8]) -> Option<Vec<(String, i64)>> {
             );
         }
     }
-    if let (Some(n), Some(l)) = (name, single) {
+    if let (Some(n), Some(l)) = (name.clone(), single) {
         return Some(vec![(n, l)]);
     }
+    if let Some(files) = tree {
+        if !files.is_empty() {
+            let root = name.unwrap_or_default();
+            return Some(
+                files
+                    .into_iter()
+                    .map(|(p, sz)| {
+                        let path = if p.is_empty() {
+                            root.clone()
+                        } else if root.is_empty() {
+                            p
+                        } else {
+                            format!("{}/{}", root, p)
+                        };
+                        (path, sz)
+                    })
+                    .collect(),
+            );
+        }
+    }
     None
+}
+
+/// v2 `file tree` 的递归解析。树节点是目录；文件节点下面再挂一个空键，空键的值里带 `length`。
+/// 单文件种子会出现顶层空键，空键当作透明根，不进入路径。嵌套超过 64 层按损坏数据拒绝。
+fn read_file_tree(data: &[u8], i0: usize) -> Option<(Vec<(String, i64)>, usize)> {
+    if i0 >= data.len() || data[i0] != b'd' {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut prefix = Vec::new();
+    let end = read_file_tree_dir(data, i0, &mut prefix, &mut out, 0)?;
+    Some((out, end))
+}
+
+fn read_file_tree_dir(
+    data: &[u8],
+    i0: usize,
+    prefix: &mut Vec<String>,
+    out: &mut Vec<(String, i64)>,
+    depth: usize,
+) -> Option<usize> {
+    if depth > MAX_DEPTH || i0 >= data.len() || data[i0] != b'd' {
+        return None;
+    }
+    let mut i = i0 + 1;
+    while i < data.len() && data[i] != b'e' {
+        let (key, ni) = read_string(data, i)?;
+        i = ni;
+        if i >= data.len() || data[i] != b'd' {
+            return None;
+        }
+        let (length, next) = read_file_tree_entry(data, i)?;
+        if let Some(size) = length {
+            let mut path = prefix.clone();
+            if !key.is_empty() {
+                path.push(key);
+            }
+            out.push((path.join("/"), size));
+            i = next;
+        } else {
+            let pushed = !key.is_empty();
+            if pushed {
+                prefix.push(key);
+            }
+            i = read_file_tree_dir(data, i, prefix, out, depth + 1)?;
+            if pushed {
+                prefix.pop();
+            }
+        }
+    }
+    if i >= data.len() {
+        return None;
+    }
+    Some(i + 1)
+}
+
+/// 读一个 file tree 节点的一层，返回 `(length, 结束位置)`；`length=None` 表示这是目录。
+/// `pieces root` 等二进制值只跳过，不解码。
+fn read_file_tree_entry(data: &[u8], i0: usize) -> Option<(Option<i64>, usize)> {
+    if i0 >= data.len() || data[i0] != b'd' {
+        return None;
+    }
+    let mut i = i0 + 1;
+    let mut length: Option<i64> = None;
+    while i < data.len() && data[i] != b'e' {
+        let (key, ni) = read_string(data, i)?;
+        i = ni;
+        if key == "length" {
+            let (v, ni2) = read_int(data, i)?;
+            length = Some(v);
+            i = ni2;
+        } else {
+            i = skip_value(data, i)?;
+        }
+    }
+    if i >= data.len() {
+        return None;
+    }
+    Some((length, i + 1))
 }
 
 /// 两个种子的文件清单是否是同一套内容（忽略第一段根名/文件名）。
@@ -402,6 +508,14 @@ pub fn total_length(data: &[u8]) -> Option<i64> {
             }
             "files" => {
                 let (sum, ni2) = files_total(data, i)?;
+                if sum > 0 {
+                    total = Some(sum);
+                }
+                i = ni2;
+            }
+            "file tree" => {
+                let (list, ni2) = read_file_tree(data, i)?;
+                let sum: i64 = list.iter().map(|(_, size)| *size).sum();
                 if sum > 0 {
                     total = Some(sum);
                 }
@@ -630,6 +744,55 @@ pub(crate) mod tests {
         ]))
     }
 
+    fn torrent_v2_multi_named(name: &str) -> Vec<u8> {
+        enc(&BVal::d(vec![(
+            "info",
+            BVal::d(vec![
+                (
+                    "file tree",
+                    BVal::d(vec![
+                        (
+                            "video.mkv",
+                            BVal::d(vec![(
+                                "",
+                                BVal::d(vec![
+                                    ("length", BVal::I(100)),
+                                    ("pieces root", BVal::s("0123456789abcdef")),
+                                ]),
+                            )]),
+                        ),
+                        (
+                            "subs",
+                            BVal::d(vec![(
+                                "ch.srt",
+                                BVal::d(vec![("", BVal::d(vec![("length", BVal::I(50))]))]),
+                            )]),
+                        ),
+                    ]),
+                ),
+                ("name", BVal::s(name)),
+                ("piece length", BVal::I(262144)),
+            ]),
+        )]))
+    }
+
+    fn torrent_v2_single_named(name: &str) -> Vec<u8> {
+        enc(&BVal::d(vec![(
+            "info",
+            BVal::d(vec![
+                (
+                    "file tree",
+                    BVal::d(vec![(
+                        "",
+                        BVal::d(vec![("", BVal::d(vec![("length", BVal::I(123))]))]),
+                    )]),
+                ),
+                ("name", BVal::s(name)),
+                ("piece length", BVal::I(262144)),
+            ]),
+        )]))
+    }
+
     #[test]
     fn single_file_torrent() {
         let d = torrent_single();
@@ -693,6 +856,82 @@ pub(crate) mod tests {
                 "https://b.example.com/announce",
             ]
         );
+    }
+
+    #[test]
+    fn v2_file_tree_lists_files_and_total() {
+        let d = torrent_v2_multi_named("Show.V2.1080p");
+        assert_eq!(
+            file_list(&d).unwrap(),
+            vec![
+                ("Show.V2.1080p/video.mkv".to_string(), 100),
+                ("Show.V2.1080p/subs/ch.srt".to_string(), 50),
+            ]
+        );
+        assert_eq!(total_length(&d), Some(150));
+        assert_eq!(info_hash_v2(&d).unwrap().len(), 64);
+        // v2-only 没有 v1 pieces，分片比较必须转人工
+        assert!(pieces_hash(&d).is_none());
+    }
+
+    #[test]
+    fn v2_single_file_tree_uses_info_name() {
+        let d = torrent_v2_single_named("Some.Movie.2020.1080p");
+        assert_eq!(
+            file_list(&d).unwrap(),
+            vec![("Some.Movie.2020.1080p".to_string(), 123)]
+        );
+        assert_eq!(total_length(&d), Some(123));
+    }
+
+    #[test]
+    fn v2_hybrid_prefers_v1_file_list() {
+        // 站点同时带 v1 files 和 v2 file tree 时，以 v1 清单为准，不能把同一批文件算两遍
+        let d = enc(&BVal::d(vec![(
+            "info",
+            BVal::d(vec![
+                (
+                    "files",
+                    BVal::L(vec![BVal::d(vec![
+                        ("length", BVal::I(100)),
+                        ("path", BVal::L(vec![BVal::s("video.mkv")])),
+                    ])]),
+                ),
+                (
+                    "file tree",
+                    BVal::d(vec![(
+                        "other.mkv",
+                        BVal::d(vec![("", BVal::d(vec![("length", BVal::I(999))]))]),
+                    )]),
+                ),
+                ("name", BVal::s("Hybrid")),
+                ("pieces", BVal::s("cccccccccccccccccccc")),
+            ]),
+        )]));
+        assert_eq!(
+            file_list(&d).unwrap(),
+            vec![("Hybrid/video.mkv".to_string(), 100)]
+        );
+    }
+
+    #[test]
+    fn v2_layout_ignores_root_and_rejects_malformed_tree() {
+        let a = torrent_v2_multi_named("Show.A");
+        let b = torrent_v2_multi_named("Show.B");
+        assert!(same_file_layout_ignoring_root(&a, &b));
+        let s1 = torrent_v2_single_named("Movie.A");
+        let s2 = torrent_v2_single_named("Movie.B");
+        assert!(same_file_layout_ignoring_root(&s1, &s2));
+
+        let broken = enc(&BVal::d(vec![(
+            "info",
+            BVal::d(vec![
+                ("file tree", BVal::s("not-a-dict")),
+                ("name", BVal::s("Broken")),
+            ]),
+        )]));
+        assert!(file_list(&broken).is_none());
+        assert!(total_length(&broken).is_none());
     }
 
     #[test]

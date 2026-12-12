@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feat — v2-only 种子解析 file tree（2026-12-12）
+
+- `bencode::file_list` / `total_length` 现在能读 v2 `file tree`：多文件按目录递归、单文件空键回退 `info.name`；hybrid 优先 v1 `files`，不会把同一批文件算两遍。
+- v2-only 仍然没有 v1 `pieces`，`pieces_hash` 返回 `None`，分片比对照旧转人工，不能因为文件清单读出来就当内容相同。
+- 新增 bencode 和 matcher 回归：多文件树、单文件树、hybrid 优先级、根名忽略、空树/坏树拒绝、v2 指纹和总大小。
+
 ### Feat — sbpt 续发两条并确认做种（2026-12-12）
 
 - sbpt：[22110](https://sbpt.link/details.php?id=22110)《下一个素熙》，源 carpt 48561，构造 hash `16576c5c…`，站点改写目标 hash `79d7852b…`。

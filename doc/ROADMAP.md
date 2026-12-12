@@ -7,7 +7,7 @@
 截至 2026-12-12 `0.2.2` 发版前：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1018 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1023 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -73,7 +73,7 @@
 
 - **通用 `offers.php` 候选填表还没做**：目前只有 `waitcheck`（audiences 等）和北洋园 `isoffer=1` 两条受控候选路径；青蛙等站回 `torrent_too_large` 后仍停在 `pending_offers`，需要人工提交或明确放弃。
 - **发布窗口仍靠人工核对**：gtk、LongPT 等站的周六/等级限制只在 preflight 里列成人工项，没有代码级时间窗口拦截；误发前只能靠人看。
-- **v2-only 和 hybrid 种子不完整**：v2-only 只算 `info hash`、不解析 `file tree`；hybrid 的 `.pad` 重建直接拒绝；116GB 级整条哈希自检没有在 bsend 内完整跑完。
+- **v2-only 已补 `file tree` 解析，hybrid 仍不完整**：v2-only 现在能读出文件清单和总大小，不再只靠名字；v2-only 没有 v1 `pieces`，分片比对仍会转人工。hybrid 的 `.pad` 重建仍直接拒绝；116GB 级整条哈希自检没有在 bsend 内完整跑完。
 - **动态站点没有通用浏览器兜底**：audiences 依赖 Kimi WebBridge/真实浏览器，haoxue 是 Next.js/SPA，hdwing 要站点 UA + 系统 curl；新站遇到同类页面仍要写专用适配。
 - **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。

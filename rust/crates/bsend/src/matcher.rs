@@ -457,8 +457,30 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_v2_only_and_empty_files_both_none() {
-        // v2-only layout: `file tree`, no v1 files/length -> list unreadable.
+    fn fingerprint_v2_file_tree_manifest() {
+        // v2-only 带真实 file tree：即使没有 v1 pieces，也要能读出文件清单和总大小
+        let v2 = torrent_raw(vec![
+            (
+                "file tree",
+                BVal::d(vec![(
+                    "a.mkv",
+                    BVal::d(vec![("", BVal::d(vec![("length", BVal::I(100))]))]),
+                )]),
+            ),
+            ("name", BVal::s("v2pack")),
+        ]);
+        let fp = fingerprint_of_torrent(&v2).unwrap();
+        assert_eq!(fp.files, vec![("v2pack/a.mkv".to_string(), 100)]);
+        assert_eq!(fp.total_size, 100);
+        let m = manifest_of_torrent(&v2).unwrap();
+        assert_eq!(m.count(), 1);
+        assert_eq!(m.total_size, 100);
+        assert!(m.keys.contains("a.mkv|100"));
+    }
+
+    #[test]
+    fn fingerprint_empty_v2_tree_and_empty_files_both_none() {
+        // 空 file tree 或空 files 列表都不产生清单，不能当单文件种子
         let v2 = torrent_raw(vec![
             ("file tree", BVal::d(vec![])),
             ("name", BVal::s("v2pack")),

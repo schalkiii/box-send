@@ -413,7 +413,7 @@ Windows 计划任务只给命令示例，不自动创建。需要常驻时用任
 | `autopost.rs` | 自动发种编排、限额、失败冷却、审计 |
 | `review.rs` | 审核回访：等站点审核、审核没过、站上已找不到之后的收尾；发布后做种核验（qB progress + 目标 tracker + 站点同伴表） |
 | `matcher.rs` | `info hash`、pieces 指纹、名称判重 |
-| `bencode.rs` | 读取 `.torrent` 顶层结构，取 hash、文件清单和发布名 |
+| `bencode.rs` | 读取 `.torrent` 顶层结构，取 hash、文件清单（v1 `files` 和 v2 `file tree`）和发布名 |
 | `torrent_rewrite.rs` | 单 tracker 种子改写，正常保留源种分片；目标站有片数上限时按 8 MiB 重建 |
 | `layout.rs` / `manifest.rs` | 推送种子的落盘布局、逐文件清单指纹 |
 | `resolver.rs` | 源种定位：按已做种源站和源站名单找可用源种 |
