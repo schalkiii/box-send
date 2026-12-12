@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Chore — 第 60–63 轮按站复核：17 条确认做种（2026-12-13）
+
+- ptzone 最旧 5 条确认 2 条：《Murder by Death》[205898](https://ptzone.xyz/details.php?id=205898)、《About Kim Sohee》[198693](https://ptzone.xyz/details.php?id=198693)；3 条详情页 HTTP 500（知否 192545、绝世天劫 200341、伪装者 194730）只记没结论。
+- ptba 连续两批确认 6 条：Suffragette [108586](https://1ptba.com/details.php?id=108586)、金枝欲孽 [106718](https://1ptba.com/details.php?id=106718)、The Disguiser [106937](https://1ptba.com/details.php?id=106937)、绝世天劫 [106938](https://1ptba.com/details.php?id=106938)、Murder by Death [108696](https://1ptba.com/details.php?id=108696)、Liar.Game [108701](https://1ptba.com/details.php?id=108701)。
+- panda 确认 4 条：Liar.Game [141840](https://pandapt.net/details.php?id=141840)、Murder by Death [142607](https://pandapt.net/details.php?id=142607)、The Disguiser [143621](https://pandapt.net/details.php?id=143621)、A Touch of Zen [142727](https://pandapt.net/details.php?id=142727)。
+- 凤凰确认 5 条：金枝欲孽 [39719](https://pt.521.best/details.php?id=39719)、知否 [40235](https://pt.521.best/details.php?id=40235)、Alice in Borderland [39726](https://pt.521.best/details.php?id=39726)、The Disguiser [39664](https://pt.521.best/details.php?id=39664)、广告狂人 [39168](https://pt.521.best/details.php?id=39168)。
+- 以上都要求 tracker 回包且站点同伴表看到当前账号；只 tracker 回包、同伴表没看到的不算。`bsend doctor` 待核验从 79 降到 74，剩下顶部是 rousi《周星驰》、ptba《Aquarela》和 itzmx 两条。日志在 `%TEMP%\bsend-followup-round60..63-*.log`。
+
 ### Fix — 做种核验失败的格子也推进轮转（2026-12-13）
 
 - 旧版遇到详情页 500、登录墙、找回接口失败时只记日志，不更新 `lastSeedCheck`；这些格子会一直停在最旧位置，每轮都先占请求额度，健康的格子反而排不上。
