@@ -87,8 +87,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-12 核对）**：本机 `cargo test --workspace` 共 **1017 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
-（核心库 874、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-12 核对）**：本机 `cargo test --workspace` 共 **1018 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
+（核心库 874、`coverage_e2e` 59、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
 CLI 39、`cli_smoke` 19、GUI 22）；Python **105 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
@@ -109,6 +109,7 @@ CLI 39、`cli_smoke` 19、GUI 22）；Python **105 条**；`cargo fmt --all -- -
 - **杏坛图床**：CSRF 标签大小写、登录页单双引号 action、`strategy_id` 的 hidden/select、禁用项、属性边界、回包相对地址/`key` 兜底/主机大小写、文件名与 MIME 兜底、简介字段优先级都有断言；`imagebed.rs` 行覆盖从 51.9% 升到 66.2%。
 - **标签覆盖**：全部 `TagKey` 的 `rule_for` 映射和 `auto_reason` 文案、声明/题材/编码类 `Never` 分支、`normalize_label` 的零宽字符/全角加号/首行截断/站点附注、`is_tag_field` 和站点标签字段组都有直接断言；`tags.rs` 行覆盖从 55.5% 升到 76.1%。
 - **只读预览**：页面带 `upload-preview.js` / `.upload-preview-trigger` 时，正式 POST 前调用 `upload_preview.php`；`ok=true` 下预览 `error` 或候选区提示在正式提交前拦，网络/非 JSON/HTTP 非 2xx/`ok=false` 只记警告。单测覆盖端点解析、候选区、error、普通警告；mock 站点测试断言候选/错误只 POST 预览端点、不碰 `takeupload.php`，预览服务自身失败时仍会提交正式种子。audiences 的 `[mediainfo]` 标签有单独回归。
+- **夹具密钥守卫**：`fixture_secrets` 递归按字节扫描 `Tests/BoxSendTests/Fixtures/`，`passkey=` 只允许两个已知占位值；二进制 `.torrent` 也读，发现其他 32 位十六进制值就失败并报文件路径和字节位置，不打印真实值。2026-12-12 历史改写后新增，防止公开历史再次出现真实 passkey。
 - **自定义下拉**：`ui-dropdown` 的 hidden input + `data-value` 能解析并回填；解析范围只在上传表单块内，导航栏的筛选下拉不会被算成提交字段。
 - **青蛙退审规则**：BDInfo 原盘的音频下拉按标题关键字选（`DTS-HD MA` → 10），标题认不出才回退 `Other`；`AVC` 不再被 `is_bluray_disk` 当成重编码排除，带 BDInfo 的 `Blu-ray AVC` 会勾「原生原盘」，Remux/x264/x265 仍排除；青蛙/novahd 的剧集标题补 `S01` 和年份，并按 `S01` 在年份前排序，满足站点“选了剧集类别标题必须含 S**E**”的检查。重交后详情页还留着旧退审横幅时，回访先剥掉“审核不通过，原因：”等固定前缀，再允许两边按前缀匹配，站点用 `<br>`/`<b>` 截断也能保持“等审核”，不会过了 24 小时又打回；太短的泛化文案不参与前缀匹配。三条规则各有独立回归测试。
 - **gatecheck 共享门禁**：CLI 直接复用 `evaluate_publish_gates`，新增回归测试证明候选区页面在 `gatecheck` 结果里同样出现 `G1 发布入口`，不会再出现“演练看不到、真发才拦”。

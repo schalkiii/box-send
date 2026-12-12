@@ -67,11 +67,18 @@
 - 做种核验现在先看 `review_fixed_at` / `review_fixed_reason`：当前是等审核、确有重交时间、横幅文案与旧原因相同，就只记“旧横幅”并继续做种核验，不改审核状态；换了新原因仍照常打回。
 - 新增单测 `seeding_check_ignores_stale_rejection_banner_after_fix`，覆盖同原因、换原因、缺凭据、非等审核四种边界。
 
+### Security — 公开历史凭据脱敏并加夹具守卫（2026-12-12）
+
+- haidan、hdsky、pter 三个站点的真实 passkey 曾出现在公开 GitHub 历史的 fixture 里；已用 `git filter-repo` 改写提交、分支和标签，并强制推送。当前树和本地可达历史只保留占位值，二进制 `.torrent` 也重建为合法 bencode。
+- 新增 `fixture_secrets` 测试：递归按字节扫描 `Tests/BoxSendTests/Fixtures/`，`passkey=` 只允许两个已知占位值，二进制 `.torrent` 也检查；发现真实形态值就失败并报文件路径和位置，不打印真实值。
+- 强制推送只改引用，GitHub 仍可能按旧提交 SHA 保留旧对象；三个站的 passkey 必须在站点侧轮换，GitHub 旧对象清理要用户明确确认后走 Support 或重建仓库。详见 `doc/PRIVACY.md`。
+
 ### Fix — AGSVPT 完结剧集也勾「分集」，简介删掉编码参数（2026-12-12）
 
 - AGSVPT 实测：552129《伪装者》被退审“未选择分集标签；请删去简介中的MediaInfo”。
 - 标签规则给 AGSVPT 例外：完结剧集仍勾「分集」（值 48）；其他站保持“完结整包不勾分集”。
 - AGSVPT 提交前从简介正文删掉「编码参数」块，保留独立技术信息栏、截图标题和图片；`edit-seed.py` 增加 `--strip-encoded-params` 供已发种子补改。
+- 同一篇还有一条新退审“请补充海报”：原简介第一张是 1280×714 横版截图，不是竖版海报；已从豆瓣取 540×757 海报放简介第一张，覆盖改为 `published_awaiting_review`，等站点重审。页面仍显示旧退审横幅，站点不会因编辑自动清掉。
 
 ### Fix — 退审原因允许 4 字短句和嵌套前缀（2026-12-12）
 
