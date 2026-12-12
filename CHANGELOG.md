@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Chore — 第 73 轮复核：xdy/sbpt 九条确认（2026-12-13）
+
+- xdy 确认 4 条：《伪装者》[8392](https://xdypt.vip/details.php?id=8392)、《Quick Change》[7877](https://xdypt.vip/details.php?id=7877)、《人民的名义》[8049](https://xdypt.vip/details.php?id=8049)、《金枝欲孽》[8073](https://xdypt.vip/details.php?id=8073)。
+- sbpt 确认 5 条：《白色巨塔》[21670](https://sbpt.link/details.php?id=21670)、《终结者：创世纪》[21671](https://sbpt.link/details.php?id=21671)、《金刚狼3》[21672](https://sbpt.link/details.php?id=21672)、《指环王：双塔奇兵》[20567](https://sbpt.link/details.php?id=20567)、《复仇者联盟3》[20569](https://sbpt.link/details.php?id=20569)。
+- 这 9 条都要求校验 100%、tracker 回包、站点同伴表看到当前账号；`bsend doctor` 待核验从 63 降到 61，`published_checking_seed` 只剩 rousi 周星驰和 sbpt《The Intouchables》。
+- xdy 这轮还查了 5 条，4 条确认、1 条仍在等；没有把任何一条写成“已做种”。
+
 ### Chore — 第 72 轮复核：rousi 周星驰仍未确认（2026-12-13）
 
 - rousi《Bitter Moon》[10571](https://rousi.pro/torrents/10571) 复核确认做种（做种 1 / 下载 0）。
