@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Chore — 第 54 轮回访：20 条做种核验、11 条确认（2026-12-13）
+
+- `followup --seeding-limit 20` 回访 119 条详情页：4 条审核结束收尾，1 条 ubits 旧种落 `gone_from_site`，2 条退审修正后站点仍挂旧横幅、继续等审核，105 条仍在等审核。
+- 做种核验 20 条：11 条确认做种（dubhe、dragonhd、lemonhd、itzmx、railgun、fenghuang、pthome、cangbao、agsvpt），1 条 rousi 的 tracker 已回包但同伴表没看到当前账号、保持下一轮复核，8 条详情页 500 打不开（hdbao 4、oshen 3、ptzone 1）。
+- 打不开、登录墙、HTTP 500 都只记“这轮没结论”，没有写成失败或已做种；完整日志在 `%TEMP%\bsend-followup-round54-20261213.log`。
+- 随后按站复核：kufei 确认 6 条、rousi 确认 1 条、ptzone 确认 4 条、ptsbao 确认 5 条做种；rousi《周星驰》[10674](https://rousi.pro/torrents/10674) 仍是 tracker 回包但同伴表 0 个做种者，保持 `published_checking_seed`。doctor 待核验仍有 80 条，继续按站轮转。
+
 ### Fix — doctor 先列新发种子并报待核验总数（2026-12-13）
 
 - 旧版把待核验格子按 hash 排序后截断 10 条，终端又只报截断后的条数；覆盖记录超过 10 条时，LongPT [52054](https://longpt.org/details.php?id=52054) 和樱花 [126721](https://pt.yinghuapt.top/details.php?id=126721) 都看不到，容易误判成没挂回 qB。
