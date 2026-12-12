@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Chore — 第 64–66 轮复核：新增确认 6 条（2026-12-13）
+
+- ptba《Aquarela》[110506](https://1ptba.com/details.php?id=110506) 确认做种：校验 100%、tracker 回包（做种 1 / 下载 1）、同伴表看到当前账号。
+- itzmx 确认 4 条：《The Intern》[13195](https://pt.itzmx.com/details.php?id=13195)、《Bitter Moon》[13196](https://pt.itzmx.com/details.php?id=13196)、《周星驰合集》[13222](https://pt.itzmx.com/details.php?id=13222)、《坠入》[13159](https://pt.itzmx.com/details.php?id=13159)；《12 Angry Men》tracker 回包但同伴表本轮没看到自己，保留此前状态。
+- rousi《Bitter Moon》[10571](https://rousi.pro/torrents/10571) 确认做种；《周星驰》[10674](https://rousi.pro/torrents/10674) 仍是 tracker 回包（做种 1 / 下载 1）但同伴表 0 个做种者，保持 `published_checking_seed`。
+- `bsend doctor` 待核验从 74 降到 71。日志在 `%TEMP%\bsend-followup-round64..66-*.log`。
+
 ### Chore — 第 60–63 轮按站复核：17 条确认做种（2026-12-13）
 
 - ptzone 最旧 5 条确认 2 条：《Murder by Death》[205898](https://ptzone.xyz/details.php?id=205898)、《About Kim Sohee》[198693](https://ptzone.xyz/details.php?id=198693)；3 条详情页 HTTP 500（知否 192545、绝世天劫 200341、伪装者 194730）只记没结论。
