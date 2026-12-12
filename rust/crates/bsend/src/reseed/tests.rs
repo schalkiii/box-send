@@ -593,6 +593,57 @@ fn tjupt_gate_sees_finalized_subtitle_and_mediainfo() {
 }
 
 #[test]
+fn publish_window_gate_blocks_gtk_before_saturday_noon() {
+    let info = ReleaseInfo {
+        name: "Show.2026.1080p.WEB-DL.x264-GRP".into(),
+        subtitle: "剧集".into(),
+        descr: "简介 https://www.imdb.com/title/tt1/".into(),
+        mediainfo: "General\nFormat : MPEG-4".into(),
+        ..Default::default()
+    };
+    let mut prep = prep_with_descr("简介 https://www.imdb.com/title/tt1/", Some("General"));
+    prep.fields.push(("name".into(), info.name.clone()));
+    let rules = crate::config::CoverageSettings::default().rules_for("gtk");
+    let at = |hour, minute| {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 12)
+            .unwrap()
+            .and_hms_opt(hour, minute, 0)
+            .unwrap()
+    };
+    let closed = evaluate_publish_gates_at(
+        "gtk",
+        "GTK",
+        &rules,
+        &prep,
+        &info,
+        Some(true),
+        false,
+        at(11, 59),
+    );
+    let gate = closed
+        .iter()
+        .find(|gate| gate.gate == "G1 发布窗口")
+        .expect("周六 11:59 必须出现发布窗口门禁");
+    assert_eq!(gate.verdict, crate::gates::Verdict::Block);
+
+    let open = evaluate_publish_gates_at(
+        "gtk",
+        "GTK",
+        &rules,
+        &prep,
+        &info,
+        Some(true),
+        false,
+        at(12, 0),
+    );
+    assert!(
+        open.iter()
+            .all(|gate| gate.gate != "G1 发布窗口" || gate.verdict != crate::gates::Verdict::Block),
+        "周六 12:00 不应再被发布窗口阻断"
+    );
+}
+
+#[test]
 fn tjupt_subtitle_dedupes_without_tail_and_full_duplicate() {
     let form = r#"<form>
 <input type="text" name="small_descr">

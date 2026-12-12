@@ -419,7 +419,7 @@ Windows 计划任务只给命令示例，不自动创建。需要常驻时用任
 | `resolver.rs` | 源种定位：按已做种源站和源站名单找可用源种 |
 | `sites/nexusphp.rs` | NexusPHP 站点的搜索、表单解析、上传与审核标记 |
 | `sites/mod.rs` | 站点目录、host 匹配和站点框架选择 |
-| `gates.rs` / `config.rs` | 发布检查规则、配置结构与默认值 |
+| `gates.rs` / `config.rs` | 发布检查规则、站点发布窗口（gtk/LongPT/樱花周末）与配置结构与默认值 |
 | `kimi.rs` | audiences 等站点的 Kimi WebBridge 检索通道 |
 | `cookiecloud.rs` | CookieCloud 加密备份的拉取与解密 |
 | `throttle.rs` | 每站请求间隔、限流退避和轮次预算 |

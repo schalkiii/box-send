@@ -175,6 +175,31 @@ pub fn evaluate_publish_gates(
     audit_passed: Option<bool>,
     allow_candidate: bool,
 ) -> Vec<crate::gates::GateResult> {
+    evaluate_publish_gates_at(
+        site_id,
+        site_name,
+        rules,
+        prep,
+        info,
+        audit_passed,
+        allow_candidate,
+        crate::gates::beijing_now(),
+    )
+}
+
+/// 固定时间版本：门禁单测需要周六 11:59 / 12:00 这种边界，不能依赖跑测试的当前时间。
+/// 参数和公开入口一一对应，额外只多一个 `now`，不再为测试单独造上下文结构。
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_publish_gates_at(
+    site_id: &str,
+    site_name: &str,
+    rules: &crate::gates::SiteRules,
+    prep: &PreparedUpload,
+    info: &ReleaseInfo,
+    audit_passed: Option<bool>,
+    allow_candidate: bool,
+    now: chrono::NaiveDateTime,
+) -> Vec<crate::gates::GateResult> {
     let drill = analyze_prepared(site_id, site_name, prep, info);
     let core = drill.core_gaps();
     let type_label = drill
@@ -244,6 +269,13 @@ pub fn evaluate_publish_gates(
             verdict: crate::gates::Verdict::Block,
             message: "候选提交只允许站点明写“只能进候选区”的上传页；当前页面没有这个明写提示"
                 .into(),
+        });
+    }
+    if let Some(reason) = crate::gates::publish_window_block_reason(site_id, now) {
+        gates.push(crate::gates::GateResult {
+            gate: "G1 发布窗口",
+            verdict: crate::gates::Verdict::Block,
+            message: reason,
         });
     }
     gates

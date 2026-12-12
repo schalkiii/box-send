@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use chrono::{Datelike, FixedOffset, NaiveDateTime, Timelike, Utc};
+
 /// 单条门禁的结论
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -315,6 +317,97 @@ pub fn category_rules_default(site_id: &str) -> Vec<CategoryRule> {
         ],
         _ => Vec::new(),
     }
+}
+
+/// 站点允许发布的周期时间窗，按北京时间（UTC+8）计算。
+/// 当前只有 `gtk`、`longpt`、`yinghua` 三个站实测站规要求 User 等级
+/// 周六 12:00–周日 23:59 才能发布；窗口外直接阻断，不能只靠人工看。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PublishWindow {
+    /// 0 = 周一，6 = 周日
+    start_weekday: u32,
+    start_minute: u32,
+    /// 结束日；`end_minute` 含这一分钟（1439 = 23:59）
+    end_weekday: u32,
+    end_minute: u32,
+}
+
+impl PublishWindow {
+    pub const fn new(
+        start_weekday: u32,
+        start_minute: u32,
+        end_weekday: u32,
+        end_minute: u32,
+    ) -> Self {
+        Self {
+            start_weekday,
+            start_minute,
+            end_weekday,
+            end_minute,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        format!(
+            "{} {}–{} {}",
+            weekday_label(self.start_weekday),
+            minute_label(self.start_minute),
+            weekday_label(self.end_weekday),
+            minute_label(self.end_minute)
+        )
+    }
+
+    /// 用“周内第几分钟”判断，跨周边界的窗口也能算对。
+    pub fn is_open(&self, now: NaiveDateTime) -> bool {
+        let day = now.weekday().num_days_from_monday();
+        let minute = now.hour() * 60 + now.minute();
+        let current = day * 24 * 60 + minute;
+        let start = self.start_weekday * 24 * 60 + self.start_minute;
+        let end = self.end_weekday * 24 * 60 + self.end_minute;
+        if start <= end {
+            current >= start && current <= end
+        } else {
+            current >= start || current <= end
+        }
+    }
+}
+
+fn weekday_label(day: u32) -> &'static str {
+    ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        .get(day as usize)
+        .copied()
+        .unwrap_or("未知")
+}
+
+fn minute_label(minute: u32) -> String {
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+
+/// 实测站规的发布窗口；窗口统一按北京时间，不看本机系统时区。
+pub fn publish_window_for(site_id: &str) -> Option<PublishWindow> {
+    match site_id {
+        "gtk" | "longpt" | "yinghua" => Some(PublishWindow::new(5, 12 * 60, 6, 23 * 60 + 59)),
+        _ => None,
+    }
+}
+
+/// 当前北京时间；只用于发布窗口判断。
+pub fn beijing_now() -> NaiveDateTime {
+    let offset = FixedOffset::east_opt(8 * 3600).expect("UTC+8 固定偏移");
+    Utc::now().with_timezone(&offset).naive_local()
+}
+
+/// 窗口外返回阻断原因；无窗口或窗口内返回 `None`。
+pub fn publish_window_block_reason(site_id: &str, now: NaiveDateTime) -> Option<String> {
+    let window = publish_window_for(site_id)?;
+    if window.is_open(now) {
+        return None;
+    }
+    Some(format!(
+        "站规只允许 {} 发布；当前北京时间 {}，等到窗口内再发",
+        window.label(),
+        now.format("%Y-%m-%d %H:%M")
+    ))
 }
 
 /// 要图的站点最低图数：硬规则，不读配置。
@@ -1094,6 +1187,43 @@ pub fn all_passed(results: &[GateResult]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
+
+    fn window_time(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, day)
+            .unwrap()
+            .and_hms_opt(hour, minute, 0)
+            .unwrap()
+    }
+
+    #[test]
+    fn weekend_publish_window_opens_saturday_noon_and_closes_sunday_end() {
+        let window = publish_window_for("gtk").unwrap();
+        assert_eq!(window.label(), "周六 12:00–周日 23:59");
+        assert!(!window.is_open(window_time(12, 11, 59)));
+        assert!(window.is_open(window_time(12, 12, 0)));
+        assert!(window.is_open(window_time(13, 23, 59)));
+        assert!(!window.is_open(window_time(14, 0, 0)));
+    }
+
+    #[test]
+    fn publish_window_block_reason_is_site_specific_and_includes_beijing_time() {
+        let closed = window_time(12, 11, 0);
+        let reason = publish_window_block_reason("longpt", closed).unwrap();
+        assert!(reason.contains("周六 12:00–周日 23:59"), "{reason}");
+        assert!(reason.contains("当前北京时间 2026-12-12 11:00"), "{reason}");
+        assert!(publish_window_block_reason("gtk", window_time(12, 12, 0)).is_none());
+        assert!(publish_window_block_reason("mock", closed).is_none());
+    }
+
+    #[test]
+    fn publish_window_supports_cross_week_boundary() {
+        let window = PublishWindow::new(6, 22 * 60, 0, 2 * 60);
+        assert!(!window.is_open(window_time(13, 21, 59)));
+        assert!(window.is_open(window_time(13, 22, 0)));
+        assert!(window.is_open(window_time(14, 1, 0)));
+        assert!(!window.is_open(window_time(14, 2, 1)));
+    }
 
     fn base_input<'a>(rules: &'a SiteRules) -> GateInput<'a> {
         GateInput {

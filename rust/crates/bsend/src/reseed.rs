@@ -56,8 +56,8 @@ mod upload_preview;
 use audit::*;
 pub use audit::{
     analyze_prepared, drill_release, drill_upload_form, drill_upload_form_with_rules,
-    evaluate_publish_gates, pre_audit_supported, run_pre_audit, AuditDetail, AuditVerdict,
-    FormDrill,
+    evaluate_publish_gates, evaluate_publish_gates_at, pre_audit_supported, run_pre_audit,
+    AuditDetail, AuditVerdict, FormDrill,
 };
 use form::*;
 pub use form::{
