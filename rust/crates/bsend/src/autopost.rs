@@ -375,6 +375,7 @@ fn recheck_reviews_once(
         dry_run: false,
         sites: None,
         limit: Some(20),
+        content_filter: None,
     };
     let seeded = {
         let mut log = |line: &str| emit(AutopostEvent::Log(format!("做种核验｜{line}")));

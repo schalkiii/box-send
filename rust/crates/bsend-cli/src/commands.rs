@@ -1217,6 +1217,7 @@ pub(super) fn cmd_inbox(
 
 /// 回访站点审核：逐条打开“等站点审核 / 审核没过 / 站上已找不到”的详情页，按页面上的结论改格子；
 /// 审完了就把站点种子下回来挂进 qB。不上传、不发帖。自动发种每轮开头也会跑一遍同样的回访。
+#[allow(clippy::too_many_arguments)] // 命令入口：回访开关、站点、额度、筛选都要从 CLI 显式传入
 pub(super) fn cmd_followup(
     cfg: &Config,
     dry_run: bool,
@@ -1224,6 +1225,7 @@ pub(super) fn cmd_followup(
     sites: Option<Vec<String>>,
     limit: Option<usize>,
     seeding_limit: usize,
+    seeding_only: Option<String>,
     as_json: bool,
 ) -> Result<()> {
     // 回访会改格子、挂回 qB；和自动发种/扫描/补挂共用同一把锁。
@@ -1247,6 +1249,7 @@ pub(super) fn cmd_followup(
         dry_run,
         sites: site_set,
         limit: Some(seeding_limit),
+        content_filter: seeding_only,
     };
     let seed = bsend::review::check_seeding(cfg, &qb, &mut index, &seed_opts, &mut log)?;
     if as_json {

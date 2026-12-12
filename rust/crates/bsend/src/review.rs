@@ -773,6 +773,8 @@ pub struct SeedingCheckOptions {
     pub sites: Option<HashSet<String>>,
     /// 最多核多少条；0 = 这轮不核
     pub limit: Option<usize>,
+    /// 只核名称含这段文字的格子（空 = 不筛）
+    pub content_filter: Option<String>,
 }
 
 /// 一次做种核验的清点
@@ -999,13 +1001,21 @@ fn collect_seeding_candidates(
     index: &ContentIndex,
     sites: Option<&HashSet<String>>,
     known: &HashSet<&str>,
+    content_filter: Option<&str>,
     log: &mut dyn FnMut(&str),
 ) -> (Vec<SeedingCandidate>, SeedingCheckSummary) {
     let mut items: Vec<SeedingCandidate> = Vec::new();
     let mut summary = SeedingCheckSummary::default();
+    // 名称筛选只用于人工点名复核；按小写比较，英文片名不用记大小写。
+    let needle = content_filter.map(str::to_lowercase);
     // 未知站点按站点聚合，避免旧站点残留格子多时逐格刷日志、逐格虚增 errors。
     let mut unknown_sites: BTreeMap<&str, usize> = BTreeMap::new();
     for (key, entry) in &index.contents {
+        if let Some(needle) = &needle {
+            if !entry.name.to_lowercase().contains(needle) {
+                continue;
+            }
+        }
         for (site, cell) in &entry.coverage {
             if sites.is_some_and(|sites| !sites.contains(site)) {
                 continue;
@@ -1079,8 +1089,13 @@ pub fn check_seeding(
         return Ok(SeedingCheckSummary::default());
     }
     let known: HashSet<&str> = cfg.sites.iter().map(|s| s.id.as_str()).collect();
-    let (mut items, mut summary) =
-        collect_seeding_candidates(index, opts.sites.as_ref(), &known, log);
+    let (mut items, mut summary) = collect_seeding_candidates(
+        index,
+        opts.sites.as_ref(),
+        &known,
+        opts.content_filter.as_deref(),
+        log,
+    );
     // 最久没核过的排前面；同一时间按结论时间、内容键稳定排序。
     items.sort_by_key(|(key, site, _, _, checked, at)| {
         (checked.unwrap_or(0), *at, key.clone(), site.clone())
@@ -1650,7 +1665,7 @@ mod tests {
         let known = HashSet::from(["tjupt"]);
         let mut logs = Vec::new();
         let (items, summary) =
-            collect_seeding_candidates(&index, Some(&sites), &known, &mut |line| {
+            collect_seeding_candidates(&index, Some(&sites), &known, None, &mut |line| {
                 logs.push(line.to_string())
             });
 
@@ -1708,9 +1723,10 @@ mod tests {
             .insert("m:two".to_string(), entry("第二部", second));
         let known = HashSet::from(["tjupt"]);
         let mut logs = Vec::new();
-        let (items, summary) = collect_seeding_candidates(&index, None, &known, &mut |line| {
-            logs.push(line.to_string())
-        });
+        let (items, summary) =
+            collect_seeding_candidates(&index, None, &known, None, &mut |line| {
+                logs.push(line.to_string())
+            });
 
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].1, "tjupt");
@@ -1719,6 +1735,53 @@ mod tests {
         assert_eq!(logs.len(), 1, "两个未知站点只打一行汇总");
         assert!(logs[0].contains("ghost×2"), "{}", logs[0]);
         assert!(logs[0].contains("ghost2×1"), "{}", logs[0]);
+    }
+
+    #[test]
+    fn seeding_content_filter_matches_name_case_insensitively() {
+        let mut index = ContentIndex::in_memory();
+        let entry = |name: &str, key: &str| crate::index::ContentEntry {
+            name: name.to_string(),
+            total_size: 1,
+            file_count: 1,
+            manifest_digest: String::new(),
+            torrents: std::collections::BTreeMap::new(),
+            tracker_hosts: Vec::new(),
+            first_seen: 0,
+            gone_since: None,
+            coverage: std::collections::BTreeMap::from([(
+                "tjupt".to_string(),
+                crate::index::SiteCoverage {
+                    status: CoverageStatus::Reseeded,
+                    at: 1,
+                    url: Some(format!("https://www.tjupt.org/details.php?id={key}")),
+                    note: None,
+                    verify_hash: None,
+                    last_seed_check: None,
+                    last_review_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
+                },
+            )]),
+            source: None,
+            forbid_reseed: false,
+        };
+        index
+            .contents
+            .insert("m:first".to_string(), entry("First.Show", "1"));
+        index
+            .contents
+            .insert("m:second".to_string(), entry("Second.Show", "2"));
+        let known = HashSet::from(["tjupt"]);
+
+        let (items, _) =
+            collect_seeding_candidates(&index, None, &known, Some("second"), &mut |_| {});
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].0, "m:second");
+
+        let (items, _) =
+            collect_seeding_candidates(&index, None, &known, Some("missing"), &mut |_| {});
+        assert!(items.is_empty());
     }
 
     #[test]
@@ -1804,7 +1867,7 @@ mod tests {
         let sites = HashSet::from(["tjupt".to_string()]);
         let known = HashSet::from(["tjupt"]);
         let (items, summary) =
-            collect_seeding_candidates(&index, Some(&sites), &known, &mut |_| {});
+            collect_seeding_candidates(&index, Some(&sites), &known, None, &mut |_| {});
 
         assert_eq!(items.len(), 1);
         assert_eq!(summary.needs_manual, 0);

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feat — 做种核验可按名称筛选（2026-12-13）
+
+- `bsend followup` 新增 `--seeding-only <片段>`：只筛做种核验候选，按名称、不区分大小写；审核回访不受影响。
+- 用于人工点名复核：`bsend followup --sites sbpt --limit 0 --seeding-limit 5 --seeding-only Intouchables`，不用再靠 `lastSeedCheck` 轮转碰运气。
+- 新增 `seeding_content_filter_matches_name_case_insensitively` 单测；`cmd_followup` 参数超过 clippy 阈值，按现有命令入口惯例显式 allow。
+
 ### Chore — 第 74 轮复核：sbpt 再确认一条（2026-12-13）
 
 - sbpt《蜘蛛侠：平行宇宙》校验 100%，tracker 已回包（做种 20 / 下载 0），同伴表看到当前账号在做种，已确认；https://sbpt.link/details.php?id=20565

@@ -276,6 +276,9 @@ pub(crate) enum Cmd {
         /// 发布后做种核验最多看几条（默认 20；0 = 这轮不看）
         #[arg(long, default_value_t = 20)]
         seeding_limit: usize,
+        /// 只核名称含这段文字的做种格子（不影响审核回访；用于人工点名复核）
+        #[arg(long)]
+        seeding_only: Option<String>,
         /// 输出 JSON（给脚本/GUI 吃）
         #[arg(long)]
         json: bool,
