@@ -271,11 +271,23 @@ pub fn evaluate_publish_gates_at(
                 .into(),
         });
     }
-    if let Some(reason) = crate::gates::publish_window_block_reason(site_id, now) {
+    if let Some(window) = crate::gates::publish_window_for(site_id) {
+        let reason = crate::gates::publish_window_block_reason(site_id, now);
+        let (verdict, message) = match reason {
+            Some(reason) => (crate::gates::Verdict::Block, reason),
+            None => (
+                crate::gates::Verdict::Pass,
+                format!(
+                    "站规窗口 {}；当前北京时间 {}，在窗口内",
+                    window.label(),
+                    now.format("%Y-%m-%d %H:%M")
+                ),
+            ),
+        };
         gates.push(crate::gates::GateResult {
             gate: "G1 发布窗口",
-            verdict: crate::gates::Verdict::Block,
-            message: reason,
+            verdict,
+            message,
         });
     }
     gates

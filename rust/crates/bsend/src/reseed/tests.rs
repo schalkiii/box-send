@@ -636,10 +636,15 @@ fn publish_window_gate_blocks_gtk_before_saturday_noon() {
         false,
         at(12, 0),
     );
-    assert!(
-        open.iter()
-            .all(|gate| gate.gate != "G1 发布窗口" || gate.verdict != crate::gates::Verdict::Block),
-        "周六 12:00 不应再被发布窗口阻断"
+    let open_gate = open
+        .iter()
+        .find(|gate| gate.gate == "G1 发布窗口")
+        .expect("周六 12:00 应显示发布窗口门禁结论");
+    assert_eq!(
+        open_gate.verdict,
+        crate::gates::Verdict::Pass,
+        "{}",
+        open_gate.message
     );
 }
 
