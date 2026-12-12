@@ -156,6 +156,7 @@ qB 里有 4 万多条种子时，重启后会把所有种子重新排队 announc
 - 队列拥塞可以临时把 `max_concurrent_http_announces` 调到 1000，观察目标种是否变成 `status=2`；诊断完恢复 200，别长期高压。本轮还临时设过 `current_interface_address=192.168.10.111` 和 `file_log_enabled=true`，诊断完已分别恢复为空和 `false`，避免绑定错网卡或日志暴涨。
 - 2026-11-27 实测：pthome 在 200 并发下等了约 50 分钟仍是 `status=1`，调到 1000 后 90 秒内变成 `status=2`；city13 调到 1000 仍不联系，手动 announce 被 TLS reset，属于站点 tracker 链路阻塞。
 - 2026-12-11 复测：qB 5.3.0 的 `setPreferences` 不能发 `Content-Type: application/json`，会直接 400；要发 `application/x-www-form-urlencoded`，字段 `json={"max_concurrent_http_announces":1000}`。40,341 条种子重启后，1000 并发等 90 秒四个抽样种仍是 `status=1, updating=true`，恢复 200 后也没马上变 2；这次是 4 万条同时重排，队列比 11-27 更长，不能按“90 秒必好”判断。qB 完整退出约用了 20 分钟，退出后自动重启，40,341 条全部恢复，四个新种 progress=1，不能用强杀代替正常退出。
+- 2026-12-13 复核 LongPT 52054、樱花 126721：两条在 qB 里 progress=100%、`stalledUP`，目标 tracker 都是 `status=1`、message 为空。直接拿 qB 里的 announce URL 分别走 IPv4/IPv6：两条 IPv4 都回 HTTP 200（`complete 0 / incomplete 0`，带 `warning: Port 6881 is blacklisted`），IPv6 都在 20 秒超时。说明 tracker 本身可达，当前是 qB 走了坏 IPv6 或 announce 队列没轮到，不是站点封客户端；不要据此重投，也不要把覆盖状态写成已做种。
 
 ### 4.0.1 qB 5 万条上限、分页和增量缓存
 
