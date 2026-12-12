@@ -1719,9 +1719,9 @@ mod tests {
             "Show S01 1080p WEB-DL x264 GROUP",
             true
         ));
-        // Swift 原版行为：连字符直接删除，`x265-GROUP` 融合成 `x265group` 一个词元，
-        // 不在关键字元表里 → 宽容匹配放行（移植保持一致，不改判）
-        assert!(search_names_match(
+        // 连字符后面跟制作组时只拆开组名，编码词元本身仍然参与关键差异判断；
+        // `x265-GROUP` 不能因为整体粘连就被当成和 `x264-GROUP` 同一条
+        assert!(!search_names_match(
             "Show.S01.1080p.WEB-DL.x265-GROUP",
             "Show.S01.1080p.WEB-DL.x264-GROUP",
             true
@@ -2002,6 +2002,38 @@ mod tests {
         assert!(
             search_name_in_results(html, &names, &base, true, Some(expected)).is_none(),
             "不同集数范围不应命中"
+        );
+    }
+
+    #[test]
+    fn relaxed_search_matches_complete_pack_against_episode_range() {
+        let base = Url::parse("https://www.pthome.net/torrents.php?search=x").unwrap();
+        let names = vec!["The.Disguiser.2015.S01E01-E41.1080p.HDTV.x264.AAC-JING".to_string()];
+        let html = r#"
+        <table>
+        <tr><td><a href="details.php?id=58420">The Disguiser Complete HDTV 1080p AAC x264-JING</a></td><td>82.83 GB</td></tr>
+        </table>"#;
+        let expected = 88_934_300_600_i64;
+        let hit = search_name_in_results(html, &names, &base, true, Some(expected))
+            .expect("Complete 整包应和 S01E01-E41 视为同一条");
+        assert_eq!(
+            hit.detail_url,
+            "https://www.pthome.net/details.php?id=58420"
+        );
+    }
+
+    #[test]
+    fn relaxed_search_keeps_different_year_complete_pack_apart() {
+        let base = Url::parse("https://www.pthome.net/torrents.php?search=x").unwrap();
+        let names = vec!["The.Disguiser.2015.S01E01-E41.1080p.HDTV.x264.AAC-JING".to_string()];
+        let html = r#"
+        <table>
+        <tr><td><a href="details.php?id=99999">The Disguiser Complete 2020 HDTV 1080p AAC x264-JING</a></td><td>82.83 GB</td></tr>
+        </table>"#;
+        let expected = 88_934_300_600_i64;
+        assert!(
+            search_name_in_results(html, &names, &base, true, Some(expected)).is_none(),
+            "Complete 一侧写了不同年份时不能当同一条"
         );
     }
 

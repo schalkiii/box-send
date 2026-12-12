@@ -182,7 +182,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | hdfans | 默认 | 同 hash 必须查 qB：只挂 hdfans tracker、progress=1 才算做种，不能只看历史日志 |
 | hdtime | 默认；判重搜索间隔按 60 秒 | 上传表单没有分辨率下拉，不要硬找分辨率字段。2026-12-11 实测两次判重搜索背靠背会回“访问过于频繁”；IMDb 判重现在也走同一份检索节奏，本机配置把 hdtime 的单站间隔设成 60 秒 |
 | hdvideo | `region_sel=美国(2)`、`style_sel=剧情` 必填；标题 ≤200 | 不填会被通用“上传失败！”拒绝；发后定位按 id 配对，不能抓回包第一条旧种 |
-| kufei | 默认 | 没有独立 MediaInfo/IMDb 字段，内容并进简介；上传回包正文可能才带唯一详情链接 |
+| kufei | 默认 | 没有独立 MediaInfo/IMDb 字段，内容并进简介；上传回包正文可能才带唯一详情链接。媒介档写「BD 原盘 / BD DIY / BD Remux / UHD原盘」，没有「Blu-ray」字样；2026-12-12《女权之声》预检时 `medium_sel[4]` 留 0，已按标题结构回填 DIY/原盘档 |
 | lajidui | `processing_sel`=文件容器（MP4/MKV）；`source_sel`=地区；`team_sel`=制作组 | 2026-11-26 起程序按容器、地区、名尾制作组自动填；制作组不在站点列表时选 Other，不冒充驻站组 |
 | lemonhd | 默认（无规则）；源种超过 24,576 片时按 8 MiB 重建后再传 | 站上会改写元信息，按 pieces + 文件清单核对（白名单仅日志）；回包可能不给详情链接，必要时下载目标种补挂。2026-12-11 实测 27,728 片的《迷失》被回 `Too many pieces`，重建 13,864 片、297,357 字节后发布 [50946](https://lemonhd.net/details.php?id=50946) |
 | longpt | 自动审核看标签：60fps 要「高帧」、HDR 要「HDR」、豆瓣 8 分以上要「高分」；带登录态上传页有 `takeupload.php` 真表单 | 2026-11-28 复核：51248 补「高帧」、51065 补「HDR」「英字」「高分」后，站点页标签已出现、断种警告消失；51065 的 qB 目标是独立种 `91882f95…`，不要把它和 0ff 同内容种 `ae9d48d6…` 混成一条。2026-11-29 带有效登录态抓 `upload.php`，除 `bonusrain.php` 捐款表单外还有 `takeupload.php` 真表单（file input + textarea）；旧“只有捐款表单”是没带登录态，已真发 [51416](https://longpt.org/details.php?id=51416)；51416 又因豆瓣 8.5 分未勾「高分」被退审，已补标签 13；08:15 页面无审核标记、同伴表看到做种，覆盖 `reseeded` |
@@ -190,7 +190,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | ptba | 默认 | 站上改写 `info.source`，按 pieces + 文件清单核对（白名单仅日志）；下载目标种后核对 pieces 和文件清单，不要求标题一字不差 |
 | ptcafe | 默认（无规则） | 同 hash 先查 tracker/progress；不要把“同 hash”直接当已做种 |
 | ptfans | `medium_sel=8`（表单有两个同名 Encode，取 8） | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；表单无“完结”复选框，发布后人工补 |
-| pthome | 禁发 FGT / HDHome 任一官组 / Mp4Ba / RARBG；其余默认 | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；页面域带 `www.`，tracker host 要按别名归一化；2026-11-27 真实回包 285040 已挂回，tracker 16:32 变 `status=2`，见 2.10。2026-12-07《怪宴》`DiY@HDHome` 上传被站点退回“禁止转载发布HDHome资源”，`rules_for("pthome")` 已把四个组名写进 `banned_keywords`，预检能提前拦 |
+| pthome | 禁发 FGT / HDHome 任一官组 / Mp4Ba / RARBG；其余默认 | 站上改写 hash，按 pieces + 文件清单核对（白名单仅日志）；页面域带 `www.`，tracker host 要按别名归一化；2026-11-27 真实回包 285040 已挂回，tracker 16:32 变 `status=2`，见 2.10。2026-12-07《怪宴》`DiY@HDHome` 上传被站点退回“禁止转载发布HDHome资源”，`rules_for("pthome")` 已把四个组名写进 `banned_keywords`，预检能提前拦。2026-12-12 判重漏掉站上 `Complete` 整包（本地标题写 `2015 S01E01-E41`），已补受限等价，见 2.41 |
 | ptlgs | 海报 + ≥3 张截图（总图 ≥4）；链接 + MediaInfo；无 DDP/E-AC3 | 海报和截图是独立字段 `cover` / `screenshots`，不是只放进简介；总图不足 4 张不发；2026-11-25 真发 https://ptlgs.org/details.php?id=115350 已确认详情页两个区块都有图 |
 | ptsbao | 默认 | `source_sel` 是二级分类，按 type 父类 + 标题填；按 pieces + 文件清单核对（白名单仅日志）；无“完结”复选框 |
 | ptzone | 默认 | 常规 NexusPHP，五项发布检查全过；2026-11-27 已加检索/详情页超时重试，单测过，真站复测未做 |
@@ -992,6 +992,76 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 **AGSVPT 的《伪装者》没有确认发布**：预检和表单构造都通过，POST `takeupload.php` 回的是站点首页（当前未登录状态的页面），不是详情页，也不是候选页；按“上传回包认不出来”落 `posted_unresolved`，只 POST 一次，没有重投。随后直接访问站点确认 cookie 已掉登录，需重新登录后才能再验证，不能把这次当成已发布。
 
 **其余站点**：panda 的《伪装者》命中 [143621](https://pandapt.net/details.php?id=143621)、凤凰的《伪装者》命中 [39664](https://pt.521.best/details.php?id=39664)，都按站上已有跳过；gtk 只剩波洛 S01-S13、广告狂人 S01-S07 两条多季合集，站规只允许整季打包，未发。
+
+### 2.40 2026-12-12 处理 AGSVPT/LongPT 退审，续发 hdtime、oshen、luckpt
+
+按 `bsend stats --json` 的 `lastAt` 从最久未发种的站往后推进。cspt 仍回“没有发布种子的权限”，不能作为目标站；haoxue 是单页应用，静态表单发不了；iloli 只收动画；gtk 要等周六 12:00 后的发布窗口。真正落地的是 hdtime、oshen、luckpt 三条，都已挂回 qB、校验 100%，tracker 还没回包。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| AGSVPT | [552129](https://www.agsvpt.com/details.php?id=552129)《伪装者》 | 已按退审修正，等重审 | 站点退审“未选择分集标签；请删去简介中的MediaInfo”。编辑页补「分集」标签 48，并删掉简介正文的「编码参数」块；`takeedit` 回 302 `edited=1`，简介 3117 → 2694 字节，技术信息栏保留。目标 hash `196e5cc2…`，覆盖 `published_awaiting_review`；页面仍挂旧退审横幅，不重投 |
+| LongPT | [51992](https://longpt.org/details.php?id=51992)《伪装者》 | 已按退审修正，等重审 | 补「中字」6 和「分集」12；`takeedit` 回 302 `edited=1`，编辑页标签 9/5/6/12/8。目标 hash `68d44acf…`，覆盖 `published_awaiting_review`；页面仍显示旧退审“标签错误：【中字】未选择！”，不重投 |
+| UBits | [379266](https://ubits.club/details.php?id=379266)《伪装者》 | 做种已确认 | tracker 已回包（做种 7 / 下载 0），同伴表看到当前账号；覆盖 `m:6670376785b4a878` / ubits 从 `published_checking_seed` 改为 `reseeded`。同一条还有个 `h:0ff…` 重复格子仍是 `manual_check_pending`，暂不合并 |
+| hdtime | [249923](https://hdtime.org/details.php?id=249923)《弥留之国的爱丽丝 S01》 | 新发，做种待确认 | 源 hdfans 19025；标题 `Alice.in.Borderland.S01.2160p.NF.WEB-DL.DDP5.1.H.265`；构造 hash `bb286072…`，站点改写为目标 hash `22710c91…`，pieces 和文件清单一致后挂回；qB 校验 100%，tracker `status=1`；覆盖 `published_checking_seed` |
+| oshen | [59045](http://www.oshen.win/details.php?id=59045)《弥留之国的爱丽丝 S01》 | 新发，做种待确认 | 同一源；构造 hash `b47b36b5…`，目标 hash `695eed8f…`；站点改写元信息，pieces 和文件清单一致；qB 校验 100%，tracker `status=1`；覆盖 `published_checking_seed` |
+| luckpt | [62870](https://pt.luckpt.de/details.php?id=62870)《诈欺游戏 S01》 | 新发，等审核 | 源 UBits 187730；标题 `Liar Game S01 2007 2160p WEB-DL H.264 AAC-ADWeb`；官方预审 LuckAudit 100/100，7 张图，标签「中字」「完结」；构造 hash `34c0f36e…`，目标 hash `c7c883f0…`，pieces 和文件清单一致后挂回；qB 校验 100%，tracker `status=1`；页面标“未审”，覆盖 `published_awaiting_review` |
+
+**luckpt 的 BDInfo 会被官方预审判死**：Coraline BD50（carpt 198553）预检字段都构造出来了，但 `technical_info` 是 BDInfo（`Disc Title` / `Playlist` / `Disc Size`），LuckAudit 只认 MediaInfo，回“缺少必需的 General 区块 / Video 区块 / 无法正常解析”，总分 68/100。现在提交前会把这种 BDInfo 换成本地视频生成的 MediaInfo；本地文件拿不到时预检直接拦，不再等站点退回。WEB-DL 的《诈欺游戏》同一套流程 100/100 通过，说明不是标签或图片问题。
+
+**做种核验不能把旧退审横幅当新拒绝**：LongPT 的格子前一轮被做种核验写成 `published_review_rejected`，原因是做种核验只读详情页标记，不看 `review_fixed_at` / `review_fixed_reason`。现在 `run_seed_checks` 在“当前是等审核、记了重交时间、横幅文案和旧原因一致”时，只记日志并继续做种核验，不改状态；换新原因仍照常打回。新增测试 `seeding_check_ignores_stale_rejection_banner_after_fix`。
+
+**审核状态不被做种核验覆盖**：等审核、候选待审、审核没过、站上已找不到这四种格子，做种确认或本轮同伴表没看到自己时都保留原状态，只在 note 里追加做种证据。之前 tracker 一回包就会把 LongPT 51992 这类“改完等审核”改成「已转种」，回访看不到审核标记；`confirmed_status` / `unconfirmed_status` 已补保留分支和四种状态断言。
+
+**tracker 未回包的判断**：hdtime 新种用 qB 实际监听端口 44091 直接请求 announce 回 200，并带回 peers，说明站点 tracker 可达；qB 里 `status=1` 目前只能按“还没成功回包”处理。LongPT 目标种同样 `status=1`，直接 announce 回 `Request too frequent`，不据此改状态。三家都保留 `published_checking_seed` / `published_awaiting_review`，不写成已做种。
+
+### 2.41 2026-12-12 续发 novahd、nanyang；pthome 本地已有种子；苦啡媒介档缺口
+
+按 `lastAt` 继续往后推。novahd 和 nanyang 各真发一条并挂回 qB；pthome 两条都停在提交前，一条本地已有种子、一条被禁发词门禁拦住；苦啡《女权之声》预检时媒介下拉留 0，已补站点专用回填。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| novahd | [231370](https://pt.novahd.top/details.php?id=231370)《下一个素熙》 | 新发，做种待确认 | 源 carpt 48561；标题 `Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro`，5 张图，标签「高码」；构造 hash `4c8a5bdf…`，站点改写为目标 hash `e87bb43f…`，pieces 和文件清单一致后挂回；qB 校验 100%，tracker `status=1`；覆盖 `published_checking_seed` |
+| nanyang | [227893](https://nanyangpt.com/details.php?id=227893)《诈欺游戏 S01》 | 新发，做种待确认 | 源 UBits 187730；8 个字段，7 张图；构造 hash `48b71206…`，目标 hash `b90670e8…`，站点改写元信息，pieces 和文件清单一致后挂回；qB 校验 100%，tracker `status=1`；覆盖 `published_checking_seed` |
+| pthome | [58420](https://www.pthome.net/details.php?id=58420)《伪装者》 | 本地已有种子，已核实详情页，不重投 | qB 种子 hash `94a3fb5e…`、82.83 GB、tracker 已回包（13 个做种者）；旧覆盖 `m:6670376785b4a878` / pthome 没有 URL，已补成该详情页。预检当时误报“没有命中”，原因是站点标题用 `Complete` 且不写年份、本地发布名写 `2015 S01E01-E41`，两个关键字元把词元比对挡住；已补受限等价并加单测，见 `doc/archive/2026-12-12-pthome-duplicate-complete.md` |
+| pthome | [《怪宴》DiY@HDHome](https://www.pthome.net/upload.php) | 被门禁拦住，未提交 | `preflight` 返回 `门禁 G4 禁发词：命中禁发词：hdhome`，与站规“禁发 HDHome 任一官组”一致；审阅页旧版不显示门禁，已改成同时列出发布门禁阻断 |
+| kufei | 《女权之声》 | 预检发现媒介档留 0，未提交 | 上传页媒介档写「BD 原盘 / BD DIY / BD Remux / UHD原盘」，没有「Blu-ray」字样；通用匹配把 `medium_sel[4]` 留 0。已加苦啡专用回填：1080p DIY →「BD DIY」，普通 1080p →「BD 原盘」，4K DIY →「UHD DIY」 |
+
+### 2.42 2026-12-12 续发 ptlgs、ptba、ptsbao、ptzone、苦啡
+
+前一轮的五条新种（hdtime、oshen、luckpt、novahd、nanyang）已全部由回访确认做种。本轮继续把已审阅通过的草稿真发，五条都发布成功并挂回 qB；新种先按“校验到 100%、tracker 未回包”记，下一轮回访确认。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| ptlgs | [115970](https://ptlgs.org/details.php?id=115970)《下一个素熙》 | 已发布，等审核 | 源 carpt 48561；19 字段，5 张图（海报 1 + 截图 4），标签「原盘、SDR、高码率」；MediaInfo 本地生成 4154 字节，`preflight` 无阻断、判重未命中；构造 hash `55b8bf8b…`，站点改写为目标 hash `e79ff412…`，pieces 和文件清单一致后挂回；页面标“未审” |
+| ptba | [110506](https://1ptba.com/details.php?id=110506)《Aquarela》 | 已发布，做种待确认 | 源 soulvoice 91484；23 字段，4 张图，标签「中字、DIY」，`source_sel[4]=19`/`medium_sel[4]=19`/`processing_sel[4]=1`；构造 hash `65eb0bc0…`，目标 hash `9156ec1b…`，pieces 和文件清单一致后挂回 |
+| ptsbao | [138693](https://ptsbao.club/details.php?id=138693)《怪宴》 | 已发布，做种待确认 | 源 UBits 31668；原简介首图是 Amazon 外链，已用豆瓣海报重传到 pixhost，最终 4 张图全是 pixhost；18 字段，标签「DIY、中字」；构造 hash `f5bf0710…`，目标 hash `105fa17c…`，pieces 和文件清单一致后挂回 |
+| ptzone | [205898](https://ptzone.xyz/details.php?id=205898)《怪宴》 | 已发布，做种待确认 | 同一源和同一套图；3 字段（站点只有基础字段），标签「DIY、中字」；构造 hash `0134bb65…`，目标 hash `a7f89be1…`，pieces 和文件清单一致后挂回 |
+| kufei | [143480](https://kufei.org/details.php?id=143480)《女权之声》 | 已发布，做种待确认 | 源 UBits 202105；`medium_sel[4]=5`（BD DIY），标签「DIY、中字」，3 张图；构造 hash `94f66da5…`，目标 hash `66ce02f8…`，pieces 和文件清单一致后挂回。苦啡专用回填已实测选中「BD DIY」，通用「Blu-ray 选项没配对」提示已在该站选中后清掉，补断言 `kufei_maps_bd_labels_by_structure` |
+
+**qB WebUI 短暂无响应**：连续挂回三条大种后，qB 主进程 CPU 和内存升高，WebUI 两次 10 秒超时；等 2 分钟恢复 `v5.3.0` 后重试成功。这是本机校验压力，不是站点或 bsend 故障；遇到时先看 `/api/v2/app/version` 是否恢复，不要连续重投。
+
+### 2.43 2026-12-12 继续往前：ptcafe、肉丝、啦叽堆、北洋园候选、hdvideo
+
+按 `lastAt` 继续往后，gtk 两条都被站内同名条目挡住（7696 波洛合集、4183 广告狂人），tey 仍因缺 Blu-ray 媒介档被 G2 拦，青蛙《伪装者》本地已有旧种、另一条蓝光缺 BDInfo，奇麟源页 hdfans 502。实际发出去的五条：
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| ptcafe | [138911](https://ptcafe.club/details.php?id=138911)《女权之声》 | 已发布，做种待确认 | 源 UBits 202105；3 张图，标签「中字、DIY」，`source_sel[4]=3`/`medium_sel[4]=4`；构造 hash `a8bcbb42…`，目标 hash `5520a1e9…`，pieces 和文件清单一致后挂回 |
+| 肉丝 | [10674](https://rousi.pro/torrents/10674)《周星驰作品合集》 | 已发布，做种待确认 | 源 hdfans 127；接口 4 张图，分类电影，来源 Blu-ray；第一次因 `img3.pixhost.to` 第 3 张图读取超时在 POST 前中止，第二次成功；目标 hash `43c146d1…` |
+| 啦叽堆 | [87846](https://pt.lajidui.top/details.php?id=87846)《诈欺游戏 S01》 | 已发布，等审核 | 源 UBits 187730；7 张图，标签「中字、完结」，2160p 标准档；构造 hash `7d8baa83…`，目标 hash `7d8baa83…`，pieces 和文件清单一致后挂回；页面标“未审” |
+| 北洋园 | [656924](https://www.tjupt.org/details.php?id=656924)《下一个素熙》 | 候选已提交，等审核 | 源 carpt 48561；5 张图，`cname=下一个素熙`、`ename` 用发布名、`district=韩国`，MediaInfo 独立字段；构造 hash `be6e1e5f…`，目标 hash `fbb01f90…`；站点按候选收下，页面标“@待审核” |
+| hdvideo | [79983](https://hdvideo.top/details.php?id=79983)《弥留之国的爱丽丝 S01》 | 已发布，等审核 | 源 hdfans 19025；4 张图，`medium_sel[4]=14`、`standard_sel[4]=6`、标签「中字、完结」；构造 hash `2ae1e0f9…`，目标 hash `6f54998b…`，pieces 和文件清单一致后挂回；页面标“未审” |
+
+**肉丝图床超时要重试**：肉丝接口提交前逐张下载简介图，`img3.pixhost.to` 偶发读取超时会让整条在 POST 前中止；`fetch_external_image` 已改成最多 3 次、间隔 800ms，三次都失败才中止，不带肉丝 Cookie 请求第三方图床。第一次失败后原样重跑就成功，说明站点没收到半成品。
+
+### 2.44 2026-12-12 判重修复回放与 sbpt 续发
+
+- **sbpt 第一条**：`preflight --site sbpt --draft 1` 用新二进制命中 [21684](https://sbpt.link/details.php?id=21684&hit=1)，标题是站点上的 `The Disguiser Complete HDTV 1080p AAC x264-JING`；这次不是靠“本地旧记录”兜底，而是 Complete 整包与 `S01E01-E41` 等价直接判重命中，所以不发。
+- **麒麟第一条**：同一轮 `preflight --site qilin --draft 1` 由本地旧记录检查拦住，blocker 明确写“本地已有同站旧记录（已转种，内容键 `m:6670376785b4a878`，[483983](https://www.hdkyl.in/details.php?id=483983)）；真发会跳过上传”，证明 preflight 的本地记录提示已在真实站点生效。
+- **sbpt 新发两条**：[22110](https://sbpt.link/details.php?id=22110)《下一个素熙》，源 carpt 48561，构造 hash `16576c5c…`，站点改写目标 hash `79d7852b…`；[22111](https://sbpt.link/details.php?id=22111)《怪宴》，源 UBits 31668，构造 hash `b5712066…`，目标 hash `1354c401…`。两条都在 pieces 和文件清单一致后挂回 qB。
+- **回访确认**：sbpt `22110`、`22111` 和 ptcafe `138911` 已在 qB 校验 100%、tracker 回包、站点同伴表看到当前账号，覆盖升为 `reseeded`；ptzone `205898` 的详情页仍回 HTTP 500，覆盖保持 `published_checking_seed`，按“打不开不算结论”处理。
+- **熊猫两条都没发**：`#1`《伪装者》命中 [143621](https://pandapt.net/details.php?id=143621&hit=1)，同样是 Complete 整包判重；`#2` 源页实际是 1080p CMCT 版，不是列表显示的 UHD，命中站上已有 [49359](https://pandapt.net/details.php?id=49359&hit=1) 后不发。这里记录的是源页内容和内容键列表名称不一致，不是目标站判重放宽。
+- **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1017 条**。
 
 ### 2.10 2026-12-08 樱花换域复站
 

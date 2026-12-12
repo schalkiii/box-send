@@ -391,6 +391,11 @@ pub fn build_upload_fields_for_site(
     site_info.name = title_for_site(info, site_id);
     site_info.mediainfo = super::bdinfo_for_site(&site_info.mediainfo, site_id);
     let (mut fields, picked, mut notes) = build_upload_fields(&site_info, page, tags_wanted);
+    if site_id == "agsvpt" {
+        // AGSVPT 站规要求 MediaInfo 只放独立栏，正文里的「编码参数」技术块
+        // 会被审核判成“简介中的 MediaInfo”（2026-12-12《伪装者》552129）。
+        strip_agsvpt_tech_summary(&mut fields);
+    }
     if site_id == "longpt" {
         fill_longpt_quality_fields(&mut fields, page, &mut notes);
     }
@@ -447,6 +452,9 @@ pub fn build_upload_fields_for_site(
     }
     if site_id == "ptba" {
         fill_ptba_quality_fields(&mut fields, &site_info, page, &mut notes);
+    }
+    if site_id == "kufei" {
+        fill_kufei_quality_fields(&mut fields, &site_info, page, &mut notes);
     }
     if site_id == "qingwa" {
         fill_qingwa_quality_fields(&mut fields, page, &mut notes);
@@ -1121,6 +1129,50 @@ fn fill_hdfans_quality_fields(
                 }
             }
         }
+    }
+}
+
+/// 苦啡（kufei）的蓝光档写成「BD 原盘 / BD DIY / BD Remux / UHD原盘」，
+/// 通用「Blu-ray」别名配不上，2026-12-12《女权之声》预检时 medium_sel 留 0。
+/// 按标题和介质结构决定具体档位，不用「Blu-ray」泛词硬套。
+fn fill_kufei_quality_fields(
+    fields: &mut Vec<Field>,
+    info: &ReleaseInfo,
+    page: &str,
+    notes: &mut Vec<String>,
+) {
+    let hay = format!("{} {}", info.name, info.subtitle).to_ascii_lowercase();
+    let is_blu = hay.contains("blu-ray")
+        || hay.contains("bluray")
+        || hay.contains("bdrip")
+        || info.mediainfo.contains("Blu-ray");
+    if !is_blu {
+        return;
+    }
+    let uhd = hay.contains("2160")
+        || hay.contains("4k")
+        || hay.contains("uhd")
+        || info.mediainfo.contains("3840");
+    let diy = hay.contains("diy");
+    let remux = hay.contains("remux");
+    let label = if uhd {
+        if diy {
+            "UHD DIY"
+        } else if remux {
+            "UHD Remux"
+        } else {
+            "UHD原盘"
+        }
+    } else if diy {
+        "BD DIY"
+    } else if remux {
+        "BD Remux"
+    } else {
+        "BD 原盘"
+    };
+    if let Some((field, picked)) = force_select_label(fields, page, "medium_sel", &[label]) {
+        notes.retain(|n| !(n.starts_with("medium_sel：名里有") && n.contains("选项没配对")));
+        notes.push(format!("{field}：按苦啡蓝光档选「{picked}」"));
     }
 }
 
@@ -4548,6 +4600,53 @@ pub(super) fn apply_site_rules_tail(prep: &mut PreparedUpload, rules: &crate::ga
         };
         prep.required_gaps.push(gap);
     }
+}
+
+/// AGSVPT 的简介只保留影片信息和截图；正文里的「编码参数」技术块要删掉，
+/// 技术信息统一放 `technical_info` 独立栏。没有这个块时原样返回。
+fn strip_agsvpt_tech_summary(fields: &mut [Field]) {
+    let Some((_, descr)) = fields.iter_mut().find(|(name, _)| name == "descr") else {
+        return;
+    };
+    let cleaned = strip_encoded_params_section(descr);
+    if cleaned != *descr {
+        *descr = cleaned;
+    }
+}
+
+fn strip_encoded_params_section(descr: &str) -> String {
+    let mut out = String::with_capacity(descr.len());
+    let mut skipping = false;
+    let mut found = false;
+    for line in descr.split_inclusive('\n') {
+        let plain = line.trim();
+        if !skipping && plain.contains("编码参数") && plain.chars().count() <= 40 {
+            skipping = true;
+            found = true;
+            continue;
+        }
+        if skipping {
+            let low = plain.to_ascii_lowercase();
+            if is_screenshot_heading(plain) || low.starts_with("[img") || low.starts_with("<img") {
+                skipping = false;
+                out.push_str(line);
+            }
+            continue;
+        }
+        out.push_str(line);
+    }
+    if found {
+        out.trim().to_string()
+    } else {
+        descr.to_string()
+    }
+}
+
+fn is_screenshot_heading(line: &str) -> bool {
+    ["视频截图", "影片截图", "截图"]
+        .iter()
+        .any(|marker| line.contains(marker))
+        && line.chars().count() <= 40
 }
 
 /// 把简介里的第一张 BBCode 图片移到最前面，其余内容原样接在后面。

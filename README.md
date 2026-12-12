@@ -19,7 +19,7 @@ PT 站自动发种和跨站辅种工具，适合有盒子或长期做种的用�
 - 支持 CookieCloud、PT-depiler Gist 同步 Cookie，多主题桌面界面；上传限速默认跟随 qB 全局（`defaultUpLimit=0`，不单独限速）。
 - 自动发种只发影视、剧集、纪录片；教育、成人等类型由标题关键词黑名单拦掉。书籍、PDF 等类目只能手动走上传流程，不占自动发种名额。
 
-**当前基线（2026-12-12 第 53 轮核对）**：配置 148 个站，自动发种白名单 44 个；发种统计 47 个站、去重后 267 条（候选不计入正式发种）；Rust 全量测试 1004 条，Python 维护脚本 103 条。本机 `cargo test --workspace` 含 GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
+**当前基线（2026-12-12 核对）**：配置 148 个站，自动发种白名单 44 个；发种统计 47 个站、283 条（候选不计入正式发种）；Rust 全量测试 1017 条，Python 维护脚本 105 条。本机 `cargo test --workspace` 含 GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
 
 ## 快速开始
 
@@ -28,23 +28,26 @@ Set-Location rust
 cargo test -p bsend
 cargo build --release -p bsend-cli
 
+# 本机 .cargo/config.toml 把产物目录指到 Z:\rust_target；没有这个覆盖的机器改成 .\target\release\bsend.exe
+$bsend = "Z:\rust_target\release\bsend.exe"
+
 # 试运行：会审阅和检查，但不上传
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" autopost --dry-run --limit 5
+& $bsend --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" autopost --dry-run --limit 5
 
 # 真发前只读检查：审阅字段 + 目标站判重 + 发布门禁，不上传、不写覆盖记录
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site luckpt --draft 1
+& $bsend --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site luckpt --draft 1
 
 # 肉丝 SPA 接口：默认只拉会话/分类/权限并检查本地文件，加 --apply 才真发
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" upload-api --site rousi --torrent .\a.torrent --title "标题" --subtitle "副标题" --description-file .\descr.txt --media-info-file .\media.txt --screenshot .\shot.png --category movies --facet "genre=科幻" --facet "region=usa" --facet "resolution=1080p"
+& $bsend --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" upload-api --site rousi --torrent .\a.torrent --title "标题" --subtitle "副标题" --description-file .\descr.txt --media-info-file .\media.txt --screenshot .\shot.png --category movies --facet "genre=科幻" --facet "region=usa" --facet "resolution=1080p"
 
 # 转种流水线：rousi 这类 apiKeyStyle=peergo 的站会走同一套 SPA 准备/提交，不再落 [spa_api]
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site rousi --draft 1
+& $bsend --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site rousi --draft 1
 
 # 自动循环：每 30 分钟一轮
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" autopost --loop-mode --interval-secs 1800
+& $bsend --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" autopost --loop-mode --interval-secs 1800
 
 # 回访审核结论，并核 20 条已发种子的做种状态；--seeding-limit 0 只回访不核做种
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" followup --dry-run
+& $bsend --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" followup --dry-run
 ```
 
 `cargo test -p bsend` 只测核心库；要跑全部 Rust 测试用 `cargo test --workspace`。2026-11-27 起 Windows 的 GNU 工具链可直接跑 workspace（含 GUI），不需要 Visual Studio 的 C++ 链接器；换到没有窗口依赖的机器时才用 `--exclude bsend-gui`。

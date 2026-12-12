@@ -125,6 +125,28 @@ class CategoryFieldsTest(unittest.TestCase):
         )
 
 
+class EncodedParamsStripTest(unittest.TestCase):
+    def test_removes_tech_block_and_keeps_screenshot_heading_and_images(self):
+        descr = (
+            "搬运说明\n\n"
+            "※※※※※※※　编码参数　※※※※※※※\n\n"
+            "Quote:\n\n"
+            "ViDEO BiTRATE...: x264 @ 6000 Kbps\n"
+            "RESOLUTiON......: 1920 X 1080\n\n"
+            "※※※※※※※　视频截图　※※※※※※※\n\n"
+            "[img]https://img.example/1.jpg[/img]\n"
+        )
+        got = edit_seed.strip_encoded_params_section(descr)
+        self.assertNotIn("编码参数", got)
+        self.assertNotIn("ViDEO BiTRATE", got)
+        self.assertIn("视频截图", got)
+        self.assertIn("[img]https://img.example/1.jpg[/img]", got)
+
+    def test_without_block_is_unchanged(self):
+        descr = "只有剧情\n[img]https://img.example/1.jpg[/img]\n"
+        self.assertEqual(edit_seed.strip_encoded_params_section(descr), descr)
+
+
 class MediaInfoEmbedTest(unittest.TestCase):
     def test_replaces_old_blocks_and_puts_new_block_before_first_image(self):
         descr = (

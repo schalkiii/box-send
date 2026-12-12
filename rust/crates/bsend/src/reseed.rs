@@ -601,6 +601,15 @@ pub fn preflight(
         }
     }
 
+    // LuckPT 的 technical_info 只认 MediaInfo。BDInfo 看着完整，LuckAudit 仍会
+    // 判“缺少 General/Video 区块、无法解析”；本地视频能生成 MediaInfo 时上面
+    // 已经替换，这里兜底拦住没换成的情况。
+    if site_id == "luckpt" && is_bdinfo_block(&info.mediainfo) {
+        pf.errors.push(
+            "LuckPT 的 MediaInfo 栏不接受 BDInfo（LuckAudit 会判缺少 General/Video 区块）；请先补 MediaInfo，或换 WEB-DL/重编码条目".into(),
+        );
+    }
+
     // ② 链接：有 id 就自动补进简介；三个 id 都缺时按站点规则决定阻断/警告
     if !info.has_media_links() {
         if info.ensure_media_links() {
@@ -3501,9 +3510,12 @@ fn prepare_released(
     // ---- 1.5 源站没有 MediaInfo 时，从本地文件生成（luckpt 等站发种硬性要求）----
     // 青蛙蓝光/原盘不生成 MediaInfo：那里要 BDInfo，生成本地 MediaInfo 只会把错误格式
     // 送上去；源页没有 BDInfo 就交给预检拦下。
+    let force_local_mediainfo = req.target_site == "luckpt" && is_bdinfo_block(&info.mediainfo);
     let local_media_ok = !(req.target_site == "qingwa" && is_bluray_release(&info.name));
     if local_media_ok
-        && (info.mediainfo.trim().is_empty() || !mediainfo_is_complete(&info.mediainfo))
+        && (force_local_mediainfo
+            || info.mediainfo.trim().is_empty()
+            || !mediainfo_is_complete(&info.mediainfo))
     {
         if let Ok(Some(mi)) = disk_mediainfo(cfg, req, log) {
             info.mediainfo = mi;

@@ -9,12 +9,12 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：1004 条（2026-12-12 第 53 轮核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：1017 条（2026-12-12 核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
-cargo build --release -p bsend-cli                   # 产物 rust/target/release/bsend.exe
-cargo build --profile gui-release -p bsend-gui       # 无 Windows SDK 也能出 exe：rust/target/gui-release/bsend-gui.exe
+cargo build --release -p bsend-cli                   # 产物 Z:\rust_target\release\bsend.exe
+cargo build --profile gui-release -p bsend-gui       # 无 Windows SDK 也能出 exe：Z:\rust_target\gui-release\bsend-gui.exe
 
 # 推送：直连 GitHub 现在会超时/连接重置；本机 7890 代理可用。代理不通时再试直连
 git -c http.proxy=http://127.0.0.1:7890 -c http.sslBackend=openssl push origin master
@@ -22,13 +22,13 @@ git -c http.proxy=http://127.0.0.1:7890 -c http.sslBackend=openssl push origin m
 git -c http.proxy= -c http.sslBackend=openssl push origin master
 
 # 试运行：拉上传页构造字段 + 跑发布前检查，不上传
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" --cookiecloud autopost --dry-run --sites sbpt --limit 5
+Z:\rust_target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" --cookiecloud autopost --dry-run --sites sbpt --limit 5
 # 真发前结构化预检：只读，输出字段、目标站判重、门禁和人工核对项
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site luckpt --draft 1 --json
+Z:\rust_target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" preflight --site luckpt --draft 1 --json
 # 真实发布（白名单 + 日限额 + 失败冷却 + 发布前检查）
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" --cookiecloud autopost --sites luckpt --limit 2
+Z:\rust_target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" --cookiecloud autopost --sites luckpt --limit 2
 # 按站点汇总已发种数量和最后发种时间（只读本地日志；--json 给脚本）
-.\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" stats
+Z:\rust_target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" stats
 ```
 
 ## 运行数据
@@ -78,7 +78,7 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **有自动审核的站按站规补结构字段**：LuckPT 标题/简介有中文字幕必须勾「中字」（LuckPT 表单值 6；23 是「原创」，不要混）；财神 MediaInfo 必须放独立栏、简介里不能带 MediaInfo、图片外不要包 `[url]`，至少 1 张海报 + 3 张有效截图；这三条已进门禁和 `required_gaps`，手动发、自动发都会硬拦。藏宝阁审核会在提交后再查一次图，发后自检会对新种页简介再探一次并警告。能确定判定的写进门禁，主观条件只记 `doc/SITES.md`，不硬编码成所有种子。
 - 第一次向 qB 里还没有该站种子的站点发种时，抄不到该站 passkey，必须在 `sourceSites[].overrides.announceURL` 填该站完整 tracker 地址；没填会直接中止，不会伪造无 passkey 的种子。
 - **判重以 info hash 和分片（pieces）为准；只有名称相同且总大小相等时才进人工核对，总大小不同就是不同内容。**
-- **判重允许技术参数换序，但大小和季集仍要卡死**：站内标题把 `1080p Bluray` 写成 `Bluray 1080p` 时，严格归一化互含会漏判；`check_target_duplicate` 在同大小 0.01 个显示单位内允许词元容忍匹配，关键编码/分辨率/季集字元对不上仍不命中。`S01E01-E41`、`S01-S13` 这类连写季集/季范围按季集形状处理，不能让 relaxed 模式把不同集数范围误判成同一条。
+- **判重允许技术参数换序，但大小和季集仍要卡死**：站内标题把 `1080p Bluray` 写成 `Bluray 1080p` 时，严格归一化互含会漏判；`check_target_duplicate` 在同大小 0.01 个显示单位内允许词元容忍匹配，关键编码/分辨率/季集字元对不上仍不命中。`S01E01-E41`、`S01-S13` 这类连写季集/季范围按季集形状处理，不能让 relaxed 模式把不同集数范围误判成同一条；分词只保留 `Blu-ray`、`WEB-DL`、`DTS-HD` 等介质写法的连字符，季集范围的连字符也要保住，其余连字符按分隔符拆开，`x264-JING` 不能粘成 `x264jing`，`x265-GROUP` 也不能因为粘连和 `x264-GROUP` 混成同一条。站上写 `Complete` 且不写年份时，可以和另一侧的连续季集范围互相替代（pthome 58420 现场）；只要任一 `Complete` 一侧写了年份，年份不同仍判不同，两个不同季集范围也不命中。
 - **判重没命中时按简介译名再查一次**：`bsend preflight` 会按 `◎译名/又名/别名` 补查站内同片条目；别名命中后不能只看名字和“大小接近”，大小只接受 **0.01 个显示单位**以内（如 0.01 GB，不是 0.5%），还要比对制作组、分辨率、片源、视频编码、音频编码、声道、字幕。只有制作组、视频、音频都已知且一致，其他已知项也不冲突，才按判重命中阻断（判重方式写“译名”）；制作组不同（如 Psaro vs Fury@HDSky）、编码不同或信息不足的，只列成“同片其他版本”，不阻断。中文短名按整段包含匹配；LuckPT 卡片式结果页的大小在 `data-col="size"` 单元格，不在标题那一行。
 - **站上 hash 与上传构造不同也能挂回，但只认 pieces 和文件清单**：站点常改写 `info.source` 或标题；挂回前必须核对 pieces 指纹一致、文件清单一致（比较时忽略首段根目录名），不看 hash、也不看标题是否一字不差。`allows_target_hash_rewrite` 白名单只用于日志标注“这个站已实测改写过”，不是放行条件；pieces 或文件清单对不上就拒绝挂回，宁可落人工。
 - **重复判定**：只认最终跳转的 `existed=1`、错误框里的明确重复措辞，或重填页/超过 8KB 的长页面里的“该种子已存在！”/“该种子已经存在！”/“已存在！”精确提示；上传表单原样返回且没有精确提示不算重复，帮助文案里的泛化“提示种子已存在”也不能当重复。
