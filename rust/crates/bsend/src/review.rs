@@ -843,6 +843,16 @@ fn seeding_candidate_kind(
     Some(SeedingCandidateKind::NeedsManual)
 }
 
+/// 同伴表结论同时写作种和下载数：只写“0 个做种者”会把“1 个下载者、0 个做种者”
+/// 误读成整个同伴表为空，排查 rousi 这类只列下载者的接口时看不出区别。
+fn peer_swarm_note(seeders: Option<usize>, leechers: Option<usize>) -> String {
+    format!(
+        "做种 {} / 下载 {}",
+        seeders.unwrap_or(0),
+        leechers.unwrap_or(0)
+    )
+}
+
 /// 这些状态记录的是站点审核/站上是否存在，不是本地做种阶段。
 /// 做种核验可以补 note，但不能把「等审核」「候选待审」「审核没过」「站上已找不到」
 /// 改成「已转种/做种待确认」，否则回访就看不到审核标记了。
@@ -1473,16 +1483,15 @@ pub fn check_seeding(
         };
         if peers.self_seeding {
             let status = confirmed_status(current, posted_here);
+            let swarm = peer_swarm_note(peers.seeders, peers.leechers);
             let note = if keeps_site_review_status(status) {
                 format!(
-                    "校验到 100%，{tracker_note}；站点同伴表看到当前账号在做种（{} 个做种者），已确认做种；站点审核/存在状态不变（{}）",
-                    peers.seeders.unwrap_or(0),
+                    "校验到 100%，{tracker_note}；站点同伴表看到当前账号在做种（{swarm}），已确认做种；站点审核/存在状态不变（{}）",
                     status.label()
                 )
             } else {
                 format!(
-                    "校验到 100%，{tracker_note}；站点同伴表看到当前账号在做种（{} 个做种者），已确认",
-                    peers.seeders.unwrap_or(0)
+                    "校验到 100%，{tracker_note}；站点同伴表看到当前账号在做种（{swarm}），已确认"
                 )
             };
             log(&format!("{}（{name} → {site}）：{note}", status.label()));
@@ -1496,15 +1505,14 @@ pub fn check_seeding(
                 unconfirmed_status(current),
                 CoverageStatus::Reseeded | CoverageStatus::Assisted
             );
+            let swarm = peer_swarm_note(peers.seeders, peers.leechers);
             let note = if kept {
                 format!(
-                    "校验到 100%，{tracker_note}；站点同伴表本轮没看到当前账号（{} 个做种者），保留此前已确认的做种状态，下一轮复核",
-                    peers.seeders.unwrap_or(0)
+                    "校验到 100%，{tracker_note}；站点同伴表本轮没看到当前账号（{swarm}），保留此前已确认的做种状态，下一轮复核"
                 )
             } else {
                 format!(
-                    "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{} 个做种者），不能确认做种，下一轮复核",
-                    peers.seeders.unwrap_or(0)
+                    "校验到 100%，{tracker_note}；但站点同伴表没看到当前账号（{swarm}），不能确认做种，下一轮复核"
                 )
             };
             log(&format!("同伴表未见自己（{name} → {site}）：{note}"));
@@ -1596,6 +1604,12 @@ mod tests {
         assert_eq!(cell.last_seed_check, Some(20));
 
         assert!(!touch_seed_check(&mut index, "m:test", "missing", 30));
+    }
+
+    #[test]
+    fn peer_swarm_note_shows_both_counts() {
+        assert_eq!(peer_swarm_note(Some(2), Some(1)), "做种 2 / 下载 1");
+        assert_eq!(peer_swarm_note(None, None), "做种 0 / 下载 0");
     }
 
     #[test]

@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Fix — 同伴表结论同时写作种和下载数（2026-12-13）
+
+- 旧版只写“0 个做种者”，把“1 个下载者、0 个做种者”和“整个同伴表为空”混在一起；rousi《周星驰》[10674](https://rousi.pro/torrents/10674) 就是接口只列了下载者、没列本账号。
+- 现在确认和未确认备注都写“做种 X / 下载 Y”，状态判断不变；新增 `peer_swarm_note_shows_both_counts` 单测，`cargo test --workspace` 1031 条全绿。
+
+### Chore — rousi《周星驰》做种诊断（2026-12-13）
+
+- PeerGo 会话账号 Schalkiii，种子 `state=published`；`/peers` 只有 1 个下载者 shigure152（进度 8%），没有当前账号。
+- qB 里这条 `progress=1`、`state=stalledUP`、已上传 419,364,864 字节、做种约 13.7 小时；tracker 嵌套 endpoint 的 HTTPS IPv4 `192.168.10.111:44091` 是 `status=2`（做种 1 / 下载 1），IPv6 endpoint 超时或截断，wss tracker 不支持。
+- 结论：tracker 已通过 IPv4 回包，但 PeerGo 同伴表没列本账号，按严格规则仍保持 `published_checking_seed`，不写已做种；也不能因为 qB 有上传量就跳过同伴表。
+
 ### Chore — 第 64–66 轮复核：新增确认 6 条（2026-12-13）
 
 - ptba《Aquarela》[110506](https://1ptba.com/details.php?id=110506) 确认做种：校验 100%、tracker 回包（做种 1 / 下载 1）、同伴表看到当前账号。
