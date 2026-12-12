@@ -966,7 +966,17 @@ pub(super) fn cmd_reseed(
             bsend::reseed::review_reseed_with_options(cfg, &req, &mut log, None, auto_images)?;
         println!();
         println!("{}", rep.render(200));
-        println!("以上为审阅（未提交）。确认无误后加 `--yes` 真提交。");
+        // 审阅标题里的“预检通过”只看预检项，不含发布门禁；这里把最终门禁
+        // 一起摆出来，避免禁发词、图片下限这类硬阻断被人工看成“可以发”。
+        let gates = bsend::reseed::review_gate_results(cfg, &req.target_site, &rep);
+        for line in review_gate_lines(&gates) {
+            println!("{line}");
+        }
+        if bsend::gates::all_passed(&gates) {
+            println!("以上为审阅（未提交）。确认无误后加 `--yes` 真提交。");
+        } else {
+            println!("以上为审阅（未提交）；发布门禁未通过，不能真提交。");
+        }
         return Ok(());
     }
     let mut index = ContentIndex::load(&cfg.coverage_state_path());
@@ -2361,6 +2371,23 @@ pub(super) fn gatecheck_gate_results(
     )
 }
 
+/// 审阅页要显示的发布门禁结论。预检通过只代表预检项没问题，禁发词、
+/// 图片下限这类门禁阻断必须单独列出来，不能让人把审阅当成可以提交。
+fn review_gate_lines(gates: &[bsend::gates::GateResult]) -> Vec<String> {
+    let blockers: Vec<_> = gates
+        .iter()
+        .filter(|gate| gate.verdict != bsend::gates::Verdict::Pass)
+        .collect();
+    if blockers.is_empty() {
+        return vec!["发布门禁：通过".into()];
+    }
+    let mut lines = vec![format!("发布门禁：未通过（{} 项）", blockers.len())];
+    for gate in blockers {
+        lines.push(format!("  阻断：{}：{}", gate.gate, gate.message));
+    }
+    lines
+}
+
 pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: bool) -> Result<()> {
     let adapters = build_adapters(cfg, &sites)?;
     let info = bsend::reseed::drill_release();
@@ -2664,6 +2691,28 @@ mod tests {
             }),
             "gatecheck 必须复用候选区最终门禁：{gates:?}"
         );
+    }
+
+    #[test]
+    fn review_gate_lines_surface_blockers() {
+        let pass = bsend::gates::GateResult {
+            gate: "G4 转载权限",
+            verdict: bsend::gates::Verdict::Pass,
+            message: "源页没有种子级禁转/限转声明".into(),
+        };
+        let block = bsend::gates::GateResult {
+            gate: "G4 禁发词",
+            verdict: bsend::gates::Verdict::Block,
+            message: "命中禁发词：hdhome".into(),
+        };
+        assert_eq!(
+            review_gate_lines(std::slice::from_ref(&pass)),
+            vec!["发布门禁：通过".to_string()]
+        );
+        let lines = review_gate_lines(&[pass, block]);
+        assert_eq!(lines[0], "发布门禁：未通过（1 项）");
+        assert!(lines[1].contains("G4 禁发词"), "{lines:?}");
+        assert!(lines[1].contains("hdhome"), "{lines:?}");
     }
 
     fn cli_test_config(tag: &str) -> Config {

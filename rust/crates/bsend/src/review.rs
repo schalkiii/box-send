@@ -136,15 +136,33 @@ pub fn decide(current: CoverageStatus, seen: &Seen) -> Action {
 /// 站点常用 `<br>` 或 `<b>` 把一句话拆成两段：`rejected_reason` 只取标记后
 /// 到下一个标签为止，可能比人工存的第一句短；青蛙的 `S**E**` 还会被标签
 /// 截断。只做完全相等会把旧横幅当成新拒绝，24 小时后把格子打回 `review_rejected`。
-/// 这里允许一方是另一方的前缀，但要求至少 8 个字，避免“审核不通过”这种
-/// 泛化短句把所有新原因都吞掉。
+/// 这里允许一方是另一方的前缀，但要求至少 4 个字，避免“审核不通过”这种
+/// 泛化短句把所有新原因都吞掉；中文原因常见 5–7 个字（“未选择分集标签”），
+/// 门槛不能再按 8 个字卡。
 fn same_rejection_reason(why: &str, old: &str) -> bool {
     let why = normalize_rejection_reason(why);
     let old = normalize_rejection_reason(old);
-    if why.chars().count() < 8 || old.chars().count() < 8 {
+    if why.chars().count() < 4 || old.chars().count() < 4 {
         return false;
     }
     why == old || why.starts_with(old) || old.starts_with(why)
+}
+
+/// 做种核验看到“审核没过”时，判断它是不是改完重交之前留下的旧横幅。
+///
+/// 做种核验和审核回访是两条路：详情页在改完后还会挂旧横幅，做种核验若不
+/// 看 `review_fixed_*` 就直接写 `review_rejected`，会把刚改完的格子打回去，
+/// 还会清掉重交凭据。只有当前明确是“等审核”、确实记了重交时间，且横幅
+/// 文案就是旧原因时，才按旧横幅放过；换了新原因仍交给审核结论处理。
+fn stale_rejection_banner(
+    current: CoverageStatus,
+    why: &str,
+    review_fixed_at: Option<i64>,
+    review_fixed_reason: Option<&str>,
+) -> bool {
+    current == CoverageStatus::PendingReview
+        && review_fixed_at.is_some()
+        && review_fixed_reason.is_some_and(|old| same_rejection_reason(why, old))
 }
 
 /// 去掉站点在退审原因前加的固定前缀，只留原因正文。
@@ -154,25 +172,43 @@ fn same_rejection_reason(why: &str, old: &str) -> bool {
 /// 口径剥掉固定前缀，再比较前缀关系。
 fn normalize_rejection_reason(reason: &str) -> &str {
     let mut s = reason.trim();
-    for mark in ["审核不通过", "未通过审核", "审核未通过", "审核没过"] {
-        if let Some(rest) = s.strip_prefix(mark) {
-            s = rest.trim();
+    // 站点会一层层套前缀：`审核不通过，原因：【LongPT种子自动审核】：
+    // 审核不通过，原因：【错误】：标签错误：…`。每轮剥掉一层固定前缀或
+    // `【站点/分类】：` 标签，直到不再变化，才能和人工存的原因正文对上。
+    loop {
+        let before = s;
+        for mark in ["审核不通过", "未通过审核", "审核未通过", "审核没过"] {
+            if let Some(rest) = s.strip_prefix(mark) {
+                s = rest.trim();
+            }
+        }
+        for mark in [
+            "，原因：",
+            ",原因:",
+            "，原因:",
+            "原因：",
+            "原因:",
+            "：",
+            ":",
+        ] {
+            if let Some(rest) = s.strip_prefix(mark) {
+                s = rest.trim();
+            }
+        }
+        if let Some(rest) = s.strip_prefix('【') {
+            if let Some(end) = rest.find('】') {
+                let after = &rest[end + '】'.len_utf8()..];
+                if let Some(after) = after.strip_prefix('：').or_else(|| after.strip_prefix(':')) {
+                    s = after.trim();
+                }
+            }
+        }
+        s = s.trim_start_matches(['，', ',', '。', ' ', '\t']);
+        if s == before {
+            break;
         }
     }
-    for mark in [
-        "，原因：",
-        ",原因:",
-        "，原因:",
-        "原因：",
-        "原因:",
-        "：",
-        ":",
-    ] {
-        if let Some(rest) = s.strip_prefix(mark) {
-            s = rest.trim();
-        }
-    }
-    s.trim_start_matches(['，', ',', '。', ' ', '\t'])
+    s
 }
 
 /// 带“人工改完重交”凭据的决策。只看状态时用 [`decide`]；
@@ -217,13 +253,22 @@ fn decide_after_fix(
             };
             // 老记录没有存旧文案时，退回按时间宽限判断。
             let within_fix_grace = review_fixed_reason.is_none()
-                && current == CoverageStatus::PendingReview
                 && review_fixed_at
                     .is_some_and(|fixed| now.saturating_sub(fixed) < REVIEW_FIX_GRACE_SECS);
-            let fixed_pending = current == CoverageStatus::PendingReview
-                && review_fixed_at.is_some()
+            let fixed_pending = matches!(
+                current,
+                CoverageStatus::PendingReview | CoverageStatus::ReviewRejected
+            ) && review_fixed_at.is_some()
                 && (same_old_reason || within_fix_grace);
-            if fixed_pending || current == CoverageStatus::ReviewRejected {
+            if fixed_pending {
+                if current == CoverageStatus::PendingReview {
+                    Action::Keep
+                } else {
+                    // 上一轮回访可能先把格子打成了“审核没过”，之后人工才改完重交。
+                    // 旧横幅还是同一条时要能把格子拉回“等审核”，否则会永远卡在没过。
+                    Action::Mark(CoverageStatus::PendingReview)
+                }
+            } else if current == CoverageStatus::ReviewRejected {
                 Action::Keep
             } else {
                 Action::Mark(CoverageStatus::ReviewRejected)
@@ -798,9 +843,25 @@ fn seeding_candidate_kind(
     Some(SeedingCandidateKind::NeedsManual)
 }
 
-/// 已确认做种时回到哪个状态：跨站补挂回「已辅种」，其余（新发种、校验中）回「已转种」。
+/// 这些状态记录的是站点审核/站上是否存在，不是本地做种阶段。
+/// 做种核验可以补 note，但不能把「等审核」「候选待审」「审核没过」「站上已找不到」
+/// 改成「已转种/做种待确认」，否则回访就看不到审核标记了。
+fn keeps_site_review_status(status: CoverageStatus) -> bool {
+    matches!(
+        status,
+        CoverageStatus::PendingReview
+            | CoverageStatus::CandidatePending
+            | CoverageStatus::ReviewRejected
+            | CoverageStatus::GoneFromSite
+    )
+}
+
+/// 已确认做种时回到哪个状态：跨站补挂回「已辅种」，其余（新发种、校验中）回「已转种」；
+/// 站点审核状态原样保留。
 fn confirmed_status(current: CoverageStatus, posted_here: bool) -> CoverageStatus {
-    if current == CoverageStatus::Assisted || !posted_here {
+    if keeps_site_review_status(current) {
+        current
+    } else if current == CoverageStatus::Assisted || !posted_here {
         CoverageStatus::Assisted
     } else {
         CoverageStatus::Reseeded
@@ -808,8 +869,11 @@ fn confirmed_status(current: CoverageStatus, posted_here: bool) -> CoverageStatu
 }
 
 /// 同伴表本轮没看到自己时，已经确认过的做种状态不能被打回“做种待确认”；
-/// 只有本来就在校验中的才继续留在 `Verifying`。
+/// 站点审核状态也不能被打回；只有本来就在校验中的才继续留在 `Verifying`。
 fn unconfirmed_status(current: CoverageStatus) -> CoverageStatus {
+    if keeps_site_review_status(current) {
+        return current;
+    }
     match current {
         CoverageStatus::Reseeded | CoverageStatus::Assisted => current,
         _ => CoverageStatus::Verifying,
@@ -1163,42 +1227,64 @@ pub fn check_seeding(
                 .filter(|h| !h.is_empty())
                 .or_else(|| verify_hash_from_entry(entry, &tgt))
         });
+        let (review_fixed_at, review_fixed_reason) = index
+            .contents
+            .get(&key)
+            .and_then(|entry| entry.coverage.get(&site))
+            .map(|cell| (cell.review_fixed_at, cell.review_fixed_reason.clone()))
+            .unwrap_or((None, None));
         if let Some((mark, why)) = review {
-            let (status, note) = match mark {
-                ReviewMark::Pending => (
+            let status_note = match mark {
+                ReviewMark::Pending => Some((
                     CoverageStatus::PendingReview,
                     format!("站上已发布，等站点审核（做种核验：站点页面还标着“{why}”）"),
-                ),
-                ReviewMark::Candidate => (
+                )),
+                ReviewMark::Candidate => Some((
                     CoverageStatus::CandidatePending,
                     format!("候选已提交，等站点审核（做种核验：站点页面还标着“{why}”）"),
-                ),
-                ReviewMark::Rejected => (
+                )),
+                ReviewMark::Rejected
+                    if stale_rejection_banner(
+                        current,
+                        &why,
+                        review_fixed_at,
+                        review_fixed_reason.as_deref(),
+                    ) =>
+                {
+                    log(&format!(
+                        "详情页还挂着改之前那条退审横幅，仍按{}处理（{name} → {site}）：{why}",
+                        current.label()
+                    ));
+                    None
+                }
+                ReviewMark::Rejected => Some((
                     CoverageStatus::ReviewRejected,
                     format!(
                         "站点审核没过（做种核验：{why}）；改简介或种子后在站上处理，程序不重发"
                     ),
-                ),
+                )),
                 ReviewMark::Approved => {
                     let note = format!("站点审核已通过（做种核验：{why}）");
-                    (current, note)
+                    Some((current, note))
                 }
             };
-            if status != current {
-                log(&format!("{}（{name} → {site}）：{note}", status.label()));
-                if !opts.dry_run {
-                    dirty |= write_seed_cell(
-                        index,
-                        &key,
-                        &site,
-                        status,
-                        &note,
-                        known_hash.as_deref(),
-                        now_unix(),
-                    );
+            if let Some((status, note)) = status_note {
+                if status != current {
+                    log(&format!("{}（{name} → {site}）：{note}", status.label()));
+                    if !opts.dry_run {
+                        dirty |= write_seed_cell(
+                            index,
+                            &key,
+                            &site,
+                            status,
+                            &note,
+                            known_hash.as_deref(),
+                            now_unix(),
+                        );
+                    }
+                    summary.pending += 1;
+                    continue;
                 }
-                summary.pending += 1;
-                continue;
             }
         }
 
@@ -1360,10 +1446,18 @@ pub fn check_seeding(
         };
         if peers.self_seeding {
             let status = confirmed_status(current, posted_here);
-            let note = format!(
-                "校验到 100%，{tracker_note}；站点同伴表看到当前账号在做种（{} 个做种者），已确认",
-                peers.seeders.unwrap_or(0)
-            );
+            let note = if keeps_site_review_status(status) {
+                format!(
+                    "校验到 100%，{tracker_note}；站点同伴表看到当前账号在做种（{} 个做种者），已确认做种；站点审核/存在状态不变（{}）",
+                    peers.seeders.unwrap_or(0),
+                    status.label()
+                )
+            } else {
+                format!(
+                    "校验到 100%，{tracker_note}；站点同伴表看到当前账号在做种（{} 个做种者），已确认",
+                    peers.seeders.unwrap_or(0)
+                )
+            };
             log(&format!("{}（{name} → {site}）：{note}", status.label()));
             if !opts.dry_run {
                 dirty |=
@@ -1693,6 +1787,17 @@ mod tests {
             confirmed_status(CoverageStatus::Reseeded, true),
             CoverageStatus::Reseeded
         );
+        // 站点审核/存在状态不能被做种确认覆盖：等审核、候选待审、审核没过、
+        // 站上找不到都保留原状态，做种证据只写 note。
+        for status in [
+            CoverageStatus::PendingReview,
+            CoverageStatus::CandidatePending,
+            CoverageStatus::ReviewRejected,
+            CoverageStatus::GoneFromSite,
+        ] {
+            assert_eq!(confirmed_status(status, true), status);
+            assert_eq!(confirmed_status(status, false), status);
+        }
     }
 
     #[test]
@@ -1714,6 +1819,15 @@ mod tests {
             unconfirmed_status(CoverageStatus::Seeding),
             CoverageStatus::Verifying
         );
+        // 审核状态同样不能被“本轮没看到自己”打回做种待确认。
+        for status in [
+            CoverageStatus::PendingReview,
+            CoverageStatus::CandidatePending,
+            CoverageStatus::ReviewRejected,
+            CoverageStatus::GoneFromSite,
+        ] {
+            assert_eq!(unconfirmed_status(status), status);
+        }
     }
 
     #[test]
@@ -1919,6 +2033,55 @@ mod tests {
     }
 
     #[test]
+    fn short_chinese_rejection_reason_still_matches_old_banner() {
+        // AGSVPT 的退审原因被 <br> 截成“未选择分集标签”，只有 7 个字；
+        // 重交时存的是完整两句，回访只看前半句也要认成同一条旧横幅。
+        assert!(same_rejection_reason(
+            "未选择分集标签",
+            "未选择分集标签 请删去简介中的MediaInfo"
+        ));
+        // 不同的短原因不能因为前缀碰巧相同就放过。
+        assert!(!same_rejection_reason("缺少海报", "未选择分集标签"));
+        // LongPT 的自动审核会套站点名和“错误”两层标签，也要剥到原因正文。
+        assert!(same_rejection_reason(
+            "审核不通过，原因：【LongPT种子自动审核】：审核不通过，原因：【错误】：标签错误：【中字】未选择",
+            "标签错误：【中字】未选择"
+        ));
+    }
+
+    #[test]
+    fn seeding_check_ignores_stale_rejection_banner_after_fix() {
+        // 做种核验也会读详情页；改完重交后页面还挂着旧横幅时，不能把
+        // 等审核的格子打回“审核没过”，更不能清掉重交凭据。
+        assert!(stale_rejection_banner(
+            CoverageStatus::PendingReview,
+            "审核不通过，原因：【LongPT种子自动审核】：标签错误：【中字】未选择",
+            Some(1_797_040_000),
+            Some("标签错误：【中字】未选择")
+        ));
+        // 新原因要照常打回。
+        assert!(!stale_rejection_banner(
+            CoverageStatus::PendingReview,
+            "缺少海报",
+            Some(1_797_040_000),
+            Some("标签错误：【中字】未选择")
+        ));
+        // 没记重交凭据、或当前不是等审核，都不能按旧横幅放过。
+        assert!(!stale_rejection_banner(
+            CoverageStatus::PendingReview,
+            "标签错误：【中字】未选择",
+            None,
+            Some("标签错误：【中字】未选择")
+        ));
+        assert!(!stale_rejection_banner(
+            CoverageStatus::Seeding,
+            "标签错误：【中字】未选择",
+            Some(1_797_040_000),
+            Some("标签错误：【中字】未选择")
+        ));
+    }
+
+    #[test]
     fn freshly_fixed_pending_survives_stale_rejection_banner() {
         let now = 1_800_000_000;
         let old_reason = "审核不通过，原因：MediaInfo 残缺";
@@ -1979,6 +2142,29 @@ mod tests {
         // 没有“改完重交”凭据的新种子，看到退审就立刻记下来
         assert_eq!(
             decide_after_fix(CoverageStatus::PendingReview, &rejected, None, None, now),
+            Action::Mark(CoverageStatus::ReviewRejected)
+        );
+        // 上一轮已把格子打成“审核没过”，人工随后改完重交、旧横幅还没消失：
+        // 同一条旧原因要能把格子拉回“等审核”，不能永远卡在没过。
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::ReviewRejected,
+                &rejected,
+                Some(now - 3_600),
+                Some(old_reason),
+                now
+            ),
+            Action::Mark(CoverageStatus::PendingReview)
+        );
+        // 旧凭据只能把“审核没过”拉回等审核，不能把已消失/已在做种的格子复活。
+        assert_eq!(
+            decide_after_fix(
+                CoverageStatus::GoneFromSite,
+                &rejected,
+                Some(now - 3_600),
+                Some(old_reason),
+                now
+            ),
             Action::Mark(CoverageStatus::ReviewRejected)
         );
         // 站点把同一句退审文案用标签拆开：回访只取到前半句，重交时存的是长句，

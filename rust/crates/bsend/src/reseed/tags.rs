@@ -589,9 +589,13 @@ fn should_check(key: TagKey, info: &ReleaseInfo, labels: &BTreeSet<String>, site
                 && !info.has_chinese_subs()
         }
         TagKey::Completed => info.is_completed_series(),
-        TagKey::Ongoing | TagKey::Episodes => {
-            looks_like_series(info) && !info.is_completed_series()
+        // AGSVPT 的「分集」是剧集形态标签，完结整包也要勾；2026-12-12《伪装者》
+        // 全 41 集只勾了「完结」被审核退回“未选择分集标签”。其他站仍按
+        // “完结整包不勾分集”处理，避免把单季合集误标成连载。
+        TagKey::Episodes => {
+            looks_like_series(info) && (site_id == "agsvpt" || !info.is_completed_series())
         }
+        TagKey::Ongoing => looks_like_series(info) && !info.is_completed_series(),
         TagKey::Remux => title_hay(info).contains("remux"),
         TagKey::Diy => title_hay(info).contains("diy"),
         TagKey::BluRay => is_bluray_source(info),
@@ -735,7 +739,11 @@ pub(super) fn plan_tags(page: &str, site_id: &str, info: &ReleaseInfo) -> TagPla
                             active.as_deref().unwrap_or("未定")
                         )
                     } else if hit {
-                        auto_reason(key).to_string()
+                        if site_id == "agsvpt" && key == TagKey::Episodes {
+                            "AGSVPT 剧集必须勾分集，完结整包也要勾".to_string()
+                        } else {
+                            auto_reason(key).to_string()
+                        }
                     } else {
                         format!("条件未命中：{}", auto_reason(key))
                     },
@@ -963,6 +971,36 @@ Audio: English / DTS-HD Master Audio / 2.0 / 48 kHz / 24-bit";
                 other => panic!("{label} 应明确不勾，实际 {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn agsvpt_completed_series_checks_episodes_tag() {
+        let page = r#"<form action="takeupload.php">
+<label><input type="checkbox" name="tags[4][]" value="6" />中字</label>
+<label><input type="checkbox" name="tags[4][]" value="48" />分集</label>
+<label><input type="checkbox" name="tags[4][]" value="19" />完结</label>
+</form>"#;
+        let info = ReleaseInfo {
+            name: "The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING".into(),
+            subtitle: "全41集".into(),
+            ..Default::default()
+        };
+        let plan = plan_tags(page, "agsvpt", &info);
+        assert!(plan.picked.iter().any(|p| p == "分集"), "{:?}", plan.picked);
+        assert!(plan.picked.iter().any(|p| p == "完结"), "{:?}", plan.picked);
+
+        // 其他站仍按“完结整包不勾分集”处理，不能把站点特例扩散成全局规则。
+        let other = plan_tags(page, "panda", &info);
+        assert!(
+            !other.picked.iter().any(|p| p == "分集"),
+            "{:?}",
+            other.picked
+        );
+        assert!(
+            other.picked.iter().any(|p| p == "完结"),
+            "{:?}",
+            other.picked
+        );
     }
 
     #[test]

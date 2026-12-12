@@ -255,6 +255,31 @@ fn preflight_blocks_empty_mediainfo() {
 }
 
 #[test]
+fn preflight_rejects_bdinfo_for_luckpt() {
+    // LuckPT 的 technical_info 只认 MediaInfo；BDInfo 会被 LuckAudit 判
+    // “缺少 General/Video 区块、无法解析”。本地视频生成失败时要在预检拦住。
+    let mut info = ReleaseInfo {
+        name: "Coraline 2009 1080p Blu-ray USA AVC DTS-HD MA 5.1-PIXELPOLICE".into(),
+        descr: "IMDb: https://www.imdb.com/title/tt0327597/".into(),
+        mediainfo: "Disc Label: Coraline\nDisc Size: 46,931,099,631 bytes\nPlaylist: 00002.MPLS\nVideo:\nCodec Bitrate Description\n".into(),
+        ..Default::default()
+    };
+    let pf = preflight(&mut info, &crate::gates::SiteRules::default(), "luckpt");
+    assert!(!pf.ok(), "{:?}", pf.errors);
+    assert!(
+        pf.errors
+            .iter()
+            .any(|e| e.contains("LuckPT") && e.contains("BDInfo")),
+        "{:?}",
+        pf.errors
+    );
+    // 同样的 BDInfo 在其它站仍然可以过预检（青蛙另有自己的 BDInfo 规则）。
+    let mut other = info.clone();
+    let pf = preflight(&mut other, &crate::gates::SiteRules::default(), "novahd");
+    assert!(pf.ok(), "{:?}", pf.errors);
+}
+
+#[test]
 fn preflight_autofixes_links() {
     let mut info = ReleaseInfo {
         name: "x 中字".into(),
@@ -5037,6 +5062,46 @@ fn tag_checkbox_options_reads_label_before_checkbox() {
 }
 
 #[test]
+fn agsvpt_strips_encoded_params_from_descr_but_keeps_screenshots() {
+    let page = r#"<form action="takeupload.php">
+<input type="text" name="name">
+<textarea name="small_descr"></textarea>
+<textarea name="descr"></textarea>
+<textarea name="technical_info"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The.Disguiser.2015.S01E01-E41.1080p.HDTV.x264.AAC-JING".into(),
+        subtitle: "国产剧--伪装者[无台标完整版 全41集1080P]".into(),
+        descr: "搬运说明\n\n※※※※※※※　编码参数　※※※※※※※\n\nQuote:\n\n\
+ViDEO BiTRATE...: x264 @ 6000 Kbps\nFRAME RATE......: 25 fps\n\
+RESOLUTiON......: 1920 X 1080\n\n※※※※※※※　视频截图　※※※※※※※\n\n\
+[img]https://img.example/1.jpg[/img]\n"
+            .into(),
+        mediainfo: "General\nFormat : MPEG-4\n".into(),
+        ..Default::default()
+    };
+    let (fields, _picked, _notes) = build_upload_fields_for_site(&info, page, &[], "agsvpt");
+    let descr = fields
+        .iter()
+        .find(|(name, _)| name == "descr")
+        .map(|(_, value)| value.clone())
+        .unwrap();
+    assert!(!descr.contains("编码参数"), "{descr}");
+    assert!(!descr.contains("ViDEO BiTRATE"), "{descr}");
+    assert!(descr.contains("视频截图"), "{descr}");
+    assert!(
+        descr.contains("[img]https://img.example/1.jpg[/img]"),
+        "{descr}"
+    );
+    let tech = fields
+        .iter()
+        .find(|(name, _)| name == "technical_info")
+        .map(|(_, value)| value.clone())
+        .unwrap();
+    assert!(tech.contains("General"), "{tech}");
+}
+
+#[test]
 fn tag_policy_panda_diy_is_checked_from_title() {
     let page = r#"<form action="takeupload.php">
 <label><input type="checkbox" name="tags[4][]" value="4" />DIY</label>
@@ -5971,6 +6036,58 @@ fn preflight_lists_same_name_other_versions_without_blocking() {
 }
 
 #[test]
+fn preflight_blocks_when_local_old_record_already_on_target() {
+    // 站内搜索没命中，但同一内容换过内容键、旧格子已经在目标站发布：
+    // 真发会在上传前被“本地同名内容已有旧记录”拦下，预检必须提前报出来。
+    let pf = PreflightReport {
+        review: ReviewReport {
+            info: ReleaseInfo::default(),
+            preflight: Preflight::default(),
+            prepared: PreparedUpload {
+                action: String::new(),
+                form_url: String::new(),
+                fields: vec![],
+                picked_tags: vec![],
+                tag_warn: None,
+                select_notes: vec![],
+                required_gaps: vec![],
+                form_html: String::new(),
+                poster_field: None,
+                screenshot_field: None,
+                spa: None,
+            },
+            audit: None,
+            audit_note: None,
+            carry: None,
+        },
+        gates: vec![],
+        duplicate: TargetDuplicateScan {
+            checked: true,
+            local_existing: Some(LocalDuplicateClaim {
+                content_key: "m:6670376785b4a878".into(),
+                status: "已转种",
+                detail_url: Some("https://www.hdkyl.in/details.php?id=483983".into()),
+            }),
+            ..TargetDuplicateScan::default()
+        },
+    };
+    assert!(!pf.ready(), "本地旧记录已在目标站，不能报 ready");
+    assert!(pf
+        .blockers()
+        .iter()
+        .any(|b| b.contains("本地已有同站旧记录")));
+    let text = pf.render(200);
+    assert!(text.contains("m:6670376785b4a878"), "{text}");
+    assert!(text.contains("details.php?id=483983"), "{text}");
+    let out = pf.to_json(0);
+    assert_eq!(out["ready"], false);
+    assert_eq!(
+        out["targetDuplicate"]["localExisting"]["contentKey"],
+        "m:6670376785b4a878"
+    );
+}
+
+#[test]
 fn form_action_prefers_upload_form_over_nav_search() {
     // 导航搜索表单排在前面，上传表单在后：action 必须取上传块里的 takeupload.php，
     // 不能整页取第一个 <form> 误配成 search.php（tangpt/longpt 实机故障）
@@ -6282,6 +6399,50 @@ fn ptba_maps_diy_bluray_and_raw_processing() {
     assert_eq!(get("medium_sel[4]"), Some("19"));
     assert_eq!(get("processing_sel[4]"), Some("1"));
     assert_eq!(get("team_sel[4]"), Some("5"));
+}
+
+#[test]
+fn kufei_maps_bd_labels_by_structure() {
+    // 苦啡上传页的媒介档是「BD 原盘 / BD DIY / BD Remux / UHD…」，没有
+    // 「Blu-ray」字样；2026-12-12《女权之声》预检时 medium_sel 曾留 0。
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file">
+<select name="medium_sel[4]"><option value="0">请选择一项</option><option value="16">Others</option><option value="12">HDTV</option><option value="11">WEB-DL</option><option value="6">BD Remux</option><option value="5">BD DIY</option><option value="4">BD 原盘</option><option value="3">UHD Remux</option><option value="2">UHD DIY</option><option value="1">UHD原盘</option></select>
+</form>"#;
+    let case = |name: &str| {
+        let info = ReleaseInfo {
+            name: name.into(),
+            ..Default::default()
+        };
+        let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "kufei");
+        fields
+            .iter()
+            .find(|(n, _)| n == "medium_sel[4]")
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(
+        case("Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies"),
+        Some("5".into()),
+        "1080p 蓝光 DIY 要选「BD DIY」"
+    );
+    assert_eq!(
+        case("Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1"),
+        Some("4".into()),
+        "普通 1080p 蓝光要选「BD 原盘」"
+    );
+    assert_eq!(
+        case("Suffragette 2015 2160p UHD Blu-ray HEVC DTS-HD MA 5.1-DIY@Audies"),
+        Some("2".into()),
+        "4K 蓝光 DIY 要选「UHD DIY」"
+    );
+    let info = ReleaseInfo {
+        name: "Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies".into(),
+        ..Default::default()
+    };
+    let (_, _, notes) = build_upload_fields_for_site(&info, form, &[], "kufei");
+    assert!(
+        !notes.iter().any(|n| n.contains("选项没配对")),
+        "苦啡已按结构选好媒介档，不应再留「Blu-ray 选项没配对」的提示：{notes:?}"
+    );
 }
 
 #[test]

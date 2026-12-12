@@ -100,20 +100,164 @@ pub fn search_names_match(candidate: &str, release_name: &str, token_tolerant: b
 /// 站点常见差异：截断尾部（丢组名）、标题里多插 2Audios 一类备注——都不改变「同一种子」的事实。
 pub fn name_tokens_contained(name: &str, other: &str) -> bool {
     let target = comparable_name_tokens(name);
-    let cand: HashSet<String> = comparable_name_tokens(other).into_iter().collect();
+    let cand: Vec<String> = comparable_name_tokens(other);
+    let cand_set: HashSet<&String> = cand.iter().collect();
     if target.len() < 4 || cand.len() < 4 {
         return false;
     }
-    let missing: Vec<&String> = target.iter().filter(|t| !cand.contains(*t)).collect();
+    let mut missing: Vec<&String> = target.iter().filter(|t| !cand_set.contains(*t)).collect();
+    // 站上常用「Complete」代替季集范围，并且不写年份；同一部剧的整包会被这种写法漏掉。
+    // 只在“Complete 一侧没有年份、另一侧是连续季集范围”时把季集范围和年份视为等价，
+    // 其他情况仍按季/集/年份关键字卡死。
+    let cand_has_complete = cand.iter().any(|t| t == "complete");
+    let target_has_complete = target.iter().any(|t| t == "complete");
+    let cand_has_year = cand.iter().any(|t| is_year_token(t));
+    let target_has_year = target.iter().any(|t| is_year_token(t));
+    let complete_pack_bridge =
+        (cand_has_complete && !cand_has_year && target.iter().any(|t| is_episode_range_token(t)))
+            || (target_has_complete
+                && !target_has_year
+                && cand.iter().any(|t| is_episode_range_token(t)));
+    if complete_pack_bridge {
+        missing.retain(|t| !is_episode_range_token(t) && !is_year_token(t));
+    }
     missing.len() <= 1 && !missing.iter().any(|t| is_discriminating_token(t))
 }
 
-/// 发布名分词：连字符不算分隔符（Blu-ray / WEB-DL / DTS-HD 各站写法不一），
-/// 丢掉长度 <2 的词元（"2.0" 拆出的 "2"、"0" 是噪声）
+fn is_year_token(t: &str) -> bool {
+    let b = t.as_bytes();
+    b.len() == 4
+        && (t.starts_with("19") || t.starts_with("20"))
+        && b[2..].iter().all(|c| c.is_ascii_digit())
+}
+
+/// 连续季集/季范围：`S01E01E41`、`S01S13`（连字符已被分词去掉）。
+/// 单个 `S01E01` 只是一个季集单元，不算范围，不能拿来和 Complete 整包互相替代。
+fn is_episode_range_token(t: &str) -> bool {
+    let b = t.as_bytes();
+    if b.len() < 4 || b[0] != b's' {
+        return false;
+    }
+    let mut groups = 0usize;
+    let mut digits_in_group = 0usize;
+    let mut separators: Vec<u8> = Vec::new();
+    for &c in &b[1..] {
+        if c.is_ascii_digit() {
+            digits_in_group += 1;
+            if digits_in_group > 3 {
+                return false;
+            }
+        } else if (c == b'e' || c == b's') && digits_in_group > 0 {
+            groups += 1;
+            separators.push(c);
+            digits_in_group = 0;
+        } else {
+            return false;
+        }
+    }
+    if digits_in_group > 0 {
+        groups += 1;
+    }
+    groups >= 3 || (groups == 2 && separators.first() == Some(&b's'))
+}
+
+/// 季集范围里的连字符要保住：`S01E01-E41`、`S01-S13`、`E01-E41` 是同一个范围，
+/// 拆成 `s01e01` + `e41` 会让 Complete 整包等价判断缺词。
+fn is_episode_range_left(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if b.get(i).is_some_and(|c| *c == b's') {
+        i += 1;
+        let start = i;
+        while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+        if i == start || i - start > 2 {
+            return false;
+        }
+        if b.get(i).is_some_and(|c| *c == b'e') {
+            i += 1;
+            let start = i;
+            while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+                i += 1;
+            }
+            return i > start && i - start <= 3 && i == b.len();
+        }
+        return i == b.len();
+    }
+    if b.get(i).is_some_and(|c| *c == b'e') {
+        i += 1;
+        let start = i;
+        while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+        return i > start && i - start <= 3 && i == b.len();
+    }
+    false
+}
+
+fn is_episode_range_right(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if b.get(i).is_some_and(|c| matches!(*c, b'e' | b's')) {
+        i += 1;
+        let start = i;
+        while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+        return i > start && i - start <= 3 && i == b.len();
+    }
+    let start = i;
+    while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+        i += 1;
+    }
+    i > start && i - start <= 3 && i == b.len()
+}
+
+fn normalize_hyphens(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '-' {
+            let left_start = out
+                .rfind(|c: char| !c.is_alphanumeric())
+                .map(|p| p + c_len(&out[p..]))
+                .unwrap_or(0);
+            let left = out[left_start..].to_lowercase();
+            let mut j = i + 1;
+            while j < chars.len() && chars[j].is_alphanumeric() {
+                j += 1;
+            }
+            let right: String = chars[i + 1..j].iter().collect::<String>().to_lowercase();
+            if !(is_episode_range_left(&left) && is_episode_range_right(&right)) {
+                out.push(' ');
+            }
+            i += 1;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn c_len(s: &str) -> usize {
+    s.chars().next().map(char::len_utf8).unwrap_or(1)
+}
+
+/// 发布名分词：连字符在常见介质写法里当连接符（Blu-ray / WEB-DL / DTS-HD 各站写法不一），
+/// 季集范围里的连字符也要保住；其他位置仍当分隔符——`x264-JING`、`AAC-JING` 必须拆成
+/// 编码和组名，不能粘成 `x264jing` 这种只有一边存在的词元（否则 Complete 整包判重永远缺词）。
 pub fn name_tokens(s: &str) -> Vec<String> {
-    let joined = strip_tags(s).replace('-', "");
-    joined
-        .to_lowercase()
+    let base = strip_tags(s).to_lowercase();
+    let joined = base
+        .replace("blu-ray", "bluray")
+        .replace("blu ray", "bluray")
+        .replace("web-dl", "webdl")
+        .replace("dts-hd", "dtshd")
+        .replace("hd-dvd", "hddvd");
+    normalize_hyphens(&joined)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| t.chars().count() >= 2)
         .map(|t| t.to_string())
@@ -267,4 +411,45 @@ pub fn normalize_search_name(s: &str) -> String {
     let t = decode_entities(&strip_tags(s)).to_lowercase();
     let filtered: String = t.chars().filter(|c| c.is_alphanumeric()).collect();
     fold_doubled_letters(&filtered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_tokens_split_group_suffix_but_keep_media_hyphens() {
+        assert_eq!(
+            name_tokens("Show.S01.1080p.WEB-DL.x264-GROUP"),
+            vec!["show", "s01", "1080p", "webdl", "x264", "group"]
+        );
+        assert_eq!(
+            name_tokens("Movie.2023.Blu-ray.DTS-HD.MA.5.1"),
+            vec!["movie", "2023", "bluray", "dtshd", "ma"]
+        );
+    }
+
+    #[test]
+    fn name_tokens_keep_episode_range_but_not_single_episode() {
+        assert_eq!(
+            name_tokens("Show.S01E01-E41.1080p"),
+            vec!["show", "s01e01e41", "1080p"]
+        );
+        assert_eq!(
+            name_tokens("Show.S01-S13.1080p"),
+            vec!["show", "s01s13", "1080p"]
+        );
+        assert_eq!(
+            name_tokens("Show.S01E01.1080p"),
+            vec!["show", "s01e01", "1080p"]
+        );
+    }
+
+    #[test]
+    fn episode_range_token_does_not_treat_single_episode_as_range() {
+        assert!(is_episode_range_token("s01e01e41"));
+        assert!(is_episode_range_token("s01s13"));
+        assert!(!is_episode_range_token("s01e01"));
+        assert!(!is_episode_range_token("s01"));
+    }
 }

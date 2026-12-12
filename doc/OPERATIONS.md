@@ -258,7 +258,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `bsend sites` / `scripts/site-matrix.ps1`：看站点档案和表单情况；只有新站第一次接入才跑表单检查。
 - `bsend report`：看整体覆盖率。
 - `bsend autopost`：找缺口、生成待发、审阅、发布、挂回。
-- `bsend preflight --draft N [--site <id>] [--only <文字>] [--json]`：真发前只读检查。复用审阅字段和官方预审，再补目标站判重、同片其他版本提示与 G1–G5 门禁，输出阻断、警告、图片数、判重结果和五项人工核对；不写覆盖记录、不上传、不自动挂回。判重除 IMDb/发布名外，还会按简介里的译名补查：大小只接受 0.01 个显示单位以内，且要制作组、视频、音频等特征一致才按判重命中阻断；制作组/编码不同或信息不足的列成“同片其他版本”只提示。`--json` 给脚本，字段值按字段名脱敏；判重没查完会写 `checked=false` 和原因，其他版本没查完写 `otherVersionsChecked=false` 和原因。
+- `bsend preflight --draft N [--site <id>] [--only <文字>] [--json]`：真发前只读检查。复用审阅字段和官方预审，再补目标站判重、同片其他版本提示与 G1–G5 门禁，输出阻断、警告、图片数、判重结果和五项人工核对；不写覆盖记录、不上传、不自动挂回。判重除 IMDb/发布名外，还会按简介里的译名补查：大小只接受 0.01 个显示单位以内，且要制作组、视频、音频等特征一致才按判重命中阻断；制作组/编码不同或信息不足的列成“同片其他版本”只提示。站内判重没命中时，还会读本地内容索引，同站已有旧记录就把状态、内容键和详情页链接写进 `localExisting` 并阻断，不用等真发才被拦。`--json` 给脚本，字段值按字段名脱敏；判重没查完会写 `checked=false` 和原因，其他版本没查完写 `otherVersionsChecked=false` 和原因。
 - `bsend reseed --draft N --auto-images`：审阅一条草稿时先跑自动截图（审阅专用开关；真实发种按最终图片缺口自动补，源图够用不抽图）；会真实上传 Pixhost 并写截图清单，但不 POST 种子。
 - `bsend reseed --site <id> --only <文字>` / `bsend preflight --site <id> --only <文字>`：手动点名某个目标站时，即使它不在 `assist.autoReseedSites` 里也能选到草稿；`--only` 按名称找某一条时不先套每站每日额度，避免额度外的草稿在列表里看不见、按名字也选不到。列表预览仍按每站额度显示，真发仍要过发布前检查和人工核对。
 - `seeding-audit.ps1`：看哪里卡住了。

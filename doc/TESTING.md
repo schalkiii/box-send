@@ -87,9 +87,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-12 第 53 轮核对）**：本机 `cargo test --workspace` 共 **1004 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
-（核心库 862、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
-CLI 38、`cli_smoke` 19、GUI 22）；Python **103 条**；`cargo fmt --all -- --check` 和
+**当前基线（2026-12-12 核对）**：本机 `cargo test --workspace` 共 **1017 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
+（核心库 874、`coverage_e2e` 59、`other_version` 2、`skip_keywords` 2、
+CLI 39、`cli_smoke` 19、GUI 22）；Python **105 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
@@ -116,7 +116,7 @@ CLI 38、`cli_smoke` 19、GUI 22）；Python **103 条**；`cargo fmt --all -- -
 
 - **北洋园收尾**：`finalize_tjupt_fields` 的 MediaInfo 前置、旧块清理、副标题去重和数字片名都有回归；`tjupt_gate_sees_finalized_subtitle_and_mediainfo` 证明门禁看最终 `small_descr`/`descr`，不是源页旧值；`edit-seed.py` 的副标题去重、英文名推导、MediaInfo 嵌入和动态 `cname`/`ename`/`district` 读取有 15 条纯函数测试，`chinese_name_from_subtitle` 也已同步“跳过 `--` 前缀和版本方括号”的规则。**北洋园明确拒发页**：`<h2>错误！</h2>` 后写“系统检测到以下禁止发布的内容…规则编号：N”时由 `site_error_page_detail` 识别为 `站点拒绝：…`；`h2_error_page_is_site_rejection_not_unknown` 证明它不再落“未识别/未确认”，也不会进入 `posted_unresolved` 的站内核对路径。**候选链路三处回归**：`tjupt_keeps_mediainfo_block_even_when_form_has_technical_info` 证明上传页有 `technical_info` 独立栏时不会把简介里的 `[mediainfo]` 剪成只剩图片；`first_image_pos_is_absolute_when_multiple_images_exist` 证明多图时第二张图的相对偏移不会冒充第一张图位置；`category_rule_cname_skips_release_tag_bracket_for_series` 证明 `国产剧--伪装者[无台标完整版 全41集1080P]` 落 `cname=伪装者`，不把版本说明当片名。2026-12-09《伪装者》候选 [656010](https://www.tjupt.org/details.php?id=656010) 用这三条通过预检。
 
-维护脚本的 103 条 Python 行为测试由 `scripts.yml` 先跑 `py_compile`、`ruff check scripts`，再跑 `unittest`。
+维护脚本的 105 条 Python 行为测试由 `scripts.yml` 先跑 `py_compile`、`ruff check scripts`，再跑 `unittest`。
 
 **MSRV**：`rust/Cargo.toml` 声明 `rust-version = "1.88"`，CI 的 `MSRV 1.88` job 跑 `cargo check -p bsend -p bsend-cli`。本地已用 `cargo +1.88.0-x86_64-pc-windows-gnu check -p bsend -p bsend-cli` 验证通过；1.88 是当前依赖（`cookie_store`、`icu_*`、`time`）的真实下限，1.82/1.85 已证实不够。
 
@@ -149,6 +149,6 @@ CLI 38、`cli_smoke` 19、GUI 22）；Python **103 条**；`cargo fmt --all -- -
 - `kimi.rs`：`fetch_search_html` 已覆盖“整页列表被当结果页”“验证码页”“后台标签页”“导航超时但结果页已打开”四种回包；`cargo test -p bsend kimi` 9 条通过。仍缺 `prepare_search_page` 在空会话里新建标签页的真实浏览器回放，不能把假服务测试当成浏览器流程已全覆盖。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。
 - `review.rs` 的发布后做种核验已有假站点端到端，覆盖同伴表、异站 tracker、暂停态、未回包、未见自己、URL 找回和严格确认；`Seeding` 人工 pull 留 hash、没有 URL 的格子也走找回，新增 `manual_pull_seeding_with_hash_is_recoverable_not_manual`，仍缺真实浏览器/站点兼容性验证。
-- `scripts/`：已有 103 条行为测试（含锁、截图目标解析、图床上限和 dry-run 前置检查）；脚本整体参数组合、坏输入和原子写的端到端覆盖仍不完整。
+- `scripts/`：已有 105 条行为测试（含锁、截图目标解析、图床上限和 dry-run 前置检查）；脚本整体参数组合、坏输入和原子写的端到端覆盖仍不完整。
 
 详细的历史用例和缺口记录在 `archive/TEST-REPORT-2026-11-27.md` 和 `archive/TEST-REPORT-2026-11-25.md`，只作当时基线。当前未完成项看 `ROADMAP.md`，不要再往本文件追加按日期的测试流水。

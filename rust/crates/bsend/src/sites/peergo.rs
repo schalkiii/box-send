@@ -319,7 +319,25 @@ impl PeergoClient {
 
     /// 抓外部图床图片。故意不带本站 Cookie：截图可能放在任意图床，
     /// 不能把肉丝登录态发给第三方。
+    /// 图床偶发超时或截断时最多再试 2 次，三次都失败才交给上层中止。
     pub fn fetch_external_image(&self, url: &str) -> Result<(Vec<u8>, String)> {
+        let mut last_error = None;
+        for attempt in 1..=3 {
+            match self.fetch_external_image_once(url) {
+                Ok(value) => return Ok(value),
+                Err(error) => {
+                    last_error = Some(error);
+                    if attempt < 3 {
+                        std::thread::sleep(Duration::from_millis(800));
+                    }
+                }
+            }
+        }
+        Err(last_error.expect("至少尝试过一次"))
+            .with_context(|| format!("截图连续 3 次没取到：{url}"))
+    }
+
+    fn fetch_external_image_once(&self, url: &str) -> Result<(Vec<u8>, String)> {
         let response = self
             .client
             .get(url)

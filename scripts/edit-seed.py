@@ -223,11 +223,47 @@ def embed_mediainfo(descr: str, mediainfo: str) -> str:
     return text[:at] + media + text[at:]
 
 
+def strip_encoded_params_section(descr: str) -> str:
+    """删掉简介正文里的「编码参数」技术块，保留后面的截图和条目链接。
+
+    AGSVPT 等站要求 MediaInfo 只放独立栏；从源站整体复制的简介常带
+    「编码参数 / Quote: / ViDEO BiTRATE...」一整段，审核会判成正文含 MediaInfo。
+    """
+    out: list[str] = []
+    skipping = False
+    found = False
+    for line in descr.splitlines(keepends=True):
+        plain = line.strip()
+        if not skipping and "编码参数" in plain and len(plain) <= 40:
+            skipping = True
+            found = True
+            continue
+        if skipping:
+            low = plain.lower()
+            is_heading = (
+                any(marker in plain for marker in ("视频截图", "影片截图", "截图"))
+                and len(plain) <= 40
+            )
+            if is_heading or low.startswith("[img") or low.startswith("<img"):
+                skipping = False
+                out.append(line)
+            continue
+        out.append(line)
+    if not found:
+        return descr
+    return "".join(out).strip()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", required=True)
     ap.add_argument("--id", required=True)
     ap.add_argument("--descr-file")
+    ap.add_argument(
+        "--strip-encoded-params",
+        action="store_true",
+        help="删掉简介正文里的「编码参数」技术块（AGSVPT 等要求 MediaInfo 只放独立栏）",
+    )
     ap.add_argument(
         "--technical-info-file",
         "--bdinfo-file",
@@ -366,6 +402,17 @@ def main() -> int:
             return 1
         data[field] = new_descr
         changed.append(field)
+    if args.strip_encoded_params:
+        field = next((f for f in DESCR_FIELDS if f in data), None)
+        if not field:
+            print("没有简介字段，无法删「编码参数」")
+            return 1
+        cleaned = strip_encoded_params_section(str(data[field]))
+        if cleaned != str(data[field]):
+            data[field] = cleaned
+            changed.append(f"{field}（删「编码参数」技术块）")
+        else:
+            print("简介里没有「编码参数」技术块，跳过")
     if args.technical_info_file:
         field = one_field(data, "technical_info") or next(
             (f for f in data if "technical_info" in f), None

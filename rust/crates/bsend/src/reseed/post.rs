@@ -198,7 +198,18 @@ pub struct TargetDuplicateScan {
     /// 是否真的核对过同片其他版本；false 时只能写“未核对”
     pub other_versions_checked: bool,
     pub other_versions_note: Option<String>,
+    /// 站内没搜到、但本地别的内容键已经在目标站有旧记录：真发会在上传前
+    /// 被“本地同名内容已有旧记录”拦下。预检要提前露出来，不能报 ready。
+    pub local_existing: Option<LocalDuplicateClaim>,
     pub error: Option<String>,
+}
+
+/// 本地旧记录认领：同一内容换过内容键，旧格子已经在目标站发布/待审。
+#[derive(Debug, Clone)]
+pub struct LocalDuplicateClaim {
+    pub content_key: String,
+    pub status: &'static str,
+    pub detail_url: Option<String>,
 }
 
 /// 判重命中：先只报告，不自动改覆盖记录、不自动挂回。
@@ -230,7 +241,10 @@ pub const MANUAL_PREFLIGHT_CHECKS: [&str; 5] = [
 
 impl PreflightReport {
     pub fn ready(&self) -> bool {
-        self.blockers().is_empty() && self.duplicate.error.is_none() && self.duplicate.hit.is_none()
+        self.blockers().is_empty()
+            && self.duplicate.error.is_none()
+            && self.duplicate.hit.is_none()
+            && self.duplicate.local_existing.is_none()
     }
 
     pub fn blockers(&self) -> Vec<String> {
@@ -257,6 +271,16 @@ impl PreflightReport {
             out.push(format!(
                 "目标站已有条目「{}」{}（判重方式：{}{extra}）",
                 hit.title, hit.detail_url, hit.via
+            ));
+        }
+        if let Some(local) = &self.duplicate.local_existing {
+            let link = local
+                .detail_url
+                .as_deref()
+                .unwrap_or("旧记录没有详情页 URL");
+            out.push(format!(
+                "本地已有同站旧记录（{}，内容键 {}，{link}）；真发会跳过上传",
+                local.status, local.content_key
             ));
         }
         if let Some(err) = &self.duplicate.error {
@@ -311,6 +335,16 @@ impl PreflightReport {
                     ));
                 }
             }
+        }
+        if let Some(local) = &self.duplicate.local_existing {
+            let link = local
+                .detail_url
+                .as_deref()
+                .unwrap_or("旧记录没有详情页 URL");
+            out.push_str(&format!(
+                "本地已有同站旧记录：{}（内容键 {}，{link}）；真发会跳过上传\n",
+                local.status, local.content_key
+            ));
         }
         if !self.gates.is_empty() {
             out.push_str("发布门禁：\n");
@@ -391,6 +425,11 @@ impl PreflightReport {
                     .collect::<Vec<_>>(),
                 "otherVersionsChecked": self.duplicate.other_versions_checked,
                 "otherVersionsNote": self.duplicate.other_versions_note,
+                "localExisting": self.duplicate.local_existing.as_ref().map(|local| json!({
+                    "contentKey": local.content_key,
+                    "status": local.status,
+                    "detailUrl": local.detail_url,
+                })),
                 "error": self.duplicate.error,
             }),
         );
@@ -410,7 +449,20 @@ pub fn preflight_reseed(
 ) -> Result<PreflightReport> {
     let review = review_reseed_with_options(cfg, req, log, throttle, auto_images)?;
     let gates = crate::reseed::review_gate_results(cfg, &req.target_site, &review);
-    let duplicate = check_target_duplicate(req, &review, log, throttle);
+    let mut duplicate = check_target_duplicate(req, &review, log, throttle);
+    if duplicate.checked && duplicate.hit.is_none() {
+        // 站内搜索没命中时，再看本地别的内容键有没有同站在册旧记录。
+        // 真发在上传前会拦；预检不提前说，就会给一个假的 ready。
+        let index = ContentIndex::load(&cfg.coverage_state_path());
+        if let Some((key, cell)) = index.same_name_site_coverage(&req.content_key, &req.target_site)
+        {
+            duplicate.local_existing = Some(LocalDuplicateClaim {
+                content_key: key.to_string(),
+                status: cell.status.label(),
+                detail_url: cell.url.clone(),
+            });
+        }
+    }
     Ok(PreflightReport {
         review,
         gates,
@@ -1566,6 +1618,7 @@ mod tests {
                 }],
                 other_versions_checked: false,
                 other_versions_note: Some("只翻了第一页".into()),
+                local_existing: None,
                 error: None,
             },
         };
@@ -1621,6 +1674,7 @@ mod tests {
                 }],
                 other_versions_checked: false,
                 other_versions_note: Some("接口只返回第一页".into()),
+                local_existing: None,
                 error: None,
             },
         };
@@ -1656,6 +1710,7 @@ mod tests {
                 other_versions: Vec::new(),
                 other_versions_checked: true,
                 other_versions_note: None,
+                local_existing: None,
                 error: None,
             },
         };
