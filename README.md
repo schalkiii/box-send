@@ -52,6 +52,8 @@ $bsend = "Z:\rust_target\release\bsend.exe"
 
 `cargo test -p bsend` 只测核心库；要跑全部 Rust 测试用 `cargo test --workspace`。2026-11-27 起 Windows 的 GNU 工具链可直接跑 workspace（含 GUI），不需要 Visual Studio 的 C++ 链接器；换到没有窗口依赖的机器时才用 `--exclude bsend-gui`。
 
+维护脚本是辅助工具，不是主链路；本机第一次跑之前先装依赖：`python -m pip install -r scripts/requirements.txt`。CI 也用这份清单，避免“CI 能过、本机手工脚本缺包”。
+
 第一次使用按这个顺序：
 
 1. 配置 qBittorrent 地址和账号；

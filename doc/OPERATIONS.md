@@ -277,6 +277,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿 `bsend-state.lock`，改完自动备份并复核。
 - `scripts/coverage_lock.py`：上面两个改格子脚本共用的跨进程锁，锁文件和 bsend/GUI 同名同目录；持锁期间每 60 秒刷新锁文件时间，长任务不会因为超过 2 小时被当成崩溃残留；刷新前会复核 token，锁被接管后旧进程不再续命。行为测试在 `scripts/tests/test_coverage_lock.py`，跑 `python -m unittest discover -s scripts/tests -p "test_*.py" -v`。
 - `healthcheck.ps1`：看运行健不健康。
+- `scripts/requirements.txt`：维护脚本的第三方依赖清单。主发种链路是 Rust；Python 工具只依赖 `requests` 和 `beautifulsoup4`，本机手工跑脚本前先执行 `python -m pip install -r scripts/requirements.txt`。CI 也用同一份清单装环境，避免“CI 能过、本机缺包”。
 
 ### 5.4 修复回放（2026-11-26 起）
 
