@@ -20,7 +20,10 @@ fn serve_upload_page(body: &'static str) -> (String, std::thread::JoinHandle<()>
     listener.set_nonblocking(true).unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let worker = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // 全量 cargo test 并行跑时，子进程启动可能被 CPU 抢占拖到十几秒；
+        // 原来的 10 秒会在 bsend 连上来之前先退出，表现为 connection refused。
+        // 60 秒只影响失败时的等待上限，不会让正常用例变慢。
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
@@ -56,7 +59,8 @@ fn serve_empty_qb() -> (String, std::thread::JoinHandle<()>) {
     listener.set_nonblocking(true).unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let worker = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        // 同样留足全量测试并行时的子进程启动时间。
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {

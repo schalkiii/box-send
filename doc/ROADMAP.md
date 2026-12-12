@@ -7,7 +7,7 @@
 截至 2026-12-12 `0.2.2` 发版前：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1027 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1029 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -66,8 +66,8 @@
 - 凤凰 [40235](https://pt.521.best/details.php?id=40235)《知否知否应是绿肥红瘦》：`published_checking_seed`，下轮核 qB 校验是否跑完、tracker 是否回包。
 - ITZMX [13222](https://pt.itzmx.com/details.php?id=13222)《周星驰 1988-2017 合集》：`published_checking_seed`，重建后靠 `bsend pull --force` 挂回，下轮核 tracker。
 - 北洋园 [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》：候选待审；qB 已有目标种 `62c4d819…`，旧覆盖 `verifyHash` 为空，回访时按详情页补记录。
-- LongPT [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》：2026-12-13 窗口内新发，qB 校验 100%，tracker `status=1`，页面已无审核标记；覆盖 `published_checking_seed`，下一轮 `followup` 核 tracker。
-- 樱花 [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》：2026-12-13 窗口内新发；源种 47,014 片被 `Too many pieces` 拒绝，按 24,576 片上限 / 8 MiB 重建为 23,507 片后通过；qB 校验 100%，tracker `status=1`，覆盖 `published_checking_seed`。
+- LongPT [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》：2026-12-13 窗口内新发，qB 校验 100%；回访确认 tracker 已回包、站点同伴表看到当前账号在做种，覆盖已升 `reseeded`。
+- 樱花 [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》：2026-12-13 窗口内新发；源种 47,014 片被 `Too many pieces` 拒绝，按 24,576 片上限 / 8 MiB 重建为 23,507 片后通过；qB 校验 100%，回访确认做种，覆盖已升 `reseeded`。
 
 站点细节和当轮现场见 `SITES.md` 2.37。
 

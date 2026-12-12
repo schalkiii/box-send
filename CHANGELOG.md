@@ -4,11 +4,17 @@
 
 ## [Unreleased]
 
+### Fix — doctor 先列新发种子并报待核验总数（2026-12-13）
+
+- 旧版把待核验格子按 hash 排序后截断 10 条，终端又只报截断后的条数；覆盖记录超过 10 条时，LongPT [52054](https://longpt.org/details.php?id=52054) 和樱花 [126721](https://pt.yinghuapt.top/details.php?id=126721) 都看不到，容易误判成没挂回 qB。
+- 现在按“刚发布等 tracker > 候选待审 > 已发布待审”排序，同一优先级里刚出结论的排前面，再按最久没核验的排；终端报 `共 N 条，列出前 10 条`，JSON 新增 `pendingTotal`。
+- 新增 `doctor_pick_priority` 回归测试；全量门禁顺带修了 `gatecheck_runs_full_cli_against_a_fake_upload_page` 的偶发 `connection refused`：mock 站点线程只等 10 秒，全量并行时子进程还没启动就退出，现在放宽到 60 秒。`cargo test --workspace` 1029 条全绿。
+
 ### Fix — 樱花超过 24,576 片时按 8 MiB 重建（2026-12-13）
 
 - 樱花真发《周星驰作品合集》[126721](https://pt.yinghuapt.top/details.php?id=126721) 时，183 GiB 源种的 47,014 片被站点回 `Too many pieces`；`piece_limit_for_site` 补 `yinghua = 24,576`，按 8 MiB 重建为 23,507 片、486,700 字节后一次提交成功。
-- 站点改写了 `info.name` 和目标 hash（构造 `0e5e4e95…`、目标 `1a969223…`）；pieces 和文件清单一致后挂回 qB，校验 100%，tracker 仍 `status=1`，覆盖记 `published_checking_seed`，不能写成已做种。
-- 同轮 LongPT 真发《弥留之国的爱丽丝 S01》[52054](https://longpt.org/details.php?id=52054)，构造 hash `0cf9a084…`、目标 hash `7901427e…`；页面已无审核标记，tracker 同样没回包，覆盖 `published_checking_seed`。gtk 的《广告狂人 S01-S07》命中站内 [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)，没有提交。
+- 站点改写了 `info.name` 和目标 hash（构造 `0e5e4e95…`、目标 `1a969223…`）；pieces 和文件清单一致后挂回 qB，校验 100%。回访时 tracker 已回包、站点同伴表看到当前账号在做种，覆盖升为 `reseeded`。
+- 同轮 LongPT 真发《弥留之国的爱丽丝 S01》[52054](https://longpt.org/details.php?id=52054)，构造 hash `0cf9a084…`、目标 hash `7901427e…`；页面已无审核标记，回访确认 tracker 回包、同伴表看到当前账号，覆盖 `reseeded`。gtk 的《广告狂人 S01-S07》命中站内 [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)，没有提交。
 
 ### Feat — 发布窗口代码级拦截（2026-12-12）
 

@@ -3,6 +3,10 @@
 use super::*;
 
 use bsend::sites::peergo::{PeergoClient, SubmitInput};
+use std::cmp::Reverse;
+
+/// doctor 待核验队列的一行：排序键 + hash + 名称 + 站点 + 旧备注。
+type DoctorPick = (u8, Reverse<i64>, i64, String, String, String, String);
 
 pub(super) fn cmd_scan(cfg: &Config) -> Result<()> {
     // 扫描会整份重写 coverage.json；和自动发种、回访共用同一把跨进程锁。
@@ -288,6 +292,29 @@ fn doctor_should_check(status: CoverageStatus, has_verify_hash: bool) -> bool {
     }
 }
 
+/// 待核验格子的排队顺序：刚发布、等 tracker 回包的排最前，其次候选待审，
+/// 最后才是已发布但站点还在审的。否则按 hash 排序时，新发的种子会被
+/// 一堆老格子挤到 10 条截断线以外，终端看起来“没有这条”。
+fn doctor_pick_priority(status: CoverageStatus) -> u8 {
+    match status {
+        CoverageStatus::Verifying => 0,
+        CoverageStatus::CandidatePending => 1,
+        CoverageStatus::PendingReview => 2,
+        _ => 3,
+    }
+}
+
+/// 待核验格子的排序键：状态优先级升序、结论时间降序、上次核验时间升序。
+/// 结论时间必须降序，否则刚发布的种子会被一堆结论更早、`lastSeedCheck=0`
+/// 的老格子挤到 10 条截断线以外。
+fn doctor_pick_order(
+    status: CoverageStatus,
+    at: i64,
+    last_seed_check: i64,
+) -> (u8, Reverse<i64>, i64) {
+    (doctor_pick_priority(status), Reverse(at), last_seed_check)
+}
+
 /// doctor 的一行结论：当前 tracker 状态在前，覆盖记录里的旧备注单独标出来。
 /// 旧备注可能是上一轮的结论，直接拼在状态后面会出现“已回包；还没回包”这种自相矛盾。
 fn doctor_detail(state: &str, note: &str) -> String {
@@ -324,7 +351,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     // 种子已挂回 qB”的格子。每个 hash 只查一次；查不到 tracker 时把错误写进结果。
     let index = ContentIndex::load(&cfg.coverage_state_path());
     warn_if_index_unreadable(&index);
-    let mut picks: Vec<(String, String, String, String)> = Vec::new();
+    let mut picks: Vec<DoctorPick> = Vec::new();
     for e in index.contents.values() {
         for (site, cell) in &e.coverage {
             if !doctor_should_check(cell.status, cell.verify_hash.is_some()) {
@@ -335,7 +362,12 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                 .clone()
                 .or_else(|| e.torrents.keys().next().cloned());
             let Some(hash) = hash else { continue };
+            let (priority, at_order, last_seed_check) =
+                doctor_pick_order(cell.status, cell.at, cell.last_seed_check.unwrap_or(0));
             picks.push((
+                priority,
+                at_order,
+                last_seed_check,
                 hash,
                 e.name.clone(),
                 site.clone(),
@@ -343,11 +375,23 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             ));
         }
     }
-    picks.sort_by(|a, b| a.0.cmp(&b.0));
-    picks.dedup_by(|a, b| a.0 == b.0);
+    // 新发布/候选优先；同一优先级里刚出结论的排前面，再按最久没核验的排；
+    // 最后才按 hash 稳定排序。新发种子的 `last_seed_check` 往往比老格子新，
+    // 如果先按它升序，刚发的反而会被几十条老格子挤到截断线以外。
+    picks.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.cmp(&b.1))
+            .then(a.2.cmp(&b.2))
+            .then(a.3.cmp(&b.3))
+    });
+    // 同一个 hash 可能出现在多个内容条目里；排序键已经变了，不能再用
+    // `dedup_by` 指望相邻，按 hash 去重并保留排序后最靠前的那条。
+    let mut seen = std::collections::HashSet::new();
+    picks.retain(|pick| seen.insert(pick.3.clone()));
+    let pending_total = picks.len();
     picks.truncate(10);
     let mut checks: Vec<(String, String, String, String, String)> = Vec::new();
-    for (hash, name, site, note) in picks {
+    for (_, _, _, hash, name, site, note) in picks {
         let state = match qb.tracker_info(&hash) {
             Ok(infos) => bsend::qbittorrent::tracker_status_note(&infos),
             Err(e) => format!("查 tracker 失败：{e:#}"),
@@ -389,6 +433,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                 "error": log_error,
             },
             "wakeAdvice": advice,
+            "pendingTotal": pending_total,
             "pendingChecks": checks_json,
         });
         println!("{}", serde_json::to_string_pretty(&body)?);
@@ -428,7 +473,10 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     if checks.is_empty() {
         println!("\n待核验种子：没有（覆盖记录里没有“校验中”或“候选待审”的格子）");
     } else {
-        println!("\n待核验种子：{} 条（最多列 10 条）", checks.len());
+        println!(
+            "\n待核验种子：共 {pending_total} 条，列出前 {} 条（发布后等 tracker 的优先）",
+            checks.len()
+        );
         for (hash, name, site, state, note) in &checks {
             let detail = truncate_chars(&doctor_detail(state, note), 180);
             println!(
@@ -2619,6 +2667,32 @@ mod tests {
             "没挂回 qB 的待审种没有可查的目标 hash，不能拿别的种冒充"
         );
         assert!(!doctor_should_check(CoverageStatus::Seeding, true));
+    }
+
+    #[test]
+    fn doctor_pick_priority_puts_new_posts_before_pending_review() {
+        assert!(
+            doctor_pick_priority(CoverageStatus::Verifying)
+                < doctor_pick_priority(CoverageStatus::CandidatePending)
+        );
+        assert!(
+            doctor_pick_priority(CoverageStatus::CandidatePending)
+                < doctor_pick_priority(CoverageStatus::PendingReview)
+        );
+        assert!(
+            doctor_pick_priority(CoverageStatus::Seeding)
+                > doctor_pick_priority(CoverageStatus::PendingReview)
+        );
+    }
+
+    #[test]
+    fn doctor_pick_order_keeps_newer_post_ahead_of_older_zero_check() {
+        let new_post = doctor_pick_order(CoverageStatus::Verifying, 2_000, 2_000);
+        let old_post = doctor_pick_order(CoverageStatus::Verifying, 1_000, 0);
+        assert!(
+            new_post < old_post,
+            "刚发布的格子要先于结论更早、lastSeedCheck=0 的老格子"
+        );
     }
 
     #[test]

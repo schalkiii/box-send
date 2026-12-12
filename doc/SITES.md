@@ -1061,7 +1061,7 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 - **sbpt 新发两条**：[22110](https://sbpt.link/details.php?id=22110)《下一个素熙》，源 carpt 48561，构造 hash `16576c5c…`，站点改写目标 hash `79d7852b…`；[22111](https://sbpt.link/details.php?id=22111)《怪宴》，源 UBits 31668，构造 hash `b5712066…`，目标 hash `1354c401…`。两条都在 pieces 和文件清单一致后挂回 qB。
 - **回访确认**：sbpt `22110`、`22111` 和 ptcafe `138911` 已在 qB 校验 100%、tracker 回包、站点同伴表看到当前账号，覆盖升为 `reseeded`；ptzone `205898` 的详情页仍回 HTTP 500，覆盖保持 `published_checking_seed`，按“打不开不算结论”处理。
 - **熊猫两条都没发**：`#1`《伪装者》命中 [143621](https://pandapt.net/details.php?id=143621&hit=1)，同样是 Complete 整包判重；`#2` 源页实际是 1080p CMCT 版，不是列表显示的 UHD，命中站上已有 [49359](https://pandapt.net/details.php?id=49359&hit=1) 后不发。这里记录的是源页内容和内容键列表名称不一致，不是目标站判重放宽。
-- **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1027 条**。
+- **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1029 条**。
 
 ### 2.45 2026-12-13 周末发布窗口：LongPT、樱花真发，gtk 判重
 
@@ -1070,8 +1070,8 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 | 站点 | 条目 | 结果 | 备注 |
 | --- | --- | --- | --- |
 | gtk | [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)《广告狂人 S01-S07》 | 站内判重命中，不提交 | 源 ptba 5565；标题 `Mad Men S01-S07 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS`；预检 14 个字段、标签「中字」，简介从 14 张剪到 12 张；目标站已有同条目，按“站上已有”跳过 |
-| LongPT | [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》 | 已发布，做种待确认 | 源 hdfans 19025；构造 hash `0cf9a084…`，站点改写目标 hash `7901427e…`，标题改为 `Alice.in.Borderland.S01.2160p.NF.WEB-DL.DDP5.1.H.265`；pieces 和文件清单一致后挂回 qB，校验 100%，tracker `status=1`；页面已无审核标记，覆盖 `published_checking_seed` |
-| 樱花 yinghua | [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》 | 已发布，做种待确认 | 源 hdfans 127；183 GiB、102 个文件；首次按源种 47,014 片提交被站点回 `Too many pieces`；补 `piece_limit_for_site("yinghua") = 24,576` 后按 8 MiB 重建为 23,507 片、486,700 字节，构造 hash `0e5e4e95…`，站点改写目标 hash `1a969223…`；pieces 和文件清单一致后挂回 qB，校验 100%，tracker `status=1`；页面无审核标记，覆盖 `published_checking_seed` |
+| LongPT | [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》 | 已转种 | 源 hdfans 19025；构造 hash `0cf9a084…`，站点改写目标 hash `7901427e…`，标题改为 `Alice.in.Borderland.S01.2160p.NF.WEB-DL.DDP5.1.H.265`；pieces 和文件清单一致后挂回 qB，校验 100%；回访确认 tracker 回包、站点同伴表看到当前账号，覆盖 `reseeded` |
+| 樱花 yinghua | [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》 | 已转种 | 源 hdfans 127；183 GiB、102 个文件；首次按源种 47,014 片提交被站点回 `Too many pieces`；补 `piece_limit_for_site("yinghua") = 24,576` 后按 8 MiB 重建为 23,507 片、486,700 字节，构造 hash `0e5e4e95…`，站点改写目标 hash `1a969223…`；pieces 和文件清单一致后挂回 qB，校验 100%；回访确认 tracker 回包、站点同伴表看到当前账号，覆盖 `reseeded` |
 
 LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.org/details.php?id=51992)（内容键 `m:6670376785b4a878`，等审核），预检会跳过上传；樱花的波洛合集也仍是历史已知重复。两条都没有重投。
 
@@ -1095,7 +1095,7 @@ LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.o
 
 站规 [rules.php](https://pt.yinghuapt.top/rules.php) 明确「不要把本站的种子文件上传到其他 Tracker」。因此配置里给这个站加了 `overrides.sourceDisabled=true`：它仍能当目标站发布、审阅、挂回，也照常参与目标站覆盖扫描；但作为别的目标站的源站候选时会被跳过，避免把樱花种子转到别的站。`assist.autoReseedSites` 没有加它，等发布窗口再手动发。
 
-2026-12-13 周日 00:40 左右的发布窗口内，樱花首次真发《周星驰作品合集》[126721](https://pt.yinghuapt.top/details.php?id=126721)：源 hdfans 127，183 GiB、102 个文件；源种 47,014 片被站点回 `Too many pieces`，补 `piece_limit_for_site("yinghua") = 24,576` 后按 8 MiB 重建为 23,507 片、486,700 字节，一次提交成功。站点改写了 `info.name` 和目标 hash（构造 `0e5e4e95…`、目标 `1a969223…`），pieces 和文件清单一致后挂回 qB；qB 校验 100%，tracker 仍 `status=1`，覆盖记 `published_checking_seed`，不能写成已做种。上传表单没有 4K、没有 H.265，这条 1080p x265 的 `codec_sel` 落 `Other=5`，实测站点接受这个兜底。
+2026-12-13 周日 00:40 左右的发布窗口内，樱花首次真发《周星驰作品合集》[126721](https://pt.yinghuapt.top/details.php?id=126721)：源 hdfans 127，183 GiB、102 个文件；源种 47,014 片被站点回 `Too many pieces`，补 `piece_limit_for_site("yinghua") = 24,576` 后按 8 MiB 重建为 23,507 片、486,700 字节，一次提交成功。站点改写了 `info.name` 和目标 hash（构造 `0e5e4e95…`、目标 `1a969223…`），pieces 和文件清单一致后挂回 qB；qB 校验 100%，回访确认 tracker 已回包、站点同伴表看到当前账号在做种，覆盖记 `reseeded`。上传表单没有 4K、没有 H.265，这条 1080p x265 的 `codec_sel` 落 `Other=5`，实测站点接受这个兜底。
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
 

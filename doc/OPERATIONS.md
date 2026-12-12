@@ -156,7 +156,7 @@ qB 里有 4 万多条种子时，重启后会把所有种子重新排队 announc
 - 队列拥塞可以临时把 `max_concurrent_http_announces` 调到 1000，观察目标种是否变成 `status=2`；诊断完恢复 200，别长期高压。本轮还临时设过 `current_interface_address=192.168.10.111` 和 `file_log_enabled=true`，诊断完已分别恢复为空和 `false`，避免绑定错网卡或日志暴涨。
 - 2026-11-27 实测：pthome 在 200 并发下等了约 50 分钟仍是 `status=1`，调到 1000 后 90 秒内变成 `status=2`；city13 调到 1000 仍不联系，手动 announce 被 TLS reset，属于站点 tracker 链路阻塞。
 - 2026-12-11 复测：qB 5.3.0 的 `setPreferences` 不能发 `Content-Type: application/json`，会直接 400；要发 `application/x-www-form-urlencoded`，字段 `json={"max_concurrent_http_announces":1000}`。40,341 条种子重启后，1000 并发等 90 秒四个抽样种仍是 `status=1, updating=true`，恢复 200 后也没马上变 2；这次是 4 万条同时重排，队列比 11-27 更长，不能按“90 秒必好”判断。qB 完整退出约用了 20 分钟，退出后自动重启，40,341 条全部恢复，四个新种 progress=1，不能用强杀代替正常退出。
-- 2026-12-13 复核 LongPT 52054、樱花 126721：两条在 qB 里 progress=100%、`stalledUP`，目标 tracker 都是 `status=1`、message 为空。直接拿 qB 里的 announce URL 分别走 IPv4/IPv6：两条 IPv4 都回 HTTP 200（`complete 0 / incomplete 0`，带 `warning: Port 6881 is blacklisted`），IPv6 都在 20 秒超时。说明 tracker 本身可达，当前是 qB 走了坏 IPv6 或 announce 队列没轮到，不是站点封客户端；不要据此重投，也不要把覆盖状态写成已做种。
+- 2026-12-13 复核 LongPT 52054、樱花 126721：两条在 qB 里 progress=100%、`stalledUP`，目标 tracker 都是 `status=1`、message 为空。直接拿 qB 里的 announce URL 分别走 IPv4/IPv6：两条 IPv4 都回 HTTP 200（`complete 0 / incomplete 0`，带 `warning: Port 6881 is blacklisted`），IPv6 都在 20 秒超时。说明 tracker 本身可达，当前是 qB 走了坏 IPv6 或 announce 队列没轮到，不是站点封客户端；不要据此重投，也不要把覆盖状态写成已做种。随后做种核验时 tracker 已回包、站点同伴表看到当前账号在做种，两条都升为 `reseeded`。qB 单次快照可能又回到 `status=1`，不能凭一次快照否定已经确认过的做种。
 
 ### 4.0.1 qB 5 万条上限、分页和增量缓存
 
@@ -187,8 +187,9 @@ qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 �
 
 qB 遇到系统唤醒会把“重新向所有 Tracker 广播”写进执行日志。四万多条种子一起排队时，单条种子会长时间停在 `status=1`，和“被封”长得一样。`bsend doctor` 把这份日志和待核验种子一次列出来：
 
-- `bsend doctor`：打印 qB 版本、缓存种子数、日志条数、警告/严重条数、系统唤醒重播次数（最近 60 分钟单列）、最近 5 条告警；再列 `published_checking_seed` / `candidate_pending`，以及已挂回 qB（有 `verify_hash`）的 `published_awaiting_review` 格子，最多 10 条的 tracker 状态。没挂回的待审种不查，避免拿同内容的别的种冒充目标种。
-- `bsend doctor --json`：同样内容的 camelCase JSON，给脚本或 GUI 吃。
+- `bsend doctor`：打印 qB 版本、缓存种子数、日志条数、警告/严重条数、系统唤醒重播次数（最近 60 分钟单列）、最近 5 条告警；再列 `published_checking_seed` / `candidate_pending`，以及已挂回 qB（有 `verify_hash`）的 `published_awaiting_review` 格子。待核验总数单独报，终端最多列 10 条；排序按“刚发布等 tracker > 候选待审 > 已发布待审”，同一优先级里刚出结论的排前面，再按最久没核验的排。没挂回的待审种不查，避免拿同内容的别的种冒充目标种。
+- `bsend doctor --json`：同样内容的 camelCase JSON，含 `pendingTotal` 和最多 10 条 `pendingChecks`，给脚本或 GUI 吃。
+- 2026-12-13 现场：覆盖记录里待核验超过 10 条时，旧版按 hash 排序后截断，LongPT 52054 和樱花 126721 都没出现在 `pendingChecks` 里，容易误判成“没挂回”。新版先按状态优先级和 `lastSeedCheck` 排序，再报总数，这两条能排到前面。
 - 判读顺序：窗口内有多次唤醒重播 → 先等队列消化，不要反复重启 qB（每次重启又重播一轮）；没有唤醒重播、单条 tracker 仍 `status=1`，再按 4.0 查并发、网络和站点 tracker。
 - 2026-12-09 实机：43,294 条种子、日志 20,000 条（警告 6、唤醒重播 15 次，最近 60 分钟 0 次）。早上 `status=1` 的时间段与唤醒重播吻合；`doctor` 不写覆盖记录，也不改任何 qB 参数。
 
