@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Chore — 第 68 轮复核：ptfans 五条全部确认（2026-12-13）
+
+- 《伪装者》[11367](https://ptfans.cc/details.php?id=11367)、《迷失 S01-S06》[11202](https://ptfans.cc/details.php?id=11202)、《知否》[11124](https://ptfans.cc/details.php?id=11124)、《人民的名义》[11125](https://ptfans.cc/details.php?id=11125)、《大侦探波洛 S01-S13 合集》[11111](https://ptfans.cc/details.php?id=11111) 都校验 100%，tracker 已回包，站点同伴表看到当前账号在做种，覆盖升 `reseeded`。
+- 这 5 条此前分别停在“tracker 还没回包”或“同伴表没看到自己”；本轮用新备注格式复核，同伴表结论同时带做种和下载数。
+- `bsend doctor` 待核验从 71 降到 67；ptfans 不再有做种待确认条目。
+
 ### Fix — 同伴表结论同时写作种和下载数（2026-12-13）
 
 - 旧版只写“0 个做种者”，把“1 个下载者、0 个做种者”和“整个同伴表为空”混在一起；rousi《周星驰》[10674](https://rousi.pro/torrents/10674) 就是接口只列了下载者、没列本账号。

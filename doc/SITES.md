@@ -898,10 +898,10 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 
 | 站点 | 新种 | 结果 | 备注 |
 | --- | --- | --- | --- |
-| PTFans ptfans | [11367](https://ptfans.cc/details.php?id=11367)《伪装者 The Disguiser》 | 已发布，等 tracker/做种确认 | 草稿 #52，源 cyanbug [109308](https://cyanbug.net/details.php?id=109308)；41 集 1080p HDTV，标题 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`；预检只警告“检测到中文字幕”，判重 0 命中；上传回包跳详情页，站点改写标题和 hash，构造 `3096f22a…`、目标 `ebbc0e87…`，pieces 和文件清单一致后挂回 qB，校验 100%；qB `stalledUP`、`uploaded=0`、tracker `status=1`，覆盖 `published_checking_seed` |
+| PTFans ptfans | [11367](https://ptfans.cc/details.php?id=11367)《伪装者 The Disguiser》 | 已确认做种（2026-12-13） | 草稿 #52，源 cyanbug [109308](https://cyanbug.net/details.php?id=109308)；41 集 1080p HDTV，标题 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`；预检只警告“检测到中文字幕”，判重 0 命中；上传回包跳详情页，站点改写标题和 hash，构造 `3096f22a…`、目标 `ebbc0e87…`，pieces 和文件清单一致后挂回 qB，校验 100%；2026-12-13 复核 tracker 已回包、站点同伴表看到当前账号（做种 1 / 下载 1），覆盖 `reseeded` |
 | 铂金家 pthome | 《伪装者 The Disguiser》 | 判重漏检，未新增 | 草稿 #53；预检报“没有命中”，门禁全过；真发回包“该种子已存在”，站内又定位不到可核对条目，未加入 qB，落 `manual_check_pending`。查覆盖记录发现同一内容早有 `m:6670…` 格子在 pthome 做种，但没 URL、没 verifyHash；说明站上早就有这条，预检没认出来。旧记录本身没有详情页 URL，本轮不伪造链接，也不重投 |
 
-**ptfans 发布细节**：`preflight` 唯一警告是中文字幕；目标站判重按 IMDb/片名 + 大小没有命中；上传页返回“发布成功（跳转详情页）”。站点把标题改成 `The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING`、hash 也重写，程序按 pieces 和文件清单一致放行。`followup --all --sites ptfans --dry-run` 回读详情页显示“页面正常没有审核标记”，但 qB tracker 仍 `status=1`、上传 0，只能记 `published_checking_seed`，下一轮再看 tracker 和同伴表。
+**ptfans 发布细节**：`preflight` 唯一警告是中文字幕；目标站判重按 IMDb/片名 + 大小没有命中；上传页返回“发布成功（跳转详情页）”。站点把标题改成 `The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING`、hash 也重写，程序按 pieces 和文件清单一致放行。`followup --all --sites ptfans --dry-run` 回读详情页显示“页面正常没有审核标记”，但 qB tracker 仍 `status=1`、上传 0，只能记 `published_checking_seed`，下一轮再看 tracker 和同伴表。2026-12-13 复核已确认做种；同轮还确认了 ptfans 的《迷失 S01-S06》[11202](https://ptfans.cc/details.php?id=11202)、《知否》[11124](https://ptfans.cc/details.php?id=11124)、《人民的名义》[11125](https://ptfans.cc/details.php?id=11125) 和《大侦探波洛 S01-S13 合集》[11111](https://ptfans.cc/details.php?id=11111)，这 5 条都要求 tracker 回包且同伴表看到当前账号。
 
 **pthome 漏检原因**：站上同内容早已存在，本机 qB 里也有挂着 pthome tracker 的旧种（覆盖键 `m:6670376785b4a878`，状态 `seeding`，无 URL、无 verifyHash）。预检只按 IMDb/片名和大小查站内，旧记录没有 URL 可回查，标题又可能被站点改写过，所以没命中；上传后站点直接回“该种子已存在”。这是“本地已有目标站做种但缺 URL”场景，下一轮应在上传前先认领本地旧种，而不是等站点回 existed。
 
