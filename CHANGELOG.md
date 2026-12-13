@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feat — doctor 单列未挂回的待审格子（2026-12-13）
+
+- `bsend doctor` 原来只报 `pendingTotal`（按 hash 去重、只算已挂回 qB 能查 tracker 的格子），本次实机是 59；覆盖记录里等审核/候选其实有 109 个格子，其中 52 个还没挂回 qB。
+- JSON 新增 `reviewWaiting`（所有等审核/候选格子）和 `reviewWithoutSeed`（其中没挂回 qB 的），终端补一句“另有 N 个站点格子等审核或候选，种子还没挂回 qB，不在上面的待核验队列里”。
+- 新增 `doctor_counts_candidate_and_pending_review_as_waiting` 单测；文档写清 `pendingTotal` 不能当全部待办数。
+
 ### Chore — 第 76–77 轮：待审队列与收件箱（2026-12-13）
 
 - 回访 city13、hdfans、lajidui 共 30 条，页面全部仍标“等审核”，没有一条能收尾；这 30 条覆盖了当前待审队列的大头。

@@ -292,6 +292,15 @@ fn doctor_should_check(status: CoverageStatus, has_verify_hash: bool) -> bool {
     }
 }
 
+/// 等审核/候选的格子即使还没挂回 qB 也算“待处理”，只是没有 hash 可查 tracker。
+/// doctor 要把这部分单独报出来，否则 `pendingTotal` 只算挂回过的种子，会被误读成全部待办。
+fn doctor_review_status(status: CoverageStatus) -> bool {
+    matches!(
+        status,
+        CoverageStatus::PendingReview | CoverageStatus::CandidatePending
+    )
+}
+
 /// 待核验格子的排队顺序：刚发布、等 tracker 回包的排最前，其次候选待审，
 /// 最后才是已发布但站点还在审的。否则按 hash 排序时，新发的种子会被
 /// 一堆老格子挤到 10 条截断线以外，终端看起来“没有这条”。
@@ -352,8 +361,16 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
     warn_if_index_unreadable(&index);
     let mut picks: Vec<DoctorPick> = Vec::new();
+    let mut review_cells = 0usize;
+    let mut review_without_hash = 0usize;
     for e in index.contents.values() {
         for (site, cell) in &e.coverage {
+            if doctor_review_status(cell.status) {
+                review_cells += 1;
+                if cell.verify_hash.is_none() {
+                    review_without_hash += 1;
+                }
+            }
             if !doctor_should_check(cell.status, cell.verify_hash.is_some()) {
                 continue;
             }
@@ -434,6 +451,8 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             },
             "wakeAdvice": advice,
             "pendingTotal": pending_total,
+            "reviewWaiting": review_cells,
+            "reviewWithoutSeed": review_without_hash,
             "pendingChecks": checks_json,
         });
         println!("{}", serde_json::to_string_pretty(&body)?);
@@ -487,6 +506,11 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                 detail
             );
         }
+    }
+    if review_without_hash > 0 {
+        println!(
+            "\n另有 {review_without_hash} 个站点格子等审核或候选，种子还没挂回 qB，不在上面的待核验队列里"
+        );
     }
     Ok(())
 }
@@ -2670,6 +2694,18 @@ mod tests {
             "没挂回 qB 的待审种没有可查的目标 hash，不能拿别的种冒充"
         );
         assert!(!doctor_should_check(CoverageStatus::Seeding, true));
+    }
+
+    #[test]
+    fn doctor_counts_candidate_and_pending_review_as_waiting() {
+        assert!(doctor_review_status(CoverageStatus::CandidatePending));
+        assert!(doctor_review_status(CoverageStatus::PendingReview));
+        assert!(!doctor_review_status(CoverageStatus::Verifying));
+        assert!(!doctor_review_status(CoverageStatus::Seeding));
+        assert!(
+            !doctor_review_status(CoverageStatus::ReviewRejected),
+            "审核没过是结论，不再算等审核"
+        );
     }
 
     #[test]
