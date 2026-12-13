@@ -70,8 +70,14 @@ pub fn atomic_write(path: &std::path::Path, body: &[u8]) -> anyhow::Result<()> {
     }
     let seq = ATOMIC_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
-    std::fs::write(&tmp, body).with_context(|| format!("写不进 {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("落盘 {} 失败", path.display()))?;
+    if let Err(e) = std::fs::write(&tmp, body) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("写不进 {}", tmp.display()));
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("落盘 {} 失败", path.display()));
+    }
     Ok(())
 }
 
@@ -126,6 +132,30 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert!(value.get("worker").is_some(), "最终文件必须是完整 JSON");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn atomic_write_removes_temp_file_when_rename_fails() {
+        let dir = std::env::temp_dir().join(format!(
+            "bsend-atomic-fail-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 目标位置先放一个目录，rename 文件到目录上会失败
+        let path = dir.join("state.json");
+        std::fs::create_dir(&path).unwrap();
+        assert!(super::atomic_write(&path, b"{\"ok\":true}").is_err());
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "失败后不能留下临时文件");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

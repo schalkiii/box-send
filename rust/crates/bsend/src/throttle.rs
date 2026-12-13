@@ -188,7 +188,7 @@ impl SiteThrottle {
         };
         let now_ms = epoch_ms();
         let now = Instant::now();
-        let saved: HashMap<String, SavedSite> = {
+        let mut saved: HashMap<String, SavedSite> = {
             let pace = lock_unpoisoned(&self.pace);
             pace.iter()
                 .map(|(site, p)| {
@@ -210,6 +210,15 @@ impl SiteThrottle {
                 })
                 .collect()
         };
+        // 本进程启动后，别的命令可能已经写进新站点；写盘前把磁盘上有、内存里没有的
+        // 条目合并进来，免得一个命令把另一个命令刚学到的节奏整表覆盖掉。
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Ok(existing) = serde_json::from_str::<HashMap<String, SavedSite>>(&text) {
+                for (site, pace) in existing {
+                    saved.entry(site).or_insert(pace);
+                }
+            }
+        }
         if let Ok(body) = serde_json::to_vec(&saved) {
             let _ = crate::atomic_write(path, &body);
         }
@@ -528,5 +537,28 @@ mod tests {
             Duration::ZERO
         );
         let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn persist_keeps_sites_written_by_another_command() {
+        let dir = std::env::temp_dir().join(format!(
+            "bsend-throttle-merge-{}-{}",
+            std::process::id(),
+            epoch_ms()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("throttle.json");
+        // 先启动的实例看到的是空文件；后启动的实例先写入 a，前一个再写 b 时不能把 a 覆盖掉
+        let slow = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
+            .with_state_path(&path);
+        let fast = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
+            .with_state_path(&path);
+        fast.acquire_dur("a", BudgetKind::Search).unwrap();
+        slow.acquire_dur("b", BudgetKind::Search).unwrap();
+        let saved: HashMap<String, SavedSite> =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(saved.contains_key("a"), "另一个命令写的站点不能被覆盖");
+        assert!(saved.contains_key("b"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
