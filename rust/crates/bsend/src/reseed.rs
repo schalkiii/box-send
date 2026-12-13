@@ -2850,9 +2850,7 @@ fn first_media_in_paths(paths: impl IntoIterator<Item = PathBuf>) -> Option<Path
 ///
 /// 一个内容键可能挂着多个站点的成员种子，任意一条的路径都可能被移动或清掉；
 /// 不能只取 `pick_meta()` 的第一条，否则第一条失效就会误报“没有完整视频”。
-fn local_media_file(cfg: &Config, req: &ReseedRequest) -> Option<PathBuf> {
-    let index = ContentIndex::load(&cfg.coverage_state_path());
-    let entry = index.contents.get(&req.content_key)?;
+fn local_media_file(cfg: &Config, entry: &crate::index::ContentEntry) -> Option<PathBuf> {
     let qb = QBittorrent::new(
         &cfg.downloader.url,
         &cfg.downloader.username,
@@ -3096,7 +3094,7 @@ fn disk_mediainfo(
         log("本地 MediaInfo：内容没有成员种子，跳过");
         return Ok(None);
     };
-    let Some(media) = local_media_file(cfg, req) else {
+    let Some(media) = local_media_file(cfg, entry) else {
         log("本地 MediaInfo：拿不到完整视频，跳过");
         return Ok(None);
     };
@@ -3310,7 +3308,11 @@ fn ensure_screenshots(
     if !cfg.coverage.auto_screenshots {
         return Ok(false);
     }
-    let Some(media) = local_media_file(cfg, req) else {
+    let index = ContentIndex::load(&cfg.coverage_state_path());
+    let Some(entry) = index.contents.get(&req.content_key) else {
+        bail!("qB 里没有完整视频");
+    };
+    let Some(media) = local_media_file(cfg, entry) else {
         bail!("qB 里没有完整视频");
     };
     let Some(script) = seed_images_script() else {
