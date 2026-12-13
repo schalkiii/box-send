@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Chore — 第 98 轮：待审格子补挂回 qB（2026-12-13）
+
+- 用 `bsend pull` 逐一核对 52 个“等审核/候选但没挂回种子”的格子，49 个目标种其实已经在 qB 里，只是覆盖记录缺 `verifyHash`；补记后 doctor 的 `reviewWithoutSeed` 从 52 降到 3，`pendingTotal` 从 59 升到 106（能查 tracker 的格子变多，不是新增积压）。
+- 涉及 ptlgs、tangpt、baozi、xingyunge、lajidui、crabpt、hdvideo、city13、cyanbug、tey、hdfans、tjupt、muxuege、pthome；状态都保持“等审核/候选”，只补挂回凭据，没有一条被写成做种确认。
+- 剩余 3 个：qingwa 2 条下载链接返回 32 KB HTML（页面可开，种子下载被拦）；haoxue 1 条仍跳登录页。两者都不算已挂回，等站点侧或登录态恢复再试。
+- 两次连接重置（tangpt 74000、baozi 83738）和一次 city13 TLS 中断（88467）按重试边界重跑后成功，未重投上传。
+
 ### Feat — doctor 单列审核失败格子（2026-12-13）
 
 - `bsend doctor` 新增 `reviewNeedsHuman`：统计 `published_review_rejected` 和 `gone_from_site` 的格子，终端补一句“另有 N 个格子审核没过或站上已找不到，需要人工处理”。
