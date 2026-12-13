@@ -57,6 +57,10 @@ impl SitePace {
 /// 限流退避封顶：240s = 8s × 30
 const MAX_BACKOFF: u32 = 30;
 
+/// 状态文件里允许出现的最大未来偏差：计划中的请求最多排到几分钟后；
+/// 时间戳明显超出这个范围说明文件被改坏或系统时钟跳了，不能拿它把命令卡住或让 Instant 溢出。
+const MAX_FUTURE_SKEW: Duration = Duration::from_secs(300);
+
 /// 收到限流信号后该站本轮的最低请求间隔的缺省值（PT 站常见的「60 秒/次」）
 const DEFAULT_RATE_LIMIT_FLOOR: Duration = Duration::from_secs(60);
 
@@ -161,7 +165,8 @@ impl SiteThrottle {
                 let mut pace = lock_unpoisoned(&self.pace);
                 for (site, s) in saved {
                     let last = if s.last_ms >= now_ms {
-                        now + Duration::from_millis(s.last_ms - now_ms)
+                        let ahead = Duration::from_millis(s.last_ms - now_ms).min(MAX_FUTURE_SKEW);
+                        now + ahead
                     } else {
                         now.checked_sub(Duration::from_millis(now_ms - s.last_ms))
                             .unwrap_or(now)
@@ -535,6 +540,27 @@ mod tests {
         assert_eq!(
             t.acquire_dur("pter", BudgetKind::Search).unwrap(),
             Duration::ZERO
+        );
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn far_future_timestamp_is_clamped_instead_of_panicking() {
+        let path = state_path("future");
+        fs::write(
+            &path,
+            format!(
+                "{{\"pter\":{{\"last_ms\":{},\"backoff\":1,\"min_interval_ms\":0}}}}",
+                u64::MAX / 2
+            ),
+        )
+        .unwrap();
+        let t = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
+            .with_state_path(&path);
+        let wait = t.acquire_dur("pter", BudgetKind::Search).unwrap();
+        assert!(
+            wait <= MAX_FUTURE_SKEW + Duration::from_secs(1),
+            "坏时间戳不能把等待放大到几百年，got {wait:?}"
         );
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
