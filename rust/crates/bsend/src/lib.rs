@@ -58,6 +58,9 @@ pub(crate) fn lock_unpoisoned<T>(mutex: &std::sync::Mutex<T>) -> std::sync::Mute
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// 原子写的临时文件序号：多个线程/进程同时写同一目标时，不能共用固定的 `.tmp` 名。
+static ATOMIC_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// 原子写：先写 `.tmp` 再 rename（进程中断/磁盘满时旧文件保持完好）。
 /// 索引/配置已有各自的实现；pieces-cache、formcheck/gatecheck 等台账统一走这里。
 pub fn atomic_write(path: &std::path::Path, body: &[u8]) -> anyhow::Result<()> {
@@ -65,7 +68,8 @@ pub fn atomic_write(path: &std::path::Path, body: &[u8]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok();
     }
-    let tmp = path.with_extension("json.tmp");
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
     std::fs::write(&tmp, body).with_context(|| format!("写不进 {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("落盘 {} 失败", path.display()))?;
     Ok(())
@@ -91,5 +95,37 @@ mod tests {
         assert_eq!(*recovered, 1, "panic 前写入的值不能丢");
         *recovered += 1;
         assert_eq!(*recovered, 2, "恢复后还能继续写");
+    }
+
+    #[test]
+    fn atomic_write_survives_concurrent_writers() {
+        let dir = std::env::temp_dir().join(format!(
+            "bsend-atomic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let handles: Vec<_> = (0..4)
+            .map(|worker| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for i in 0..50 {
+                        let body = format!("{{\"worker\":{worker},\"round\":{i}}}");
+                        super::atomic_write(&path, body.as_bytes()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value.get("worker").is_some(), "最终文件必须是完整 JSON");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

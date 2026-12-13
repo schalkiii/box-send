@@ -549,7 +549,10 @@ pub fn run_autopost_with(
         audit_path.display()
     )));
     // 一次自动发种共用一个节流器：上传预算/站间隔跨草稿累计，超量即停
-    let throttle = crate::throttle::SiteThrottle::from_coverage(&cfg.coverage);
+    let throttle = crate::throttle::SiteThrottle::from_coverage(&cfg.coverage).with_state_path(
+        cfg.coverage_state_path()
+            .with_file_name("throttle-state.json"),
+    );
     // 演练模式不会 posted，`limit` 改为限制「实际审阅的草稿条数」，
     // 否则 --dry-run --limit N 会审完全部草稿，既慢又白耗站点请求。
     let mut drilled = 0usize;

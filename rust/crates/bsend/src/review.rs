@@ -663,7 +663,10 @@ pub fn recheck_reviews(
     }
 
     // 回访自己一份节流：每站间隔照配置走，预算按这次要看的条数给足（每条最多 2 次请求）
-    let throttle = SiteThrottle::from_coverage(&cfg.coverage);
+    let throttle = SiteThrottle::from_coverage(&cfg.coverage).with_state_path(
+        cfg.coverage_state_path()
+            .with_file_name("throttle-state.json"),
+    );
     throttle.add_budget(BudgetKind::Search, items.len() as i32 * 2 + 8);
     let known: HashSet<&str> = cfg.sites.iter().map(|s| s.id.as_str()).collect();
     let mut dirty = false;
@@ -1448,7 +1451,10 @@ pub fn check_seeding(
         return Ok(summary);
     }
 
-    let throttle = SiteThrottle::from_coverage(&cfg.coverage);
+    let throttle = SiteThrottle::from_coverage(&cfg.coverage).with_state_path(
+        cfg.coverage_state_path()
+            .with_file_name("throttle-state.json"),
+    );
     // 常规每条详情页 + 同伴表两次请求；缺 URL 的对账格子还要检索、详情页和下载种子。
     throttle.add_budget(BudgetKind::Search, items.len() as i32 * 6 + 8);
     let mut dirty = false;

@@ -3837,7 +3837,10 @@ fn run_reseed_inner(
     let throttle = match throttle {
         Some(t) => t,
         None => {
-            owned_throttle = SiteThrottle::from_coverage(&cfg.coverage);
+            owned_throttle = SiteThrottle::from_coverage(&cfg.coverage).with_state_path(
+                cfg.coverage_state_path()
+                    .with_file_name("throttle-state.json"),
+            );
             &owned_throttle
         }
     };

@@ -422,7 +422,7 @@ Windows 计划任务只给命令示例，不自动创建。需要常驻时用任
 | `gates.rs` / `config.rs` | 发布检查规则、站点发布窗口（gtk/LongPT/樱花周末）与配置结构与默认值 |
 | `kimi.rs` | audiences 等站点的 Kimi WebBridge 检索通道 |
 | `cookiecloud.rs` | CookieCloud 加密备份的拉取与解密 |
-| `throttle.rs` | 每站请求间隔、限流退避和轮次预算 |
+| `throttle.rs` | 每站请求间隔、限流退避和轮次预算；节奏可经 `throttle-state.json` 跨进程保留 |
 | `lock.rs` | 同一数据目录只允许一个长写任务 |
 | `piecesapi.rs` | 站点 pieces-hash 批量查询通道 |
 | `mediainfo.rs` | 本地 MediaInfo 提取（Windows DLL 接口） |

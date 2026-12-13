@@ -545,7 +545,12 @@ pub fn run_round_locked(
     }
 
     // ---- 4 站点 worker 池 ----
-    let throttle = Arc::new(SiteThrottle::from_coverage(&cfg.coverage));
+    let throttle = Arc::new(
+        SiteThrottle::from_coverage(&cfg.coverage).with_state_path(
+            cfg.coverage_state_path()
+                .with_file_name("throttle-state.json"),
+        ),
+    );
     let fp_cache: Arc<FingerprintCache> = Arc::new(Mutex::new(HashMap::new()));
     let source_cache: Arc<SourceCache> = Arc::new(Mutex::new(HashMap::new()));
     let pool: SiteQueuePool = Arc::new(Mutex::new(site_queues.into_iter().collect()));

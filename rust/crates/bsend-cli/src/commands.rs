@@ -1054,7 +1054,10 @@ pub(super) fn cmd_preflight(
     };
     // 预检也要按站点节奏走：判重可能是两次搜索（IMDb + 片名），
     // 传 None 会让 hdtime 这类“两次搜索间隔 60 秒”的站直接撞限流。
-    let throttle = bsend::SiteThrottle::from_coverage(&cfg.coverage);
+    let throttle = bsend::SiteThrottle::from_coverage(&cfg.coverage).with_state_path(
+        cfg.coverage_state_path()
+            .with_file_name("throttle-state.json"),
+    );
     let report =
         bsend::reseed::preflight_reseed(cfg, &req, &mut log, Some(&throttle), auto_images)?;
     if json {

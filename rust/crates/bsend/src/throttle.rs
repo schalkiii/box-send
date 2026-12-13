@@ -4,10 +4,13 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 
 use crate::lock_unpoisoned;
 
@@ -57,6 +60,28 @@ const MAX_BACKOFF: u32 = 30;
 /// 收到限流信号后该站本轮的最低请求间隔的缺省值（PT 站常见的「60 秒/次」）
 const DEFAULT_RATE_LIMIT_FLOOR: Duration = Duration::from_secs(60);
 
+/// 落盘的一份站点节奏：上次请求时间用毫秒墙钟，退避和地板一起带上，
+/// 下一个进程启动时不用重新学习。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SavedSite {
+    last_ms: u64,
+    #[serde(default = "default_backoff")]
+    backoff: u32,
+    #[serde(default)]
+    min_interval_ms: u64,
+}
+
+fn default_backoff() -> u32 {
+    1
+}
+
+fn epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// 纯函数：距上次请求 `elapsed` 后还要等多久。`last=None`（首访）立即放行。
 fn next_wait(has_last: bool, elapsed: Duration, interval: Duration, backoff: u32) -> Duration {
     if !has_last {
@@ -75,6 +100,8 @@ pub struct SiteThrottle {
     pace: Mutex<HashMap<String, SitePace>>,
     used: Mutex<HashMap<BudgetKind, i32>>,
     max: HashMap<BudgetKind, i32>,
+    /// 跨进程节奏文件；None 时只在本进程内生效（测试和纯内存调用）
+    state_path: Option<PathBuf>,
 }
 
 impl SiteThrottle {
@@ -119,6 +146,72 @@ impl SiteThrottle {
             ]
             .into_iter()
             .collect(),
+            state_path: None,
+        }
+    }
+
+    /// 把站点节奏写到一个小文件，并在构造时读回来。
+    /// 下一轮自动发种/回访是新进程，进程内的 `Instant` 带不过去，站点会被背靠背请求。
+    pub fn with_state_path(mut self, path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        if let Ok(text) = fs::read_to_string(&path) {
+            if let Ok(saved) = serde_json::from_str::<HashMap<String, SavedSite>>(&text) {
+                let now_ms = epoch_ms();
+                let now = Instant::now();
+                let mut pace = lock_unpoisoned(&self.pace);
+                for (site, s) in saved {
+                    let last = if s.last_ms >= now_ms {
+                        now + Duration::from_millis(s.last_ms - now_ms)
+                    } else {
+                        now.checked_sub(Duration::from_millis(now_ms - s.last_ms))
+                            .unwrap_or(now)
+                    };
+                    pace.insert(
+                        site,
+                        SitePace {
+                            last: Some(last),
+                            backoff: s.backoff.clamp(1, MAX_BACKOFF),
+                            min_interval: Duration::from_millis(s.min_interval_ms),
+                        },
+                    );
+                }
+            }
+        }
+        self.state_path = Some(path);
+        self
+    }
+
+    /// 把当前节奏原子写入状态文件；失败只当没写，节流本身不能因此挡住发种。
+    fn persist_state(&self) {
+        let Some(path) = self.state_path.as_deref() else {
+            return;
+        };
+        let now_ms = epoch_ms();
+        let now = Instant::now();
+        let saved: HashMap<String, SavedSite> = {
+            let pace = lock_unpoisoned(&self.pace);
+            pace.iter()
+                .map(|(site, p)| {
+                    let last_ms = p.last.map_or(0, |last| {
+                        if last >= now {
+                            now_ms.saturating_add((last - now).as_millis() as u64)
+                        } else {
+                            now_ms.saturating_sub((now - last).as_millis() as u64)
+                        }
+                    });
+                    (
+                        site.clone(),
+                        SavedSite {
+                            last_ms,
+                            backoff: p.backoff,
+                            min_interval_ms: p.min_interval.as_millis() as u64,
+                        },
+                    )
+                })
+                .collect()
+        };
+        if let Ok(body) = serde_json::to_vec(&saved) {
+            let _ = crate::atomic_write(path, &body);
         }
     }
 
@@ -163,22 +256,28 @@ impl SiteThrottle {
     /// 站点报了限流（429 / 503 / 限流提示页）：该站下次请求间隔翻倍，并把本轮最低间隔
     /// 抬到 60 秒（站点明说「限制访问间隔 60 秒/次」时，8 秒节奏只会反复撞墙）。
     pub fn note_rate_limited(&self, site_id: &str) {
-        let mut pace = lock_unpoisoned(&self.pace);
-        let p = pace
-            .entry(site_id.to_string())
-            .or_insert_with(SitePace::new);
-        p.backoff = (p.backoff * 2).min(MAX_BACKOFF);
-        p.min_interval = p.min_interval.max(self.rate_limit_floor);
+        {
+            let mut pace = lock_unpoisoned(&self.pace);
+            let p = pace
+                .entry(site_id.to_string())
+                .or_insert_with(SitePace::new);
+            p.backoff = (p.backoff * 2).min(MAX_BACKOFF);
+            p.min_interval = p.min_interval.max(self.rate_limit_floor);
+        }
+        self.persist_state();
     }
 
     /// 站点一切正常时恢复退避倍数。
     /// **不清**「本轮最低间隔」：限流页把该站抬到 60 秒/次后，一次成功就清零会在
     /// 8 秒后再次撞限流（实机 hdsky 模式）；地板按轮次保留，下一轮重新学习。
     pub fn note_ok(&self, site_id: &str) {
-        let mut pace = lock_unpoisoned(&self.pace);
-        if let Some(p) = pace.get_mut(site_id) {
-            p.backoff = 1;
+        {
+            let mut pace = lock_unpoisoned(&self.pace);
+            if let Some(p) = pace.get_mut(site_id) {
+                p.backoff = 1;
+            }
         }
+        self.persist_state();
     }
 
     /// 领号：预算够 → 计算该站下一次允许时刻距现在的等待时长，记账（预算 -1、刷新该站时刻），
@@ -195,33 +294,37 @@ impl SiteThrottle {
             *u += 1;
         }
         let now = Instant::now();
-        let mut pace = lock_unpoisoned(&self.pace);
-        let p = match pace.entry(site_id.to_string()) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => e.insert(SitePace::new()),
+        let (wait, jitter) = {
+            let mut pace = lock_unpoisoned(&self.pace);
+            let p = match pace.entry(site_id.to_string()) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) => e.insert(SitePace::new()),
+            };
+            let wait = match p.last {
+                None => Duration::ZERO,
+                Some(last) => {
+                    let elapsed = now.saturating_duration_since(last);
+                    // 退避倍数与「该站本轮最低间隔」取较大者；站间隔按该站自己的算
+                    let base = self
+                        .site_intervals
+                        .get(site_id)
+                        .copied()
+                        .unwrap_or(self.interval);
+                    next_wait(true, elapsed, base, p.backoff)
+                        .max(p.min_interval.saturating_sub(elapsed))
+                }
+            };
+            // 抖动在等待之上再加：让并行 worker 的节奏彼此错开
+            let jitter = if self.jitter.is_zero() {
+                Duration::ZERO
+            } else {
+                let ms = self.jitter.as_millis() as u64;
+                Duration::from_millis(rand::thread_rng().gen_range(0..=ms))
+            };
+            p.last = Some(now + wait);
+            (wait, jitter)
         };
-        let wait = match p.last {
-            None => Duration::ZERO,
-            Some(last) => {
-                let elapsed = now.saturating_duration_since(last);
-                // 退避倍数与「该站本轮最低间隔」取较大者；站间隔按该站自己的算
-                let base = self
-                    .site_intervals
-                    .get(site_id)
-                    .copied()
-                    .unwrap_or(self.interval);
-                next_wait(true, elapsed, base, p.backoff)
-                    .max(p.min_interval.saturating_sub(elapsed))
-            }
-        };
-        // 抖动在等待之上再加：让并行 worker 的节奏彼此错开
-        let jitter = if self.jitter.is_zero() {
-            Duration::ZERO
-        } else {
-            let ms = self.jitter.as_millis() as u64;
-            Duration::from_millis(rand::thread_rng().gen_range(0..=ms))
-        };
-        p.last = Some(now + wait);
+        self.persist_state();
         Some(wait + jitter)
     }
 
@@ -377,5 +480,53 @@ mod tests {
         t.force_last("hdsky", Duration::from_secs(1));
         // 限流页明确 60 秒/次：成功一次不能把地板清零
         assert_near(t.acquire_dur("hdsky", BudgetKind::Search).unwrap(), 59);
+    }
+
+    fn state_path(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "bsend-throttle-{}-{}-{}",
+            std::process::id(),
+            tag,
+            epoch_ms()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir.join("throttle.json")
+    }
+
+    #[test]
+    fn state_file_carries_last_request_and_rate_limit_between_instances() {
+        let path = state_path("carry");
+        {
+            let t = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
+                .with_state_path(&path);
+            assert_eq!(
+                t.acquire_dur("hdsky", BudgetKind::Search).unwrap(),
+                Duration::ZERO
+            );
+            t.note_rate_limited("hdsky");
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        // 下一个进程读回上次请求时间和 60 秒限流地板，不能把 hdsky 当首访立刻放行
+        let t = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
+            .with_state_path(&path);
+        let wait = t.acquire_dur("hdsky", BudgetKind::Search).unwrap();
+        assert!(
+            wait >= Duration::from_secs(59) && wait <= Duration::from_secs(60),
+            "got {wait:?}"
+        );
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn broken_state_file_falls_back_to_immediate_first_request() {
+        let path = state_path("broken");
+        fs::write(&path, "not json").unwrap();
+        let t = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
+            .with_state_path(&path);
+        assert_eq!(
+            t.acquire_dur("pter", BudgetKind::Search).unwrap(),
+            Duration::ZERO
+        );
+        let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 }
