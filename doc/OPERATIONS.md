@@ -189,7 +189,8 @@ qB 遇到系统唤醒会把“重新向所有 Tracker 广播”写进执行日�
 
 - `bsend doctor`：打印 qB 版本、缓存种子数、日志条数、警告/严重条数、系统唤醒重播次数（最近 60 分钟单列）、最近 5 条告警；再列 `published_checking_seed` / `candidate_pending`，以及已挂回 qB（有 `verify_hash`）的 `published_awaiting_review` 格子。待核验总数单独报，终端最多列 10 条；排序按“刚发布等 tracker > 候选待审 > 已发布待审”，同一优先级里刚出结论的排前面，再按最久没核验的排。没挂回的待审种不查，避免拿同内容的别的种冒充目标种；这类格子另外报“等审核或候选、种子还没挂回 qB”，不要把它们当成已核验。
 - `bsend doctor --json`：同样内容的 camelCase JSON，含 `pendingTotal`、`reviewWaiting`（所有等审核/候选格子）、`reviewWithoutSeed`（其中还没挂回 qB 的格子）、`reviewNeedsHuman`（审核没过或站上已找不到、要人处理的格子）和最多 10 条 `pendingChecks`，给脚本或 GUI 吃。`pendingTotal` 按 hash 去重，只算能查 tracker 的格子，不能拿它当全部待办数。
-- 2026-12-13 现场：覆盖记录里有 109 个等审核/候选格子；最初 52 个还没挂回 qB，`pendingTotal` 是 59 个能查 tracker 的唯一 hash。第 98 轮用 `bsend pull` 补挂 49 个后，未挂回降到 3 个（qingwa 2、haoxue 1），`pendingTotal` 升到 106 个唯一 hash：数字变大是能查 tracker 的格子变多，不是新增积压。审核没过和站上已找不到另算 `reviewNeedsHuman`（当前 6 个），不混进等审核的数字。
+- 2026-12-13 现场：覆盖记录里有 109 个等审核/候选格子；最初 52 个还没挂回 qB，`pendingTotal` 是 59 个能查 tracker 的唯一 hash。第 98 轮用 `bsend pull` 补挂 49 个后，未挂回降到 3 个（qingwa 2、haoxue 1），`pendingTotal` 升到 106 个唯一 hash：数字变大是能查 tracker 的格子变多，不是新增积压。审核没过和站上已找不到另算 `reviewNeedsHuman`（当前 7 个），不混进等审核的数字。
+- 2026-12-13 收件箱复核：`bsend inbox --limit 15 --concurrency 4` 扫 48 站，45 站正常，haoxue 跳登录页，hdbao/oshen 回 HTTP 500；332 条消息里 25 条审核拒绝都是已读旧消息，没有对应仍在等审的格子。未读里发现财神《知否知否应是绿肥红瘦》[260049](https://cspt.top/details.php?id=260049) 已被系统按“超过七天未做种”删除，详情页回“没有该ID的种子”，已用 `scripts/set-cell-status.py` 记 `gone_from_site`。
 - 判读顺序：窗口内有多次唤醒重播 → 先等队列消化，不要反复重启 qB（每次重启又重播一轮）；没有唤醒重播、单条 tracker 仍 `status=1`，再按 4.0 查并发、网络和站点 tracker。
 - 2026-12-09 实机：43,294 条种子、日志 20,000 条（警告 6、唤醒重播 15 次，最近 60 分钟 0 次）。早上 `status=1` 的时间段与唤醒重播吻合；`doctor` 不写覆盖记录，也不改任何 qB 参数。
 
