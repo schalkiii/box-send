@@ -375,9 +375,9 @@ fn recheck_reviews_once(
     match ran {
         Ok(s) if s.selected == 0 => {}
         Ok(s) => emit(AutopostEvent::Log(format!(
-            "审核回访：看了 {} 条详情页；仍在等审核 {}、仍是不通过或站上没有 {}；新记下等审核 {} / 不通过 {} / 站上已找不到 {}；审完收尾 {}；打不开 {}",
-            s.checked, s.still_pending, s.still_bad, s.marked_pending, s.marked_rejected,
-            s.marked_gone, s.settled, s.errors
+            "审核回访：看了 {} 条详情页；仍在等审核 {}、仍是不通过或站上没有 {}；新记下等审核 {} / 候选待审 {} / 不通过 {} / 站上已找不到 {}；审完收尾 {}；打不开 {}",
+            s.checked, s.still_pending, s.still_bad, s.marked_pending, s.marked_candidate,
+            s.marked_rejected, s.marked_gone, s.settled, s.errors
         ))),
         Err(e) => emit(AutopostEvent::Log(format!(
             "审核回访没跑完（不影响发种）：{e:#}"

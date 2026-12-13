@@ -46,6 +46,7 @@ pub enum ReviewCheckOutcome {
     StillGone,
     Clean,
     MarkedPending,
+    MarkedCandidate,
     MarkedRejected,
     MarkedGone,
     Settled,
@@ -63,6 +64,7 @@ impl ReviewCheckOutcome {
             ReviewCheckOutcome::StillGone => "站上已找不到",
             ReviewCheckOutcome::Clean => "页面正常，没有审核标记",
             ReviewCheckOutcome::MarkedPending => "新记下等审核",
+            ReviewCheckOutcome::MarkedCandidate => "新记下候选待审",
             ReviewCheckOutcome::MarkedRejected => "新记下审核没过",
             ReviewCheckOutcome::MarkedGone => "新记下站上已找不到",
             ReviewCheckOutcome::Settled => "审核结束，已收尾",
@@ -99,6 +101,8 @@ pub struct ReviewCheckSummary {
     pub still_fixed: usize,
     /// 新记下的“等站点审核”
     pub marked_pending: usize,
+    /// 新记下的“候选待审”
+    pub marked_candidate: usize,
     /// 新记下的“站点审核没过”
     pub marked_rejected: usize,
     /// 新记下的“站上已找不到”
@@ -132,6 +136,30 @@ fn record_review_item(
         outcome,
         detail: detail.into(),
     });
+}
+
+/// `Action::Mark` 的结论翻译成明细标签，同时把对应汇总计数 +1。
+/// 候选待审也是“新记下”，不能落到“跳过”；否则候选格子在终端和 JSON 里看不出变化。
+fn mark_outcome(summary: &mut ReviewCheckSummary, status: CoverageStatus) -> ReviewCheckOutcome {
+    match status {
+        CoverageStatus::PendingReview => {
+            summary.marked_pending += 1;
+            ReviewCheckOutcome::MarkedPending
+        }
+        CoverageStatus::CandidatePending => {
+            summary.marked_candidate += 1;
+            ReviewCheckOutcome::MarkedCandidate
+        }
+        CoverageStatus::ReviewRejected => {
+            summary.marked_rejected += 1;
+            ReviewCheckOutcome::MarkedRejected
+        }
+        CoverageStatus::GoneFromSite => {
+            summary.marked_gone += 1;
+            ReviewCheckOutcome::MarkedGone
+        }
+        _ => ReviewCheckOutcome::Skipped,
+    }
 }
 
 /// 回访一条时看到的情况
@@ -813,21 +841,7 @@ pub fn recheck_reviews(
             Action::Mark(status) => {
                 let note = note_for(current, &seen);
                 log(&format!("{}（{name} → {site}）：{}", status.label(), note));
-                let outcome = match status {
-                    CoverageStatus::PendingReview => {
-                        summary.marked_pending += 1;
-                        ReviewCheckOutcome::MarkedPending
-                    }
-                    CoverageStatus::ReviewRejected => {
-                        summary.marked_rejected += 1;
-                        ReviewCheckOutcome::MarkedRejected
-                    }
-                    CoverageStatus::GoneFromSite => {
-                        summary.marked_gone += 1;
-                        ReviewCheckOutcome::MarkedGone
-                    }
-                    _ => ReviewCheckOutcome::Skipped,
-                };
+                let outcome = mark_outcome(&mut summary, status);
                 record_review_item(&mut summary, &site, &name, &url, outcome, note.clone());
                 if !opts.dry_run && mark_cell(index, &key, &site, status, &note) {
                     dirty = true;
@@ -1809,6 +1823,22 @@ pub fn check_seeding(
 mod tests {
     use super::*;
     use crate::coverage::is_active_seeding_state;
+
+    #[test]
+    fn mark_outcome_counts_candidate_pending_as_new_state() {
+        let mut summary = ReviewCheckSummary::default();
+        let outcome = mark_outcome(&mut summary, CoverageStatus::CandidatePending);
+        assert_eq!(outcome, ReviewCheckOutcome::MarkedCandidate);
+        assert_eq!(outcome.label(), "新记下候选待审");
+        assert_eq!(summary.marked_candidate, 1);
+        assert_eq!(summary.marked_pending, 0);
+
+        let outcome = mark_outcome(&mut summary, CoverageStatus::PendingReview);
+        assert_eq!(outcome, ReviewCheckOutcome::MarkedPending);
+        assert_eq!(summary.marked_pending, 1);
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["marked_candidate"], 1);
+    }
 
     #[test]
     fn review_items_keep_name_site_url_and_outcome() {

@@ -1328,8 +1328,8 @@ pub(super) fn cmd_followup(
         );
     }
     println!(
-        "  新记下：等站点审核 {}、站点审核没过 {}、站上已找不到 {}",
-        s.marked_pending, s.marked_rejected, s.marked_gone
+        "  新记下：等站点审核 {}、候选待审 {}、站点审核没过 {}、站上已找不到 {}",
+        s.marked_pending, s.marked_candidate, s.marked_rejected, s.marked_gone
     );
     if dry_run {
         println!(
