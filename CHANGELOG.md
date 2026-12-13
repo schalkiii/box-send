@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Chore — 第 76–77 轮：待审队列与收件箱（2026-12-13）
+
+- 回访 city13、hdfans、lajidui 共 30 条，页面全部仍标“等审核”，没有一条能收尾；这 30 条覆盖了当前待审队列的大头。
+- 三个站的收件箱只读扫描：city13 3 条、hdfans 10 条、lajidui 10 条，都是系统结算/补偿或旧公告，没有新的退审、删种或管理员留言（扫描结果在 `%TEMP%\bsend-inbox-round77-20261213.json`）。
+- 剩余 59 条待核验基本都是 `published_awaiting_review` / `candidate_pending`；只能等站点审核，不重发、不给管理发私信。
+
 ### Feat — 做种核验可按名称筛选（2026-12-13）
 
 - `bsend followup` 新增 `--seeding-only <片段>`：只筛做种核验候选，按名称、不区分大小写；审核回访不受影响。
