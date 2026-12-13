@@ -310,6 +310,21 @@ fn doctor_review_needs_human(status: CoverageStatus) -> bool {
     )
 }
 
+/// 体检清单的一行：状态、内容名、站点和详情页链接；没有链接就不留尾空格。
+pub(super) fn doctor_review_item_line(
+    name: &str,
+    site: &str,
+    status: CoverageStatus,
+    url: &str,
+) -> String {
+    let link = if url.is_empty() {
+        String::new()
+    } else {
+        format!(" {url}")
+    };
+    format!("    [{}] {}（{}）{}", status.label(), name, site, link)
+}
+
 /// 待核验格子的排队顺序：刚发布、等 tracker 回包的排最前，其次候选待审，
 /// 最后才是已发布但站点还在审的。否则按 hash 排序时，新发的种子会被
 /// 一堆老格子挤到 10 条截断线以外，终端看起来“没有这条”。
@@ -373,16 +388,31 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     let mut review_cells = 0usize;
     let mut review_without_hash = 0usize;
     let mut review_needs_human = 0usize;
+    // 体检不能只报数字：这几类都要能直接照着名称和链接去处理。
+    let mut review_without_seed_items: Vec<(String, String, CoverageStatus, String)> = Vec::new();
+    let mut review_needs_human_items: Vec<(String, String, CoverageStatus, String)> = Vec::new();
     for e in index.contents.values() {
         for (site, cell) in &e.coverage {
             if doctor_review_status(cell.status) {
                 review_cells += 1;
                 if cell.verify_hash.is_none() {
                     review_without_hash += 1;
+                    review_without_seed_items.push((
+                        e.name.clone(),
+                        site.clone(),
+                        cell.status,
+                        cell.url.clone().unwrap_or_default(),
+                    ));
                 }
             }
             if doctor_review_needs_human(cell.status) {
                 review_needs_human += 1;
+                review_needs_human_items.push((
+                    e.name.clone(),
+                    site.clone(),
+                    cell.status,
+                    cell.url.clone().unwrap_or_default(),
+                ));
             }
             if !doctor_should_check(cell.status, cell.verify_hash.is_some()) {
                 continue;
@@ -420,6 +450,10 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     picks.retain(|pick| seen.insert(pick.3.clone()));
     let pending_total = picks.len();
     picks.truncate(10);
+    review_without_seed_items
+        .sort_by(|a, b| (a.1.as_str(), a.0.as_str()).cmp(&(b.1.as_str(), b.0.as_str())));
+    review_needs_human_items
+        .sort_by(|a, b| (a.1.as_str(), a.0.as_str()).cmp(&(b.1.as_str(), b.0.as_str())));
     let mut checks: Vec<(String, String, String, String, String)> = Vec::new();
     for (_, _, _, hash, name, site, note) in picks {
         let state = match qb.tracker_info(&hash) {
@@ -450,6 +484,22 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                 })
             })
             .collect();
+        let review_items_json =
+            |items: &[(String, String, CoverageStatus, String)]| -> Vec<serde_json::Value> {
+                items
+                    .iter()
+                    .map(|(name, site, status, url)| {
+                        serde_json::json!({
+                            "name": name,
+                            "site": site,
+                            "status": status.label(),
+                            "url": if url.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(url.clone()) },
+                        })
+                    })
+                    .collect()
+            };
+        let without_seed_json = review_items_json(&review_without_seed_items);
+        let needs_human_json = review_items_json(&review_needs_human_items);
         let body = serde_json::json!({
             "qbittorrent": version,
             "torrentCount": torrents.len(),
@@ -466,7 +516,9 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             "pendingTotal": pending_total,
             "reviewWaiting": review_cells,
             "reviewWithoutSeed": review_without_hash,
+            "reviewWithoutSeedItems": without_seed_json,
             "reviewNeedsHuman": review_needs_human,
+            "reviewNeedsHumanItems": needs_human_json,
             "pendingChecks": checks_json,
         });
         println!("{}", serde_json::to_string_pretty(&body)?);
@@ -525,11 +577,17 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         println!(
             "\n另有 {review_without_hash} 个站点格子等审核或候选，种子还没挂回 qB，不在上面的待核验队列里"
         );
+        for (name, site, status, url) in &review_without_seed_items {
+            println!("{}", doctor_review_item_line(name, site, *status, url));
+        }
     }
     if review_needs_human > 0 {
         println!(
             "\n另有 {review_needs_human} 个格子审核没过或站上已找不到，需要人工处理（改种、重发或清 qB 残留）"
         );
+        for (name, site, status, url) in &review_needs_human_items {
+            println!("{}", doctor_review_item_line(name, site, *status, url));
+        }
     }
     Ok(())
 }
@@ -2761,6 +2819,23 @@ mod tests {
             "没挂回 qB 的待审种没有可查的目标 hash，不能拿别的种冒充"
         );
         assert!(!doctor_should_check(CoverageStatus::Seeding, true));
+    }
+
+    #[test]
+    fn doctor_review_item_line_carries_name_site_status_and_url() {
+        let line = doctor_review_item_line(
+            "Some.Title",
+            "ptba",
+            CoverageStatus::GoneFromSite,
+            "https://ptba/details.php?id=1",
+        );
+        assert!(line.contains("[站上已找不到]"));
+        assert!(line.contains("Some.Title"));
+        assert!(line.contains("ptba"));
+        assert!(line.contains("https://ptba/details.php?id=1"));
+        let no_url =
+            doctor_review_item_line("Other.Title", "qilinq", CoverageStatus::PendingReview, "");
+        assert!(no_url.ends_with("）"), "没有链接时不能留尾空格：{no_url}");
     }
 
     #[test]
