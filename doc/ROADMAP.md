@@ -7,7 +7,7 @@
 截至 2026-12-13 深夜：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1033 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1034 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -80,7 +80,7 @@
 - **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
-- **异步回访有积压**：等审核/候选 109 个站点格子，其中 3 个还没挂回 qB；另有 6 个站上已找不到或审核没过的格子等人工决定（2026-12-13 深夜 `bsend doctor` 口径）；做种待确认 0 条；HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
+- **异步回访有积压**：等审核/候选 109 个站点格子，其中 3 个还没挂回 qB；另有 7 个站上已找不到或审核没过的格子等人工决定（2026-12-13 收件箱复核后的 `bsend doctor` 口径，新增财神 [260049](https://cspt.top/details.php?id=260049) 被系统删种）；做种待确认 0 条；HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
 - **Rust 和 Python 有重复规则**：北洋园字段收尾在 `reseed.rs` 和 `edit-seed.py` 各有一套，存在契约漂移风险。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。

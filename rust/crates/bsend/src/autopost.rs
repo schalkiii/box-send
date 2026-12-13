@@ -281,10 +281,20 @@ fn scan_inbox_once(cfg: &Config, opts: &AutopostOptions, emit: &mut impl FnMut(A
         .flat_map(|r| &r.messages)
         .filter(|m| m.kind == crate::inbox::InboxKind::ReviewRejected)
         .count();
+    let approved = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.kind == crate::inbox::InboxKind::ReviewApproved)
+        .count();
     let removed = reports
         .iter()
         .flat_map(|r| &r.messages)
         .filter(|m| m.kind == crate::inbox::InboxKind::TorrentRemoved)
+        .count();
+    let restricted = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.kind == crate::inbox::InboxKind::DownloadRestricted)
         .count();
     let warned = reports
         .iter()
@@ -292,12 +302,14 @@ fn scan_inbox_once(cfg: &Config, opts: &AutopostOptions, emit: &mut impl FnMut(A
         .filter(|m| m.kind == crate::inbox::InboxKind::Warning)
         .count();
     emit(AutopostEvent::Log(format!(
-        "收件箱巡检：看了 {} 站；打不开 {}；未读 {} 条；审核不通过 {} 条、删种 {} 条、警告 {} 条（含历史，只读）",
+        "收件箱巡检：看了 {} 站；打不开 {}；未读 {} 条；审核不通过 {} 条、审核通过 {} 条、删种 {} 条、下载受限 {} 条、警告 {} 条（含历史，只读）",
         reports.len(),
         failed,
         unread,
         rejected,
+        approved,
         removed,
+        restricted,
         warned
     )));
     let mut shown = 0;

@@ -2,7 +2,7 @@
 //! 已读/未读和粗分类。只 GET 列表页，不点开消息、不发站内信、不改覆盖记录。
 //!
 //! 这里不把标题关键词当成审核结论：真正的状态仍以详情页审核标记为准。分类只用于
-//! 让人先看到“有审核不通过/删种/警告的苗头”，避免批量发种前漏看收件箱。
+//! 让人先看到“审核通过/不通过、删种、下载受限、警告的苗头”，避免批量发种前漏看收件箱。
 
 use std::sync::{mpsc, Arc, Mutex};
 
@@ -16,8 +16,10 @@ use crate::sites::nexusphp::NexusPhp;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InboxKind {
+    ReviewApproved,
     ReviewRejected,
     TorrentRemoved,
+    DownloadRestricted,
     Warning,
     Other,
 }
@@ -25,8 +27,10 @@ pub enum InboxKind {
 impl InboxKind {
     pub fn label(self) -> &'static str {
         match self {
+            InboxKind::ReviewApproved => "审核通过（提示）",
             InboxKind::ReviewRejected => "审核不通过",
             InboxKind::TorrentRemoved => "删种/断种",
+            InboxKind::DownloadRestricted => "下载受限",
             InboxKind::Warning => "警告/违规",
             InboxKind::Other => "其他",
         }
@@ -263,12 +267,26 @@ fn classify(text: &str) -> InboxKind {
         "驳回",
         "不合格",
     ];
-    const REMOVED: &[&str] = &["删种", "删除种子", "已被删除", "断种", "候选超时"];
-    const WARNING: &[&str] = &["警告", "违规", "处罚", "申诉", "提醒"];
+    const REMOVED: &[&str] = &[
+        "删种",
+        "删除种子",
+        "种子被删除",
+        "已被删除",
+        "被删除",
+        "断种",
+        "候选超时",
+    ];
+    const APPROVED: &[&str] = &["审核通过", "通过审核", "审核完成"];
+    const RESTRICTED: &[&str] = &["下载权限", "权限已被", "限制下载", "禁止下载", "没有该权限"];
+    const WARNING: &[&str] = &["警告", "违规", "处罚", "申诉", "提醒", "自动审核"];
     if REJECT.iter().any(|m| t.contains(m)) {
         InboxKind::ReviewRejected
     } else if REMOVED.iter().any(|m| t.contains(m)) {
         InboxKind::TorrentRemoved
+    } else if APPROVED.iter().any(|m| t.contains(m)) {
+        InboxKind::ReviewApproved
+    } else if RESTRICTED.iter().any(|m| t.contains(m)) {
+        InboxKind::DownloadRestricted
     } else if WARNING.iter().any(|m| t.contains(m)) {
         InboxKind::Warning
     } else {
@@ -343,8 +361,29 @@ mod tests {
     #[test]
     fn classifies_removed_and_warning() {
         assert_eq!(classify("候选超时，种子已删除"), InboxKind::TorrentRemoved);
+        assert_eq!(classify("种子被删除"), InboxKind::TorrentRemoved);
         assert_eq!(classify("管理员警告：简介违规"), InboxKind::Warning);
+        assert_eq!(
+            classify("【LongPT种子自动审核】标签缺失"),
+            InboxKind::Warning
+        );
         assert_eq!(classify("认领结算"), InboxKind::Other);
+    }
+
+    #[test]
+    fn classifies_approval_and_download_restriction() {
+        assert_eq!(classify("种子审核通过"), InboxKind::ReviewApproved);
+        assert_eq!(classify("已通过审核"), InboxKind::ReviewApproved);
+        assert_eq!(
+            classify("下载权限已被临时限制"),
+            InboxKind::DownloadRestricted
+        );
+        assert_eq!(classify("你没有该权限！"), InboxKind::DownloadRestricted);
+        assert_eq!(
+            classify("审核不通过：审核通过后请补截图"),
+            InboxKind::ReviewRejected,
+            "同一行同时出现两种措辞时，拒绝优先"
+        );
     }
 
     #[test]

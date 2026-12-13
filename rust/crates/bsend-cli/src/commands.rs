@@ -1187,10 +1187,20 @@ pub(super) fn cmd_inbox(
         .flat_map(|r| &r.messages)
         .filter(|m| m.kind == bsend::inbox::InboxKind::ReviewRejected)
         .count();
+    let approved = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.kind == bsend::inbox::InboxKind::ReviewApproved)
+        .count();
     let removed = reports
         .iter()
         .flat_map(|r| &r.messages)
         .filter(|m| m.kind == bsend::inbox::InboxKind::TorrentRemoved)
+        .count();
+    let restricted = reports
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter(|m| m.kind == bsend::inbox::InboxKind::DownloadRestricted)
         .count();
     let warned = reports
         .iter()
@@ -1198,7 +1208,7 @@ pub(super) fn cmd_inbox(
         .filter(|m| m.kind == bsend::inbox::InboxKind::Warning)
         .count();
     println!(
-        "结果：成功 {ok} 站、打不开 {failed} 站；未读 {unread} 条，审核不通过 {rejected} 条（含历史）、删种 {removed} 条、警告 {warned} 条"
+        "结果：成功 {ok} 站、打不开 {failed} 站；未读 {unread} 条，审核不通过 {rejected} 条（含历史）、审核通过 {approved} 条（提示）、删种 {removed} 条、下载受限 {restricted} 条、警告 {warned} 条"
     );
     for report in &reports {
         if report.status != "ok" {
