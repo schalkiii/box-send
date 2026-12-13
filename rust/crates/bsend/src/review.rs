@@ -37,6 +37,53 @@ pub struct ReviewCheckOptions {
     pub limit: Option<usize>,
 }
 
+/// 回访一条的结论，给终端逐条明细和 JSON 共用。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewCheckOutcome {
+    StillPending,
+    StillFixed,
+    StillBad,
+    Clean,
+    MarkedPending,
+    MarkedRejected,
+    MarkedGone,
+    Settled,
+    WouldSettle,
+    Error,
+    NoBudget,
+    Skipped,
+}
+
+impl ReviewCheckOutcome {
+    pub fn label(self) -> &'static str {
+        match self {
+            ReviewCheckOutcome::StillPending => "仍在等审核",
+            ReviewCheckOutcome::StillFixed => "已修正、仍挂旧横幅",
+            ReviewCheckOutcome::StillBad => "仍是不通过或站上没有",
+            ReviewCheckOutcome::Clean => "页面正常，没有审核标记",
+            ReviewCheckOutcome::MarkedPending => "新记下等审核",
+            ReviewCheckOutcome::MarkedRejected => "新记下审核没过",
+            ReviewCheckOutcome::MarkedGone => "新记下站上已找不到",
+            ReviewCheckOutcome::Settled => "审核结束，已收尾",
+            ReviewCheckOutcome::WouldSettle => "审完了（演练，未收尾）",
+            ReviewCheckOutcome::Error => "打不开或解析失败",
+            ReviewCheckOutcome::NoBudget => "没领到请求额度",
+            ReviewCheckOutcome::Skipped => "跳过",
+        }
+    }
+}
+
+/// 回访一条后留下的明细；名称、站点和详情页链接要能直接贴给人看。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ReviewCheckItem {
+    pub site: String,
+    pub name: String,
+    pub url: String,
+    pub outcome: ReviewCheckOutcome,
+    pub detail: String,
+}
+
 /// 一次回访的清点
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ReviewCheckSummary {
@@ -66,6 +113,25 @@ pub struct ReviewCheckSummary {
     pub errors: usize,
     /// 站点节流没领到号，这一轮没看
     pub no_budget: usize,
+    /// 逐条明细，顺序与回访顺序一致；汇总数仍按上面的字段。
+    pub items: Vec<ReviewCheckItem>,
+}
+
+fn record_review_item(
+    summary: &mut ReviewCheckSummary,
+    site: &str,
+    name: &str,
+    url: &str,
+    outcome: ReviewCheckOutcome,
+    detail: impl Into<String>,
+) {
+    summary.items.push(ReviewCheckItem {
+        site: site.to_string(),
+        name: name.to_string(),
+        url: url.to_string(),
+        outcome,
+        detail: detail.into(),
+    });
 }
 
 /// 回访一条时看到的情况
@@ -580,6 +646,14 @@ pub fn recheck_reviews(
         if !known.contains(site.as_str()) {
             log(&format!("跳过 {site}：配置里没有这个站点（{name}）"));
             summary.errors += 1;
+            record_review_item(
+                &mut summary,
+                &site,
+                &name,
+                &url,
+                ReviewCheckOutcome::Error,
+                "配置里没有这个站点，无法回访",
+            );
             if !opts.dry_run {
                 dirty |= touch_review_check(index, &key, &site, now_unix());
             }
@@ -590,6 +664,14 @@ pub fn recheck_reviews(
             Err(e) => {
                 log(&format!("跳过 {site}：站点用不了（{e:#}）"));
                 summary.errors += 1;
+                record_review_item(
+                    &mut summary,
+                    &site,
+                    &name,
+                    &url,
+                    ReviewCheckOutcome::Error,
+                    format!("站点用不了：{e:#}"),
+                );
                 if !opts.dry_run {
                     dirty |= touch_review_check(index, &key, &site, now_unix());
                 }
@@ -601,6 +683,14 @@ pub fn recheck_reviews(
         if !throttle.acquire(&site, BudgetKind::Search) {
             log(&format!("{site}：这一轮没领到请求额度，下次再看（{name}）"));
             summary.no_budget += 1;
+            record_review_item(
+                &mut summary,
+                &site,
+                &name,
+                &url,
+                ReviewCheckOutcome::NoBudget,
+                "这一轮没领到请求额度，下次再看",
+            );
             continue;
         }
         // SPA 站点（肉丝）的详情页是前端壳，HTML 里没有审核标记；审核状态
@@ -639,27 +729,106 @@ pub fn recheck_reviews(
             now_unix(),
         ) {
             Action::Keep => match &seen {
-                Seen::Pending(_) => summary.still_pending += 1,
-                Seen::Candidate(_) => summary.still_pending += 1,
-                Seen::Rejected(_) => summary.still_fixed += 1,
-                Seen::Gone(_) => summary.still_bad += 1,
-                Seen::Clear | Seen::Approved(_) => summary.clean += 1,
+                Seen::Pending(msg) => {
+                    summary.still_pending += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::StillPending,
+                        msg.clone(),
+                    );
+                }
+                Seen::Candidate(msg) => {
+                    summary.still_pending += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::StillPending,
+                        msg.clone(),
+                    );
+                }
+                Seen::Rejected(msg) => {
+                    summary.still_fixed += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::StillFixed,
+                        msg.clone(),
+                    );
+                }
+                Seen::Gone(msg) => {
+                    summary.still_bad += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::StillBad,
+                        msg.clone(),
+                    );
+                }
+                Seen::Clear => {
+                    summary.clean += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::Clean,
+                        "页面正常，没有审核标记",
+                    );
+                }
+                Seen::Approved(msg) => {
+                    summary.clean += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::Clean,
+                        format!("审核标记：{msg}"),
+                    );
+                }
                 Seen::Unreachable(e) => {
                     log(&format!(
                         "打不开详情页，不算结论，格子不动（{name} → {site}）：{e}"
                     ));
                     summary.errors += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::Error,
+                        e.clone(),
+                    );
                 }
             },
             Action::Mark(status) => {
                 let note = note_for(current, &seen);
                 log(&format!("{}（{name} → {site}）：{}", status.label(), note));
-                match status {
-                    CoverageStatus::PendingReview => summary.marked_pending += 1,
-                    CoverageStatus::ReviewRejected => summary.marked_rejected += 1,
-                    CoverageStatus::GoneFromSite => summary.marked_gone += 1,
-                    _ => {}
-                }
+                let outcome = match status {
+                    CoverageStatus::PendingReview => {
+                        summary.marked_pending += 1;
+                        ReviewCheckOutcome::MarkedPending
+                    }
+                    CoverageStatus::ReviewRejected => {
+                        summary.marked_rejected += 1;
+                        ReviewCheckOutcome::MarkedRejected
+                    }
+                    CoverageStatus::GoneFromSite => {
+                        summary.marked_gone += 1;
+                        ReviewCheckOutcome::MarkedGone
+                    }
+                    _ => ReviewCheckOutcome::Skipped,
+                };
+                record_review_item(&mut summary, &site, &name, &url, outcome, note.clone());
                 if !opts.dry_run && mark_cell(index, &key, &site, status, &note) {
                     dirty = true;
                 }
@@ -668,6 +837,14 @@ pub fn recheck_reviews(
                 if spa_target {
                     if opts.dry_run {
                         summary.would_settle += 1;
+                        record_review_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            &url,
+                            ReviewCheckOutcome::WouldSettle,
+                            "演练：审完了，正式回访才挂回 qB",
+                        );
                         continue;
                     }
                     if !throttle.acquire(&site, BudgetKind::Search) {
@@ -675,6 +852,14 @@ pub fn recheck_reviews(
                             "{site}：审核已通过，但这一轮没领到下载额度，下次再挂回（{name}）"
                         ));
                         summary.no_budget += 1;
+                        record_review_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            &url,
+                            ReviewCheckOutcome::NoBudget,
+                            "审核已通过，但这一轮没领到下载额度，下次再挂回",
+                        );
                         continue;
                     }
                     let tdata = match spa::download_for_detail(cfg, &site, &url) {
@@ -684,6 +869,14 @@ pub fn recheck_reviews(
                                 "审核已通过，但站点种子下载失败，格子先不动（{name} → {site}）：{e:#}"
                             ));
                             summary.errors += 1;
+                            record_review_item(
+                                &mut summary,
+                                &site,
+                                &name,
+                                &url,
+                                ReviewCheckOutcome::Error,
+                                format!("审核已通过，但站点种子下载失败：{e:#}"),
+                            );
                             continue;
                         }
                     };
@@ -705,6 +898,17 @@ pub fn recheck_reviews(
                                 status.label()
                             ));
                             summary.settled += 1;
+                            record_review_item(
+                                &mut summary,
+                                &site,
+                                &name,
+                                &url,
+                                ReviewCheckOutcome::Settled,
+                                format!(
+                                    "审核已通过，站点种子已挂回 qB（{}：{note}）",
+                                    status.label()
+                                ),
+                            );
                             dirty = true;
                         }
                         Err(e) => {
@@ -712,12 +916,28 @@ pub fn recheck_reviews(
                                 "审核已通过，但挂回 qB 失败，格子先不动（{name} → {site}）：{e:#}"
                             ));
                             summary.errors += 1;
+                            record_review_item(
+                                &mut summary,
+                                &site,
+                                &name,
+                                &url,
+                                ReviewCheckOutcome::Error,
+                                format!("审核已通过，但挂回 qB 失败：{e:#}"),
+                            );
                         }
                     }
                     continue;
                 }
                 let Some(page) = page_for_settle.as_ref() else {
                     summary.errors += 1;
+                    record_review_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        &url,
+                        ReviewCheckOutcome::Error,
+                        "审核已结束，但没留下详情页，无法确认站点种子",
+                    );
                     if !opts.dry_run {
                         dirty |= touch_review_check(index, &key, &site, now_unix());
                     }
@@ -736,13 +956,39 @@ pub fn recheck_reviews(
                     opts.dry_run,
                     log,
                 ) {
-                    Ok(SettleKind::WouldPull) => summary.would_settle += 1,
+                    Ok(SettleKind::WouldPull) => {
+                        summary.would_settle += 1;
+                        record_review_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            &url,
+                            ReviewCheckOutcome::WouldSettle,
+                            "演练：审完了，正式回访才挂回 qB",
+                        );
+                    }
                     Ok(SettleKind::Pulled(_)) => {
                         summary.settled += 1;
+                        record_review_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            &url,
+                            ReviewCheckOutcome::Settled,
+                            "审核结束，站点种子已挂回 qB",
+                        );
                         dirty = true;
                     }
                     Ok(SettleKind::Already(_)) => {
                         summary.settled += 1;
+                        record_review_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            &url,
+                            ReviewCheckOutcome::Settled,
+                            "审核结束，下载器里本来就在做种",
+                        );
                         dirty |= !opts.dry_run;
                     }
                     Err(e) => {
@@ -750,6 +996,14 @@ pub fn recheck_reviews(
                             "审核结束了，但没能确认下载器里的做种情况，格子先不动（{name} → {site}）：{e:#}"
                         ));
                         summary.errors += 1;
+                        record_review_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            &url,
+                            ReviewCheckOutcome::Error,
+                            format!("审核结束，但没能确认下载器里的做种情况：{e:#}"),
+                        );
                     }
                 }
             }
@@ -1555,6 +1809,27 @@ pub fn check_seeding(
 mod tests {
     use super::*;
     use crate::coverage::is_active_seeding_state;
+
+    #[test]
+    fn review_items_keep_name_site_url_and_outcome() {
+        let mut summary = ReviewCheckSummary::default();
+        record_review_item(
+            &mut summary,
+            "qingwa",
+            "Liar.Game.S01.2007.2160p.WEB-DL.H264.AAC-ADWeb",
+            "https://qingwapt.com/details.php?id=209982",
+            ReviewCheckOutcome::StillPending,
+            "站点页面还标着“未审”",
+        );
+        assert_eq!(summary.items.len(), 1);
+        let item = &summary.items[0];
+        assert_eq!(item.site, "qingwa");
+        assert_eq!(item.url, "https://qingwapt.com/details.php?id=209982");
+        assert_eq!(item.outcome.label(), "仍在等审核");
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["items"][0]["outcome"], "still_pending");
+        assert_eq!(json["items"][0]["site"], "qingwa");
+    }
 
     #[test]
     fn seeding_scope_is_only_our_posted_statuses() {

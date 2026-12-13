@@ -1345,6 +1345,25 @@ pub(super) fn cmd_followup(
         "  页面正常没有审核标记：{}；打不开不算结论：{}；没领到请求额度：{}",
         s.clean, s.errors, s.no_budget
     );
+    if !s.items.is_empty() {
+        println!("  逐条：");
+        for item in &s.items {
+            println!(
+                "    [{}] {}（{}）{}",
+                item.outcome.label(),
+                item.name,
+                item.site,
+                if item.url.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", item.url)
+                }
+            );
+            if !item.detail.is_empty() {
+                println!("      {}", item.detail);
+            }
+        }
+    }
     if s.selected == 0 {
         println!(
             "  没有要回访的条目（只看记了审核结论的格子{}）",
