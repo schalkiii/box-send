@@ -186,49 +186,101 @@ pub fn parse_download_notice_form(
 /// 站方也回纯文本提示（hdtime 的「下载过于频繁，请等待 1 秒后再下载。」整页没有标签），
 /// 不能因为不像 HTML 就把提示丢掉。
 pub fn download_notice(html: &str) -> String {
-    let text = collapse_spaces(&strip_tags(html));
-    let chars: Vec<char> = text.chars().collect();
-    const DELIMS: &[char] = &['。', '！', '？', '；', ';', '.', '\n'];
-    for kw in [
-        "审核",
+    // 先找包含关键词的最小页面元素。NexusPHP 的错误页会把提示放在单个 `<td>` 里，
+    // 直接剥整页标签会把页眉统计、导航一起带出来（qingwa 的“你没有该权限”就是现场）。
+    const KEYWORDS: &[&str] = &[
+        "没有该权限",
+        "无权",
         "未通过",
         "驳回",
         "尚未",
         "已被屏蔽",
         "请登录",
-        "无权",
-        "没有该权限",
         "不存在",
         "已到期",
+        "审核",
         "频繁",
         "稍后",
         "失败",
-    ] {
+    ];
+    if let Some(notice) = notice_from_element(html, KEYWORDS) {
+        return notice;
+    }
+
+    // 纯文本提示（hdtime 的整页没有标签）退化到整段文本里取一句。
+    let text = collapse_spaces(&strip_tags(html));
+    notice_snippet(&text, KEYWORDS).unwrap_or_default()
+}
+
+fn notice_from_element(html: &str, keywords: &[&str]) -> Option<String> {
+    let doc = Html::parse_document(html);
+    let selector = Selector::parse("h1, h2, h3, h4, td, p, div, li, span, body").ok()?;
+    for kw in keywords {
+        let mut best: Option<String> = None;
+        for el in doc.select(&selector) {
+            let text = collapse_spaces(&el.text().collect::<Vec<_>>().join(" "));
+            let len = text.chars().count();
+            if len == 0 || len > 160 || !text.contains(kw) {
+                continue;
+            }
+            if best
+                .as_ref()
+                .is_none_or(|current| len < current.chars().count())
+            {
+                best = Some(text);
+            }
+        }
+        if let Some(text) = best {
+            if let Some(notice) = notice_snippet(&text, &[*kw]) {
+                return Some(notice);
+            }
+        }
+    }
+    None
+}
+
+fn notice_snippet(text: &str, keywords: &[&str]) -> Option<String> {
+    const DELIMS: &[char] = &['。', '！', '？', '；', ';', '.', '\n'];
+    let chars: Vec<char> = text.chars().collect();
+    for kw in keywords {
         let kwc: Vec<char> = kw.chars().collect();
         let Some(pos) = find_subsequence(&chars, &kwc) else {
             continue;
         };
-        // 只取关键词所在的一句，别把整页正文倒进错误提示
-        let start = chars[..pos]
+        // 只取关键词所在的一句；前面没有分隔符时最多回看 24 个字符，
+        // 再从最近的空白处切开，避免把页眉统计整段倒进错误提示。
+        let mut start = chars[..pos]
             .iter()
             .rposition(|c| DELIMS.contains(c))
             .map(|i| i + 1)
             .unwrap_or(0);
+        if pos - start > 40 {
+            let floor = pos.saturating_sub(24);
+            start = chars[floor..pos]
+                .iter()
+                .rposition(|c| c.is_whitespace())
+                .map(|i| floor + i + 1)
+                .unwrap_or(floor);
+        }
         let end = chars[pos + kwc.len()..]
             .iter()
             .position(|c| DELIMS.contains(c))
             .map(|i| pos + kwc.len() + i)
             .unwrap_or(chars.len());
-        let snippet: String = chars[start..end]
-            .iter()
-            .collect::<String>()
+        let mut snippet: String = chars[start..end].iter().collect();
+        if let Some(i) = snippet.find("http") {
+            snippet.truncate(i);
+        }
+        let snippet = snippet
+            .trim()
+            .trim_end_matches(['：', ':'])
             .trim()
             .to_string();
         if !snippet.is_empty() {
-            return snippet.chars().take(80).collect();
+            return Some(snippet.chars().take(80).collect());
         }
     }
-    String::new()
+    None
 }
 
 fn find_subsequence(haystack: &[char], needle: &[char]) -> Option<usize> {

@@ -2242,10 +2242,15 @@ mod tests {
             download_notice("<html>对不起，该种子尚未通过审核，请稍后再试。</html>")
                 .contains("审核")
         );
-        // qingwa 实测：下载页回「你没有该权限！」，不能退成“cookie 失效”这种猜法
+        // qingwa 实测：错误页里还有页眉统计和导航，只能取提示所在的单元格，
+        // 不能把“01 GB 当前活动 … 审核中心”整段带进错误信息。
+        let qingwa = "<html><body><div>首页 审核中心 当前活动 0 错误</div>\
+<h2>错误</h2><table><tr><td class=\"text\">你没有该权限！</td></tr></table>\
+<div>Powered by NexusPHP</div></body></html>";
+        assert_eq!(download_notice(qingwa), "你没有该权限");
+        // 没有页面元素时仍能从纯文本里取到提示
         assert!(
-            download_notice("<html><body><h2>错误</h2><td>你没有该权限！</td></body></html>")
-                .contains("你没有该权限")
+            download_notice("下载过于频繁，请等待 1 秒后再下载。其他正文").contains("下载过于频繁")
         );
         assert_eq!(download_notice("一切正常"), "");
     }
