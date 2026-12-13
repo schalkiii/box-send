@@ -4,7 +4,7 @@
 
 ## 1. 当前基线
 
-截至 2026-12-12 `0.2.2` 发版前：
+截至 2026-12-13 深夜：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
 - 本机 Rust 门禁跑 `cargo test --workspace`，1033 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
@@ -13,11 +13,11 @@
 
 ## 2. 站点侧待处理
 
-### 2.1 肉丝 10571：等审核
+### 2.1 肉丝 10571：已确认做种，暂停名单未动
 
-- Bitter Moon 1992 已真实提交，站点 id `10571`，`state=pending_review`，详情页 https://rousi.pro/torrents/10571 。
-- qB 已挂回：`progress=1`、`state=stalledUP`、`uploaded=0`；HTTPS tracker `status=1`，WSS tracker `status=4 unsupported URL protocol`。只能写“已挂回、等站点确认”，不能写已做种。
-- 下一步：用 `bsend followup --sites rousi` 等 `published` 后下载站点种子挂回并核做种；确认稳定后再决定是否把 rousi 从暂停名单移入自动发种白名单。
+- Bitter Moon 1992 已真实提交，站点 id `10571`，详情页 https://rousi.pro/torrents/10571 。
+- 2026-12-13 深夜回访确认：qB 校验 100%，tracker 已回包（做种 1 / 下载 0），站点同伴表看到当前账号在做种（做种 1 / 下载 0），覆盖已升 `reseeded`。
+- 肉丝仍在 `assist.pausedSites` 暂停名单；是否移入自动发种白名单由用户决定，本轮没动。
 
 ### 2.2 肉丝三条 409：待人工核对
 
@@ -57,14 +57,14 @@
 - `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布；2026-12-13 窗口内两条草稿都因站内已有同条目（[4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1) 等）没有提交。
 - `hdbao` 多条详情页 HTTP 500、`oshen` 详情页 HTTP 500、`ptzone` 知否详情页 HTTP 500：保持原格子，等下轮，不写成“站上没有”。
 
-### 2.7 低发种站续测：等审核或 tracker 回包
+### 2.7 低发种站续测：状态已刷新（2026-12-13）
 
 2026-12-10 已发布并挂 qB，下一页只需要回访核审核和做种，不要重发：
 
-- 熊猫 [143621](https://pandapt.net/details.php?id=143621)《伪装者》：`published_awaiting_review`。
+- 熊猫 [143621](https://pandapt.net/details.php?id=143621)《伪装者》：已升 `reseeded`，做种确认完成。
 - 慕雪阁 [61294](https://pt.muxuege.org/details.php?id=61294)《大侦探波洛 S01-S13》、[61295](https://pt.muxuege.org/details.php?id=61295)《广告狂人 S01-S07》：两条都 `published_awaiting_review`；迷失合集仍是该站缺口。
-- 凤凰 [40235](https://pt.521.best/details.php?id=40235)《知否知否应是绿肥红瘦》：`published_checking_seed`，下轮核 qB 校验是否跑完、tracker 是否回包。
-- ITZMX [13222](https://pt.itzmx.com/details.php?id=13222)《周星驰 1988-2017 合集》：`published_checking_seed`，重建后靠 `bsend pull --force` 挂回，下轮核 tracker。
+- 凤凰 [40235](https://pt.521.best/details.php?id=40235)《知否知否应是绿肥红瘦》：已升 `reseeded`，做种确认完成。
+- ITZMX [13222](https://pt.itzmx.com/details.php?id=13222)《周星驰 1988-2017 合集》：已升 `assisted`，tracker 回包并看到当前账号在做种。
 - 北洋园 [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》：候选待审；qB 已有目标种 `62c4d819…`，旧覆盖 `verifyHash` 为空，回访时按详情页补记录。
 - LongPT [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》：2026-12-13 窗口内新发，qB 校验 100%；回访确认 tracker 已回包、站点同伴表看到当前账号在做种，覆盖已升 `reseeded`。
 - 樱花 [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》：2026-12-13 窗口内新发；源种 47,014 片被 `Too many pieces` 拒绝，按 24,576 片上限 / 8 MiB 重建为 23,507 片后通过；qB 校验 100%，回访确认做种，覆盖已升 `reseeded`。
@@ -80,7 +80,7 @@
 - **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
-- **异步回访有积压**：等审核约 102 条、做种待确认约 30 条、候选待审约 12 条；HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
+- **异步回访有积压**：等审核/候选 109 个站点格子，其中 52 个还没挂回 qB（2026-12-13 深夜 `bsend doctor` 口径）；做种待确认 0 条；HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
 - **Rust 和 Python 有重复规则**：北洋园字段收尾在 `reseed.rs` 和 `edit-seed.py` 各有一套，存在契约漂移风险。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
