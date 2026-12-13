@@ -270,7 +270,7 @@ pub(crate) enum Cmd {
         /// 只回访这些站（逗号分隔的站点 id）
         #[arg(long, value_delimiter = ',')]
         sites: Option<Vec<String>>,
-        /// 最多回访多少条
+        /// 最多回访多少条（默认 20；0 = 这轮不看）
         #[arg(long)]
         limit: Option<usize>,
         /// 发布后做种核验最多看几条（默认 20；0 = 这轮不看）

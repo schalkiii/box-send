@@ -1389,6 +1389,25 @@ pub(super) fn cmd_followup(
             seed.no_budget,
             seed.needs_manual
         );
+        if !seed.items.is_empty() {
+            println!("  逐条：");
+            for item in &seed.items {
+                println!(
+                    "    [{}] {}（{}）{}",
+                    item.outcome.label(),
+                    item.name,
+                    item.site,
+                    if item.url.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {}", item.url)
+                    }
+                );
+                if !item.detail.is_empty() {
+                    println!("      {}", item.detail);
+                }
+            }
+        }
     }
     Ok(())
 }

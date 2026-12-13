@@ -592,6 +592,11 @@ fn settle(
     Ok(SettleKind::Already(status))
 }
 
+/// 回访一轮最多看多少条：不填默认 20，防止一次把所有待审格子跑完。
+fn review_limit(opts: &ReviewCheckOptions) -> usize {
+    opts.limit.unwrap_or(20)
+}
+
 /// 回访一遍：逐条打开详情页，按 [`decide`] 改结论或收尾。返回清点结果。
 ///
 /// 每条最多两次站点请求（详情页、站点种子；节流按每站间隔排队），不上传、不发帖。
@@ -651,9 +656,7 @@ pub fn recheck_reviews(
         };
         (checked.unwrap_or(0), rank, *at, key.clone(), site.clone())
     });
-    if let Some(limit) = opts.limit {
-        items.truncate(limit);
-    }
+    items.truncate(review_limit(opts));
     summary.selected = items.len();
     if items.is_empty() {
         return Ok(summary);
@@ -1045,6 +1048,50 @@ pub struct SeedingCheckOptions {
     pub content_filter: Option<String>,
 }
 
+/// 做种核验一条的结论。`--json` 写 snake_case，终端写中文标签。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeedingCheckOutcome {
+    /// 站点同伴表看到当前账号在做种
+    Confirmed,
+    /// 还在等：校验没完成、tracker 没回包、同伴表没看到自己或打不开
+    Pending,
+    /// 站点详情页已经没有这条种子
+    Gone,
+    /// 下载器里找不到挂回种子，或挂回种子已不在
+    Missing,
+    /// 页面 / tracker / 同伴表打不开，没法定论
+    Error,
+    /// 站点节流没领到号，这一轮没看
+    NoBudget,
+    /// 缺详情 URL 也没法按 hash 找回，只能人工补记录
+    NeedsManual,
+}
+
+impl SeedingCheckOutcome {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Confirmed => "已确认做种",
+            Self::Pending => "做种待确认",
+            Self::Gone => "站上已找不到",
+            Self::Missing => "下载器里找不到",
+            Self::Error => "打不开没结论",
+            Self::NoBudget => "没领到额度",
+            Self::NeedsManual => "需人工补记录",
+        }
+    }
+}
+
+/// 做种核验的逐条明细，顺序与核验顺序一致；汇总数仍看上面的字段。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SeedingCheckItem {
+    pub site: String,
+    pub name: String,
+    pub url: String,
+    pub outcome: SeedingCheckOutcome,
+    pub detail: String,
+}
+
 /// 一次做种核验的清点
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SeedingCheckSummary {
@@ -1066,6 +1113,25 @@ pub struct SeedingCheckSummary {
     pub no_budget: usize,
     /// 校验中但既没详情 URL 也没 verify_hash，发不了请求，只能人工补记录
     pub needs_manual: usize,
+    /// 逐条明细，顺序与核验顺序一致。
+    pub items: Vec<SeedingCheckItem>,
+}
+
+fn record_seeding_item(
+    summary: &mut SeedingCheckSummary,
+    site: &str,
+    name: &str,
+    url: Option<&str>,
+    outcome: SeedingCheckOutcome,
+    detail: impl Into<String>,
+) {
+    summary.items.push(SeedingCheckItem {
+        site: site.to_string(),
+        name: name.to_string(),
+        url: url.unwrap_or_default().to_string(),
+        outcome,
+        detail: detail.into(),
+    });
 }
 
 /// 这条格子要不要做发布后做种核验：只看自己发出去并挂回过的种子。
@@ -1312,6 +1378,14 @@ fn collect_seeding_candidates(
                         cell.status.label(),
                         entry.name
                     ));
+                    record_seeding_item(
+                        &mut summary,
+                        site,
+                        &entry.name,
+                        None,
+                        SeedingCheckOutcome::NeedsManual,
+                        format!("缺详情 URL，{}，需人工补记录", cell.status.label()),
+                    );
                     continue;
                 }
                 SeedingCandidateKind::CheckUrl | SeedingCandidateKind::Recover => {}
@@ -1393,6 +1467,14 @@ pub fn check_seeding(
             Ok(t) => t,
             Err(e) => {
                 log(&format!("跳过 {site}：站点用不了（{e:#}）"));
+                record_seeding_item(
+                    &mut summary,
+                    &site,
+                    &name,
+                    url.as_deref(),
+                    SeedingCheckOutcome::Error,
+                    format!("站点用不了：{e:#}"),
+                );
                 summary.errors += 1;
                 continue;
             }
@@ -1404,6 +1486,14 @@ pub fn check_seeding(
                 log(&format!(
                     "{site}：这一轮没领到请求额度，做种核验下次再看（{name}）"
                 ));
+                record_seeding_item(
+                    &mut summary,
+                    &site,
+                    &name,
+                    Some(&url),
+                    SeedingCheckOutcome::NoBudget,
+                    "这一轮没领到请求额度",
+                );
                 summary.no_budget += 1;
                 continue;
             }
@@ -1437,6 +1527,14 @@ pub fn check_seeding(
                         "{site}：这一轮没领到找回额度，保留{}下轮再试（{name}）",
                         current.label()
                     ));
+                    record_seeding_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        None,
+                        SeedingCheckOutcome::NoBudget,
+                        "这一轮没领到找回额度",
+                    );
                     summary.no_budget += 1;
                     continue;
                 }
@@ -1453,6 +1551,14 @@ pub fn check_seeding(
                         if !opts.dry_run {
                             dirty |= touch_seed_check(index, &key, &site, now_unix());
                         }
+                        record_seeding_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            None,
+                            SeedingCheckOutcome::Error,
+                            format!("找回的详情 URL 不属于目标站：{error:#}"),
+                        );
                         summary.errors += 1;
                         continue;
                     }
@@ -1472,6 +1578,14 @@ pub fn check_seeding(
                     if !opts.dry_run {
                         dirty |= touch_seed_check(index, &key, &site, now_unix());
                     }
+                    record_seeding_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        None,
+                        SeedingCheckOutcome::Pending,
+                        "还没能按名称和 verify_hash 找回详情页",
+                    );
                     summary.pending += 1;
                     continue;
                 }
@@ -1489,6 +1603,14 @@ pub fn check_seeding(
                                 now_unix(),
                             );
                         }
+                        record_seeding_item(
+                            &mut summary,
+                            &site,
+                            &name,
+                            None,
+                            SeedingCheckOutcome::Gone,
+                            note.clone(),
+                        );
                         summary.gone += 1;
                         continue;
                     }
@@ -1499,6 +1621,14 @@ pub fn check_seeding(
                     if !opts.dry_run {
                         dirty |= touch_seed_check(index, &key, &site, now_unix());
                     }
+                    record_seeding_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        None,
+                        SeedingCheckOutcome::Error,
+                        format!("找回详情页失败：{error:#}"),
+                    );
                     summary.errors += 1;
                     continue;
                 }
@@ -1526,6 +1656,14 @@ pub fn check_seeding(
                         );
                     }
                     summary.gone += 1;
+                    record_seeding_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        Some(&url),
+                        SeedingCheckOutcome::Gone,
+                        note.clone(),
+                    );
                 } else {
                     log(&format!(
                         "打不开详情页，做种核验不算结论，格子不动（{name} → {site}）：{e:#}"
@@ -1534,6 +1672,14 @@ pub fn check_seeding(
                         dirty |= touch_seed_check(index, &key, &site, now_unix());
                     }
                     summary.errors += 1;
+                    record_seeding_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        Some(&url),
+                        SeedingCheckOutcome::Error,
+                        format!("打不开详情页：{e:#}"),
+                    );
                 }
                 continue;
             }
@@ -1602,6 +1748,14 @@ pub fn check_seeding(
                             now_unix(),
                         );
                     }
+                    record_seeding_item(
+                        &mut summary,
+                        &site,
+                        &name,
+                        Some(&url),
+                        SeedingCheckOutcome::Pending,
+                        format!("页面结论变成“{}”：{note}", status.label()),
+                    );
                     summary.pending += 1;
                     continue;
                 }
@@ -1612,6 +1766,14 @@ pub fn check_seeding(
         let (hash, posted_here) = {
             let Some(entry) = index.contents.get(&key) else {
                 summary.errors += 1;
+                record_seeding_item(
+                    &mut summary,
+                    &site,
+                    &name,
+                    Some(&url),
+                    SeedingCheckOutcome::Error,
+                    "覆盖索引里找不到这条内容",
+                );
                 continue;
             };
             let cell = entry.coverage.get(&site);
@@ -1636,6 +1798,14 @@ pub fn check_seeding(
                     now_unix(),
                 );
             }
+            record_seeding_item(
+                &mut summary,
+                &site,
+                &name,
+                Some(&url),
+                SeedingCheckOutcome::Missing,
+                note,
+            );
             summary.missing += 1;
             continue;
         };
@@ -1658,6 +1828,14 @@ pub fn check_seeding(
                         now_unix(),
                     );
                 }
+                record_seeding_item(
+                    &mut summary,
+                    &site,
+                    &name,
+                    Some(&url),
+                    SeedingCheckOutcome::Missing,
+                    note,
+                );
                 summary.missing += 1;
                 continue;
             }
@@ -1665,6 +1843,14 @@ pub fn check_seeding(
                 log(&format!(
                     "查下载器进度失败，做种核验格子不动（{name} → {site}）：{e:#}"
                 ));
+                record_seeding_item(
+                    &mut summary,
+                    &site,
+                    &name,
+                    Some(&url),
+                    SeedingCheckOutcome::Error,
+                    format!("查下载器进度失败：{e:#}"),
+                );
                 summary.errors += 1;
                 continue;
             }
@@ -1687,6 +1873,14 @@ pub fn check_seeding(
                     now_unix(),
                 );
             }
+            record_seeding_item(
+                &mut summary,
+                &site,
+                &name,
+                Some(&url),
+                SeedingCheckOutcome::Pending,
+                note,
+            );
             summary.pending += 1;
             continue;
         }
@@ -1708,6 +1902,14 @@ pub fn check_seeding(
                     now_unix(),
                 );
             }
+            record_seeding_item(
+                &mut summary,
+                &site,
+                &name,
+                Some(&url),
+                SeedingCheckOutcome::Pending,
+                note,
+            );
             summary.pending += 1;
             continue;
         }
@@ -1725,6 +1927,14 @@ pub fn check_seeding(
                 dirty |=
                     write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
             }
+            record_seeding_item(
+                &mut summary,
+                &site,
+                &name,
+                Some(&url),
+                SeedingCheckOutcome::Pending,
+                note,
+            );
             summary.pending += 1;
             continue;
         }
@@ -1734,6 +1944,14 @@ pub fn check_seeding(
             log(&format!(
                 "{site}：同伴表没领到请求额度，做种核验下次再看（{name}）"
             ));
+            record_seeding_item(
+                &mut summary,
+                &site,
+                &name,
+                Some(&url),
+                SeedingCheckOutcome::NoBudget,
+                "同伴表没领到请求额度",
+            );
             summary.no_budget += 1;
             continue;
         }
@@ -1759,6 +1977,14 @@ pub fn check_seeding(
                     dirty |=
                         write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
                 }
+                record_seeding_item(
+                    &mut summary,
+                    &site,
+                    &name,
+                    Some(&url),
+                    SeedingCheckOutcome::Pending,
+                    format!("同伴表打不开：{e:#}；{note}"),
+                );
                 summary.pending += 1;
                 summary.errors += 1;
                 continue;
@@ -1782,6 +2008,14 @@ pub fn check_seeding(
                 dirty |=
                     write_seed_cell(index, &key, &site, status, &note, Some(&hash), now_unix());
             }
+            record_seeding_item(
+                &mut summary,
+                &site,
+                &name,
+                Some(&url),
+                SeedingCheckOutcome::Confirmed,
+                note,
+            );
             summary.confirmed += 1;
         } else {
             let kept = matches!(
@@ -1810,6 +2044,14 @@ pub fn check_seeding(
                     now_unix(),
                 );
             }
+            record_seeding_item(
+                &mut summary,
+                &site,
+                &name,
+                Some(&url),
+                SeedingCheckOutcome::Pending,
+                note,
+            );
             summary.pending += 1;
         }
     }
@@ -1838,6 +2080,50 @@ mod tests {
         assert_eq!(summary.marked_pending, 1);
         let json = serde_json::to_value(&summary).unwrap();
         assert_eq!(json["marked_candidate"], 1);
+    }
+
+    #[test]
+    fn review_limit_defaults_to_twenty() {
+        let default = ReviewCheckOptions::default();
+        assert_eq!(review_limit(&default), 20);
+        let explicit = ReviewCheckOptions {
+            limit: Some(5),
+            ..Default::default()
+        };
+        assert_eq!(review_limit(&explicit), 5);
+        let off = ReviewCheckOptions {
+            limit: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(review_limit(&off), 0);
+    }
+
+    #[test]
+    fn seeding_items_keep_site_name_url_and_outcome() {
+        let mut summary = SeedingCheckSummary::default();
+        record_seeding_item(
+            &mut summary,
+            "ptba",
+            "Some.Title",
+            Some("https://ptba/details.php?id=1"),
+            SeedingCheckOutcome::Confirmed,
+            "",
+        );
+        record_seeding_item(
+            &mut summary,
+            "qilinq",
+            "Other.Title",
+            None,
+            SeedingCheckOutcome::Pending,
+            "同伴表没看到当前账号",
+        );
+        assert_eq!(summary.items.len(), 2);
+        assert_eq!(summary.items[0].outcome.label(), "已确认做种");
+        assert_eq!(summary.items[1].url, "");
+        assert_eq!(summary.items[1].detail, "同伴表没看到当前账号");
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["items"][1]["outcome"], "pending");
+        assert_eq!(json["items"][0]["url"], "https://ptba/details.php?id=1");
     }
 
     #[test]
