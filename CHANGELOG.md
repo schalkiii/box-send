@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feat — doctor 单列审核失败格子（2026-12-13）
+
+- `bsend doctor` 新增 `reviewNeedsHuman`：统计 `published_review_rejected` 和 `gone_from_site` 的格子，终端补一句“另有 N 个格子审核没过或站上已找不到，需要人工处理”。
+- 这部分不再混进 `reviewWaiting`；等审核、未挂回、已出结论三类数字分开看，避免把“等站点”和“要人改”混成一个待办数。
+- 新增 `doctor_review_needs_human` 的单测断言，文档同步到 `doc/OPERATIONS.md`。
+
 ### Chore — 第 83–93 轮：待审队列逐站回访（2026-12-13）
 
 - pthome 6 条、tjupt 7 条、xingyunge 7 条、cyanbug 7 条、crabpt 7 条、muxuege 5 条、tey 4 条、qingwa 3 条、xingtan 1 条、haoxue 1 条，共 48 条逐站回访；除 tjupt 1 条已记的“站上已找不到”、qingwa 2 条“已修正但站点还挂旧横幅”外，全部仍等审核。

@@ -301,6 +301,15 @@ fn doctor_review_status(status: CoverageStatus) -> bool {
     )
 }
 
+/// 审核没过、站上已找不到：不再等站点，但还要人决定改种、重发或清 qB 残留。
+/// 这部分不进 `reviewWaiting`，否则会把“等审核”和“已出结论”混成一个数字。
+fn doctor_review_needs_human(status: CoverageStatus) -> bool {
+    matches!(
+        status,
+        CoverageStatus::ReviewRejected | CoverageStatus::GoneFromSite
+    )
+}
+
 /// 待核验格子的排队顺序：刚发布、等 tracker 回包的排最前，其次候选待审，
 /// 最后才是已发布但站点还在审的。否则按 hash 排序时，新发的种子会被
 /// 一堆老格子挤到 10 条截断线以外，终端看起来“没有这条”。
@@ -363,6 +372,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     let mut picks: Vec<DoctorPick> = Vec::new();
     let mut review_cells = 0usize;
     let mut review_without_hash = 0usize;
+    let mut review_needs_human = 0usize;
     for e in index.contents.values() {
         for (site, cell) in &e.coverage {
             if doctor_review_status(cell.status) {
@@ -370,6 +380,9 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                 if cell.verify_hash.is_none() {
                     review_without_hash += 1;
                 }
+            }
+            if doctor_review_needs_human(cell.status) {
+                review_needs_human += 1;
             }
             if !doctor_should_check(cell.status, cell.verify_hash.is_some()) {
                 continue;
@@ -453,6 +466,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             "pendingTotal": pending_total,
             "reviewWaiting": review_cells,
             "reviewWithoutSeed": review_without_hash,
+            "reviewNeedsHuman": review_needs_human,
             "pendingChecks": checks_json,
         });
         println!("{}", serde_json::to_string_pretty(&body)?);
@@ -510,6 +524,11 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     if review_without_hash > 0 {
         println!(
             "\n另有 {review_without_hash} 个站点格子等审核或候选，种子还没挂回 qB，不在上面的待核验队列里"
+        );
+    }
+    if review_needs_human > 0 {
+        println!(
+            "\n另有 {review_needs_human} 个格子审核没过或站上已找不到，需要人工处理（改种、重发或清 qB 残留）"
         );
     }
     Ok(())
@@ -2697,7 +2716,7 @@ mod tests {
     }
 
     #[test]
-    fn doctor_counts_candidate_and_pending_review_as_waiting() {
+    fn doctor_separates_waiting_review_from_finished_review() {
         assert!(doctor_review_status(CoverageStatus::CandidatePending));
         assert!(doctor_review_status(CoverageStatus::PendingReview));
         assert!(!doctor_review_status(CoverageStatus::Verifying));
@@ -2705,6 +2724,12 @@ mod tests {
         assert!(
             !doctor_review_status(CoverageStatus::ReviewRejected),
             "审核没过是结论，不再算等审核"
+        );
+        assert!(doctor_review_needs_human(CoverageStatus::ReviewRejected));
+        assert!(doctor_review_needs_human(CoverageStatus::GoneFromSite));
+        assert!(
+            !doctor_review_needs_human(CoverageStatus::PendingReview),
+            "等审核不能算进已出结论的人工项"
         );
     }
 
