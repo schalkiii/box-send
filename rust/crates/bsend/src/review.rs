@@ -43,7 +43,7 @@ pub struct ReviewCheckOptions {
 pub enum ReviewCheckOutcome {
     StillPending,
     StillFixed,
-    StillBad,
+    StillGone,
     Clean,
     MarkedPending,
     MarkedRejected,
@@ -60,7 +60,7 @@ impl ReviewCheckOutcome {
         match self {
             ReviewCheckOutcome::StillPending => "仍在等审核",
             ReviewCheckOutcome::StillFixed => "已修正、仍挂旧横幅",
-            ReviewCheckOutcome::StillBad => "仍是不通过或站上没有",
+            ReviewCheckOutcome::StillGone => "站上已找不到",
             ReviewCheckOutcome::Clean => "页面正常，没有审核标记",
             ReviewCheckOutcome::MarkedPending => "新记下等审核",
             ReviewCheckOutcome::MarkedRejected => "新记下审核没过",
@@ -769,7 +769,7 @@ pub fn recheck_reviews(
                         &site,
                         &name,
                         &url,
-                        ReviewCheckOutcome::StillBad,
+                        ReviewCheckOutcome::StillGone,
                         msg.clone(),
                     );
                 }
@@ -1826,9 +1826,19 @@ mod tests {
         assert_eq!(item.site, "qingwa");
         assert_eq!(item.url, "https://qingwapt.com/details.php?id=209982");
         assert_eq!(item.outcome.label(), "仍在等审核");
+        record_review_item(
+            &mut summary,
+            "cspt",
+            "The.Disguiser.Complete.HDTV.1080p.AAC.x264-JING",
+            "https://cspt.top/details.php?id=260050",
+            ReviewCheckOutcome::StillGone,
+            "详情页写：没有该ID的种子",
+        );
+        assert_eq!(summary.items[1].outcome.label(), "站上已找不到");
         let json = serde_json::to_value(&summary).unwrap();
         assert_eq!(json["items"][0]["outcome"], "still_pending");
         assert_eq!(json["items"][0]["site"], "qingwa");
+        assert_eq!(json["items"][1]["outcome"], "still_gone");
     }
 
     #[test]
