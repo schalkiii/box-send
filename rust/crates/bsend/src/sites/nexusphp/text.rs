@@ -197,6 +197,7 @@ pub fn download_notice(html: &str) -> String {
         "已被屏蔽",
         "请登录",
         "无权",
+        "没有该权限",
         "不存在",
         "已到期",
         "频繁",

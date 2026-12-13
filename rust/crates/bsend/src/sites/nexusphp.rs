@@ -2242,6 +2242,11 @@ mod tests {
             download_notice("<html>对不起，该种子尚未通过审核，请稍后再试。</html>")
                 .contains("审核")
         );
+        // qingwa 实测：下载页回「你没有该权限！」，不能退成“cookie 失效”这种猜法
+        assert!(
+            download_notice("<html><body><h2>错误</h2><td>你没有该权限！</td></body></html>")
+                .contains("你没有该权限")
+        );
         assert_eq!(download_notice("一切正常"), "");
     }
 

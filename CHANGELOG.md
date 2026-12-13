@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — 下载页“没有该权限”不再误报成 cookie 失效（2026-12-13）
+
+- qingwa 两条待审种下载时回 32 KB HTML，正文是“你没有该权限！”；旧 `download_notice` 只认“无权”，没命中就落成“可能 cookie 失效或下载链接错误”，把人往登录态上带。
+- 关键词补 `没有该权限`，现在错误信息是“站点提示：错误你没有该权限”，能直接看出是站点权限/审核态，不是 cookie。
+- `notice_extraction` 单测补这条真实页面结构；不改变下载成功路径。
+
 ### Chore — 第 98 轮：待审格子补挂回 qB（2026-12-13）
 
 - 用 `bsend pull` 逐一核对 52 个“等审核/候选但没挂回种子”的格子，49 个目标种其实已经在 qB 里，只是覆盖记录缺 `verifyHash`；补记后 doctor 的 `reviewWithoutSeed` 从 52 降到 3，`pendingTotal` 从 59 升到 106（能查 tracker 的格子变多，不是新增积压）。
