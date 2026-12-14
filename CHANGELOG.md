@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feat — 体检报告后台回访最近一次结果（2026-12-14）
+
+- `doctor` 读 `dataDir\logs` 里最新一份 `followup-*.log`，终端写“后台回访：上次 N 小时前结束 exit=0（日志名）”。
+- `exit≠0` 会直接提示看日志（最常见是找不到 bsend.exe 或 qB 没开）；`exit=0` 但超过 12 小时没跑会提示检查计划任务。
+- `doctor --json` 增加 `followupLastExit`、`followupLastRun`、`followupLog`、`followupAdvice`。背景：后台回访曾因找不到 exe 连跑几天 `exit=1`，体检完全看不出来。
+
 ### Fix — 后台回访能找到 Z 盘的 bsend.exe（2026-12-14）
 
 - 计划任务 `BoxSend Followup` 从编译目录改到 `Z:\rust_target` 后每次都 `exit=1`：`bsend-followup.ps1` 写死找 `rust\target\release\bsend.exe`，而报错又发生在建日志目录之前，日志里一点痕迹都没有。

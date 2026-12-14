@@ -5,6 +5,7 @@
 //! 实际只是排队。这里只统计日志事实，不替 qB 做决定，也不改任何设置。
 
 use crate::qbittorrent::QbLogEntry;
+use std::path::Path;
 
 /// 日志体检结果。时间窗口只影响 `wakes_recent` 与 `recent_alerts`。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +81,84 @@ pub fn wake_advice(
     Some(format!(
         "{window}有 {wakes_recent} 次系统唤醒触发了全库重新广播；{torrent_count} 条种子的 announce 会排队，排队期间 tracker 显示“未联系”属正常，不是站点封禁。等队列消化；不要反复重启 qB，每次重启又会重播一轮。"
     ))
+}
+
+/// 后台回访日志的一份结论。日志由 `scripts/bsend-followup.ps1` 每 6 小时写一份
+/// `followup-YYYYMMDD.log`，最后一行固定是“回访结束 exit=N”。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FollowupStatus {
+    pub log_name: String,
+    /// 文件最后写时间（unix 秒）。脚本每次追加都会刷新，能代表这一轮的结束时间。
+    pub finished_at: i64,
+    pub exit_code: i32,
+}
+
+/// 读最近一份回访日志的结论：取文件名最新的 `followup-*.log`，
+/// `exit` 取里面最后一条“回访结束 exit=N”，结束时间取文件最后写时间。
+pub fn followup_status(log_dir: &Path) -> Option<FollowupStatus> {
+    let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    for entry in std::fs::read_dir(log_dir).ok()? {
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with("followup-") && name.ends_with(".log")) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if newest.as_ref().is_none_or(|(t, _)| modified > *t) {
+            newest = Some((modified, entry.path()));
+        }
+    }
+    let (modified, path) = newest?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    let exit_code = text
+        .lines()
+        .rev()
+        .find_map(|line| line.split("回访结束 exit=").nth(1))
+        .and_then(|tail| tail.trim().parse::<i32>().ok())?;
+    let finished_at = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    Some(FollowupStatus {
+        log_name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        finished_at,
+        exit_code,
+    })
+}
+
+/// 多久没跑算异常：计划任务每 6 小时一次，留两轮宽限。
+const FOLLOWUP_STALE_SECS: i64 = 12 * 3600;
+
+/// 后台回访的判读。正常（最近一轮 exit=0 且 12 小时内跑过）返回 None。
+pub fn followup_advice(status: Option<&FollowupStatus>, now: i64) -> Option<String> {
+    let Some(st) = status else {
+        return Some(
+            "还没找到后台回访日志（logs\\followup-*.log）：确认计划任务 BoxSend Followup 是否在跑"
+                .into(),
+        );
+    };
+    if st.exit_code != 0 {
+        return Some(format!(
+            "上次后台回访 exit={}（{}）：打开这份日志看原因；最常见是找不到 bsend.exe 或 qB 没开",
+            st.exit_code, st.log_name
+        ));
+    }
+    let age = (now - st.finished_at).max(0);
+    if age > FOLLOWUP_STALE_SECS {
+        return Some(format!(
+            "后台回访最近一次是 {} 小时前（{}）：计划任务可能没触发，检查 BoxSend Followup",
+            age / 3600,
+            st.log_name
+        ));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -170,5 +249,71 @@ mod tests {
         let text = wake_advice(3, 43_000, 60).unwrap();
         assert!(text.contains("3 次"));
         assert!(text.contains("43000 条"));
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("bsend-doctor-{tag}-{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn followup_status_reads_latest_log_and_exit_code() {
+        let dir = temp_dir("followup");
+        std::fs::write(
+            dir.join("followup-20251214.log"),
+            "[2026-12-14 23:08:01] 回访异常：找不到 bsend.exe\n[2026-12-14 23:08:01] 回访结束 exit=1\n",
+        )
+        .unwrap();
+        // 稍等再写第二份，保证 mtime 更新。
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(
+            dir.join("followup-20251215.log"),
+            "[2026-12-15 02:57:23] 开始回访 limit=0\n[2026-12-15 02:57:24] 回访结束 exit=0\n",
+        )
+        .unwrap();
+        let st = followup_status(&dir).expect("应该读到回访日志");
+        assert_eq!(st.log_name, "followup-20251215.log");
+        assert_eq!(st.exit_code, 0);
+        assert!(st.finished_at > 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn followup_status_ignores_logs_without_finish_line() {
+        let dir = temp_dir("followup-nofinish");
+        std::fs::write(dir.join("followup-20251215.log"), "只有开头没有结束\n").unwrap();
+        assert!(followup_status(&dir).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn followup_advice_flags_failure_and_stale_runs() {
+        let missing = followup_advice(None, 1_000_000).unwrap();
+        assert!(missing.contains("计划任务"), "{missing}");
+
+        let failed = FollowupStatus {
+            log_name: "followup-20251214.log".into(),
+            finished_at: 1_000_000,
+            exit_code: 1,
+        };
+        let text = followup_advice(Some(&failed), 1_000_100).unwrap();
+        assert!(text.contains("exit=1"), "{text}");
+        assert!(text.contains("找不到 bsend.exe"), "{text}");
+
+        let stale = FollowupStatus {
+            log_name: "followup-20251215.log".into(),
+            finished_at: 1_000_000,
+            exit_code: 0,
+        };
+        let text = followup_advice(Some(&stale), 1_000_000 + 13 * 3600).unwrap();
+        assert!(text.contains("13 小时前"), "{text}");
+
+        // 正常：exit=0 且两小时内跑过，不报。
+        assert!(followup_advice(Some(&stale), 1_000_000 + 2 * 3600).is_none());
     }
 }

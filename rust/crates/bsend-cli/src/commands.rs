@@ -407,6 +407,13 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         (a.state.as_str(), a.name.as_str()).cmp(&(b.state.as_str(), b.name.as_str()))
     });
     let now = bsend::coverage::now_unix();
+    // 后台回访是另一条常开的链路：脚本找不到 exe 或 qB 没开时只会 exit≠0，
+    // 不看日志就发现不了。这里只读最近一份日志，不改任何状态。
+    let followup_dir = cfg.data_dir.as_ref().map(|d| d.join("logs"));
+    let followup = followup_dir
+        .as_deref()
+        .and_then(bsend::doctor::followup_status);
+    let followup_note = bsend::doctor::followup_advice(followup.as_ref(), now);
     let summary = bsend::doctor::summarize_log(&logs, now, WAKE_WINDOW_SECS);
     // 种子数没查到时不猜唤醒影响范围：拿 0 条去算会写出误导性结论。
     let advice = if torrent_count_note.is_some() {
@@ -593,6 +600,10 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                     "savePath": t.save_path,
                 }))
                 .collect::<Vec<_>>(),
+            "followupLastExit": followup.as_ref().map(|f| f.exit_code),
+            "followupLastRun": followup.as_ref().map(|f| f.finished_at),
+            "followupLog": followup.as_ref().map(|f| f.log_name.clone()),
+            "followupAdvice": followup_note,
             "pendingTotal": pending_total,
             "reviewWaiting": review_cells,
             "reviewWithoutSeed": review_without_hash,
@@ -658,6 +669,20 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             if torrent_errors.len() > 5 {
                 println!("  另 {} 条看 --json", torrent_errors.len() - 5);
             }
+        }
+    }
+    if let Some(dir) = followup_dir.as_deref() {
+        match &followup {
+            Some(f) => println!(
+                "\n后台回访：上次 {}结束 exit={}（{}）",
+                relative_time_text(f.finished_at, now),
+                f.exit_code,
+                f.log_name
+            ),
+            None => println!("\n后台回访：{} 里还没有 followup-*.log", dir.display()),
+        }
+        if let Some(note) = &followup_note {
+            println!("  {note}");
         }
     }
     if checks.is_empty() {
