@@ -253,7 +253,7 @@ pub(crate) enum Cmd {
         /// 同时开几个站（1–12）
         #[arg(long, default_value_t = 6)]
         concurrency: usize,
-        /// 顺带打开多少条“审核不通过/删种/警告/下载受限”消息读正文（0 = 只列列表，不点消息）
+        /// 每个站顺带打开多少条“审核不通过/删种/警告/下载受限”消息读正文（0 = 只列列表，不点消息）
         #[arg(long, default_value_t = 0)]
         bodies: usize,
         /// 输出 camelCase JSON（给脚本/GUI 吃）

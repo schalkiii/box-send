@@ -392,7 +392,7 @@ cargo build --release -p bsend-cli
 .\target\release\bsend.exe --config "$env:LOCALAPPDATA\BoxSend\boxsend.json" inbox --bodies 5
 ```
 
-默认只 GET 各站 `messages.php` 列表页：不点开消息正文、不发站内信、不回信、不改 `coverage.json`。加 `--bodies N` 才会再 GET 最多 N 条需要看原因的消息详情页，正文抽成一行纯文本、截到 400 字，JSON 里放在 `body` 字段；审核通过和系统通知不读。它同样不点“标记已读”、不回信。默认站点来自 `bsend stats` 的同一份日志（当前 48 个有发种记录的站），手动发过但日志里没有的站用 `--sites` 补。列表里的时间只认日期样式（`YYYY-MM-DD` / `YYYY/MM/DD`），发件人等级写在 `span[title]` 里时不会再串到时间列；“审核通过 / 审核不通过 / 删种断种 / 下载受限 / 警告违规”只是按标题和行文字做的粗分类，**历史消息也会被列出来，不能当成当前覆盖状态**；真要改覆盖记录仍以详情页审核标记为准（`bsend followup`）。打不开的站会把错误原文留在报告里，不能当成“没有消息”；已知 hdbao 的 `messages.php` 仍回 HTTP 500。
+默认只 GET 各站 `messages.php` 列表页：不点开消息正文、不发站内信、不回信、不改 `coverage.json`。加 `--bodies N` 才会每站再 GET 最多 N 条需要看原因的消息详情页，正文抽成一行纯文本、截到 400 字，JSON 里放在 `body` 字段；审核通过和系统通知不读。它同样不点“标记已读”、不回信。列表解析同时支持表格行和观众站那种 `div.pm-item-row` 布局（发件人、时间、未读状态从对应 class 读）。默认站点来自 `bsend stats` 的同一份日志（当前 48 个有发种记录的站），手动发过但日志里没有的站用 `--sites` 补。列表里的时间只认日期样式（`YYYY-MM-DD` / `YYYY/MM/DD`），发件人等级写在 `span[title]` 里时不会再串到时间列；“审核通过 / 审核不通过 / 删种断种 / 下载受限 / 警告违规”只是按标题和行文字做的粗分类，**历史消息也会被列出来，不能当成当前覆盖状态**；真要改覆盖记录仍以详情页审核标记为准（`bsend followup`）。打不开的站会把错误原文留在报告里，不能当成“没有消息”；已知 hdbao 的 `messages.php` 仍回 HTTP 500。
 
 自动发种每轮开头也会自动跑一次只读扫描：扫本轮自动发种白名单里的站，`--sites` 会再收窄范围；结果写进发种日志；打不开或没有 Cookie 只记日志，不阻断发种。要看全量站清单或结构化 JSON，仍用上面的 `bsend inbox`。
 

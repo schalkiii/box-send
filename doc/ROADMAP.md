@@ -7,7 +7,7 @@
 截至 2026-12-13 深夜：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1061 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1063 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -80,9 +80,10 @@
 
 ### 2.9 2026-12-15 收件箱按需读正文
 
-- `bsend inbox --bodies N` 只打开“审核不通过 / 删种 / 警告 / 下载受限”消息的详情页，未读优先，最多 N 条；正文抽成一行纯文本、截到 400 字，`--json` 放在 `body` 字段。仍然不点“标记已读”、不回信。
+- `bsend inbox --bodies N` 只打开“审核不通过 / 删种 / 警告 / 下载受限”消息的详情页，未读优先，每站最多 N 条；正文抽成一行纯文本、截到 400 字，`--json` 放在 `body` 字段。仍然不点“标记已读”、不回信。
 - 青蛙 [645062](https://qingwapt.com/messages.php?action=viewmessage&id=645062) 读出“标题检测到 DTS-HD MA 却勾了 Other、Blu-ray 类型没选原生或 DIY”，[645061](https://qingwapt.com/messages.php?action=viewmessage&id=645061) 读出“剧集标题缺 S**E**、简介感谢说明没用 quote 开头”；熊猫 [494097](https://pandapt.net/messages.php?action=viewmessage&id=494097) 读出“去除横屏BOR标签”，[494004](https://pandapt.net/messages.php?action=viewmessage&id=494004) 读出“勾选DIY标签”。
-- 青蛙主题把整页包在 `td#nav_block.text` 里，第一次实测把整页菜单当成了正文；已改成先按 `#outer`/`#nav_block`/`#footer` 和导航词排除页面外壳，再取最长正文单元格，并补了对应单测。
+- 同一批还读出：麒麟 [354164](https://www.hdkyl.in/messages.php?action=viewmessage&id=354164)“#479362 图片少于 2 张”、[354778](https://www.hdkyl.in/messages.php?action=viewmessage&id=354778)“Cinderella Man 因断种过久被系统自动删除”；财神 [232910](https://cspt.top/messages.php?action=viewmessage&id=232910)“《知否》超过七天未做种且未出种被清理”、[211128](https://cspt.top/messages.php?action=viewmessage&id=211128)“MediaInfo 栏为空”；UBits [1609438](https://ubits.club/messages.php?action=viewmessage&id=1609438)“当前无人做种，请先做种再等审核”、[1609357](https://ubits.club/messages.php?action=viewmessage&id=1609357)“保持做种到出种；缺海报图已帮改”；观众站 [5203132](https://audiences.me/messages.php?action=viewmessage&id=5203132)“Poirot S01-S13 合集被删，原因：禁转合集”。
+- 青蛙主题把整页包在 `td#nav_block.text` 里，第一次实测把整页菜单当成了正文；已改成先按 `#outer`/`#nav_block`/`#footer` 和导航词排除页面外壳，再取最长正文单元格，并补了对应单测。观众站列表用 `div.pm-item-row` 而不是 `tr`，原来按最近的 `tr` 取行文字会把整张列表算进每条消息，把“种子认领结算通知”误判成删种；现在按 `pm-item-row` 取本行，正文读 `div.pm-view__body`，实测两条删种原因分别是“禁转合集”和“web 二压”。
 
 ## 3. 代码和工程待处理
 

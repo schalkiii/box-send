@@ -1385,7 +1385,7 @@ pub(super) fn cmd_inbox(
             "只读巡检 {} 个站的收件箱（GET messages.php；{}）",
             adapters.len(),
             if bodies > 0 {
-                format!("顺带读最多 {bodies} 条消息正文，不回信")
+                format!("每站顺带读最多 {bodies} 条消息正文，不回信")
             } else {
                 "不点消息、不回信".to_string()
             }
@@ -1396,7 +1396,7 @@ pub(super) fn cmd_inbox(
     if bodies > 0 {
         let errors = bsend::inbox::attach_bodies(&mut reports, &adapters, bodies);
         if !as_json {
-            println!("顺带打开了最多 {bodies} 条需要看原因的消息正文");
+            println!("顺带打开了每站最多 {bodies} 条需要看原因的消息正文");
         }
         for e in errors {
             eprintln!("读正文失败：{e}");

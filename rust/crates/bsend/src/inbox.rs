@@ -175,6 +175,12 @@ pub fn parse_messages(html: &str, base: &str, limit: usize) -> Vec<InboxMessage>
     let Ok(img_sel) = Selector::parse("img") else {
         return Vec::new();
     };
+    let Ok(status_sel) = Selector::parse(".pm-item__status") else {
+        return Vec::new();
+    };
+    let Ok(user_sel) = Selector::parse(".pm-item__user") else {
+        return Vec::new();
+    };
     let Ok(base_url) = Url::parse(base) else {
         return Vec::new();
     };
@@ -210,18 +216,36 @@ pub fn parse_messages(html: &str, base: &str, limit: usize) -> Vec<InboxMessage>
         let row = link
             .ancestors()
             .filter_map(ElementRef::wrap)
-            .find(|e| e.value().name() == "tr");
-        let cells: Vec<String> = row
-            .map(|r| {
+            .find(|e| e.value().name() == "tr" || is_pm_item_row(e));
+        // audiences 这类主题不用表格行：一条消息包在 `div.pm-item-row` 里，
+        // 再往上找 `tr` 会把整张消息列表当“本行文字”，分类全被别的行带偏。
+        let div_row = row.is_some_and(|r| r.value().name() != "tr");
+        let cells: Vec<String> = if div_row {
+            Vec::new()
+        } else {
+            row.map(|r| {
                 r.select(&td_sel)
                     .map(|td| collapse(td.text().collect::<Vec<_>>().join(" ")))
                     .collect()
             })
-            .unwrap_or_default();
-        let row_text = row
-            .map(|r| collapse(r.text().collect::<Vec<_>>().join(" ")))
-            .unwrap_or_else(|| title.clone());
-        let sender = cells.get(2).cloned().unwrap_or_default();
+            .unwrap_or_default()
+        };
+        let row_text = if div_row {
+            title.clone()
+        } else {
+            row.map(|r| collapse(r.text().collect::<Vec<_>>().join(" ")))
+                .unwrap_or_else(|| title.clone())
+        };
+        let sender = if div_row {
+            row.and_then(|r| {
+                r.select(&user_sel)
+                    .next()
+                    .map(|u| collapse(u.text().collect::<Vec<_>>().join(" ")))
+            })
+            .unwrap_or_default()
+        } else {
+            cells.get(2).cloned().unwrap_or_default()
+        };
         // 发件人等级也常写成 `<span title="种审员">`；不能拿行内第一个
         // `span[title]` 当时间，否则 dubhe 这类主题会把“种审员”写进 at。
         // 只认日期样式的 title，找不到再退到单元格里的日期，最后才用第 4 列。
@@ -241,7 +265,10 @@ pub fn parse_messages(html: &str, base: &str, limit: usize) -> Vec<InboxMessage>
                 let alt = img.value().attr("alt").unwrap_or("").to_lowercase();
                 let title = img.value().attr("title").unwrap_or("");
                 class.contains("unread") || alt.contains("unread") || title.contains("未读")
-            })
+            }) || r
+                .select(&status_sel)
+                .filter_map(|s| s.value().attr("title"))
+                .any(|t| t.contains("未读"))
         });
         let kind = classify(&format!("{title} {row_text}"));
         out.push(InboxMessage {
@@ -323,7 +350,13 @@ fn wants_body(kind: InboxKind) -> bool {
 pub fn extract_message_body(html: &str) -> Option<String> {
     let doc = Html::parse_document(html);
     let mut best: Option<String> = None;
-    for sel in ["td.text", "div.text", "td[class*='text']", "#message"] {
+    for sel in [
+        "td.text",
+        "div.text",
+        "td[class*='text']",
+        ".pm-view__body",
+        "#message",
+    ] {
         let Ok(sel) = Selector::parse(sel) else {
             continue;
         };
@@ -374,6 +407,17 @@ fn is_page_chrome(el: &ElementRef) -> bool {
     let class = el.value().attr("class").unwrap_or("");
     matches!(id, "outer" | "nav_block" | "footer" | "header")
         || class.split_whitespace().any(|c| c == "outer")
+}
+
+/// 观众站这类主题用 `div.pm-item-row` 包一条消息，不是表格行。
+fn is_pm_item_row(el: &ElementRef) -> bool {
+    el.value()
+        .attr("class")
+        .map(|c| {
+            c.split_whitespace()
+                .any(|t| t == "pm-item-row" || t == "pm-item")
+        })
+        .unwrap_or(false)
 }
 
 /// 纯文字兜底：整页导航混进来时通常同时出现多个站点菜单词，正文不会连中两个。
@@ -429,7 +473,7 @@ pub fn fetch_message_body(adapter: &NexusPhp, url: &str) -> Result<String> {
     extract_message_body(&html).ok_or_else(|| anyhow!("消息页里没找到正文：{url}"))
 }
 
-/// 给最需要看正文的消息补 `body`：未读优先，最多试 `max` 条。返回读失败的说明，
+/// 给最需要看正文的消息补 `body`：未读优先，每个站最多试 `max` 条。返回读失败的说明，
 /// 单条读不到不影响其它条。
 pub fn attach_bodies(
     reports: &mut [InboxSiteReport],
@@ -442,7 +486,6 @@ pub fn attach_bodies(
     let by_site: HashMap<&str, &Arc<NexusPhp>> =
         adapters.iter().map(|a| (a.site_id.as_str(), a)).collect();
     let mut errors = Vec::new();
-    let mut attempted = 0;
     for report in reports.iter_mut() {
         if report.status != "ok" {
             continue;
@@ -456,11 +499,7 @@ pub fn attach_bodies(
             .collect();
         // 未读排前面：管理员刚回的拒绝原因比历史消息更值得先看。
         idx.sort_by_key(|&i| !report.messages[i].unread);
-        for i in idx {
-            if attempted >= max {
-                return errors;
-            }
-            attempted += 1;
+        for i in idx.into_iter().take(max) {
             let msg = &mut report.messages[i];
             match fetch_message_body(adapter, &msg.url) {
                 Ok(body) => msg.body = Some(body),
@@ -560,6 +599,37 @@ mod tests {
     }
 
     #[test]
+    fn parses_div_based_rows_without_pulling_in_other_messages() {
+        // audiences 实机：一条消息是 `div.pm-item-row`，外层还套着大表格；
+        // 若按最近的 `tr` 取行文字，会把整张列表都算进来，“认领结算通知”被误判成删种。
+        let html = r#"
+<html><body><table><tr><td>
+<div class="pm-item-row"><div class="pm-item">
+  <input class="pm-item__check" type="checkbox" name="messages[]" value="1">
+  <span class="pm-item__status" title="已读"></span>
+  <a class="pm-item__subject" href="messages.php?action=viewmessage&amp;id=1">&#039;种子认领结算通知&#039;</a>
+  <span class="pm-item__user"><i class="fas fa-user"></i>系统</span>
+  <span class="pm-item__time"><span title="2026-12-01 06:26:30">13天前</span></span>
+</div></div>
+<div class="pm-item-row"><div class="pm-item">
+  <input class="pm-item__check" type="checkbox" name="messages[]" value="2">
+  <span class="pm-item__status" title="未读"></span>
+  <a class="pm-item__subject" href="messages.php?action=viewmessage&amp;id=2">种子被删除</a>
+  <span class="pm-item__user"><i class="fas fa-user"></i>系统</span>
+  <span class="pm-item__time"><span title="2026-12-04 18:01:53">10天前</span></span>
+</div></div>
+</td></tr></table></body></html>"#;
+        let rows = parse_messages(html, "https://audiences.test/", 10);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].kind, InboxKind::Other, "认领结算通知不能算删种");
+        assert_eq!(rows[0].sender, "系统");
+        assert_eq!(rows[0].at, "2026-12-01 06:26:30");
+        assert!(!rows[0].unread);
+        assert_eq!(rows[1].kind, InboxKind::TorrentRemoved);
+        assert!(rows[1].unread);
+    }
+
+    #[test]
     fn sender_rank_span_is_not_used_as_time() {
         // dubhe 实机：发件人等级先出现 `<span title="种审员">`，真正的日期在后面。
         let html = r#"
@@ -636,6 +706,17 @@ mod tests {
             clean_body_text("标题未包含 <b>S**E**</b> 请确认<br>修改后重提"),
             "标题未包含 S**E** 请确认 修改后重提"
         );
+    }
+
+    #[test]
+    fn reads_pm_view_body_from_custom_theme() {
+        // audiences 实机：正文在 `div.pm-view__body`，既没有 td.text 也没有 colspan。
+        let html = r#"<html><body>
+<div class="pm-page"><div class="pm-hero"><h1 class="pm-hero__title">种子被删除</h1></div>
+<article class="pm-view"><div class="pm-view__body">你上传的种子'Poirot S01-S13 Collection'被管理员删除。原因：禁转合集</div></article>
+</div></body></html>"#;
+        let body = extract_message_body(html).expect("应能读 pm-view__body");
+        assert!(body.contains("禁转合集"), "{body}");
     }
 
     #[test]
