@@ -146,7 +146,7 @@ pub fn followup_advice(status: Option<&FollowupStatus>, now: i64) -> Option<Stri
     };
     if st.exit_code != 0 {
         return Some(format!(
-            "上次后台回访 exit={}（{}）：打开这份日志看原因；最常见是找不到 bsend.exe 或 qB 没开",
+            "上次后台回访 exit={}（{}）：打开这份日志看原因；最常见是找不到 bsend.exe、qB 没开，或 qB WebUI 暂时卡住（端口通但几十秒不回包）",
             st.exit_code, st.log_name
         ));
     }

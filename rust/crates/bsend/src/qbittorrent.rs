@@ -524,6 +524,39 @@ impl QBittorrent {
         if self.logged_in.load(Ordering::Relaxed) {
             return Ok(());
         }
+        // 2026-12-15 现场：qB 进程在、9091 端口能连上，但 WebUI 线程卡了几分钟没回登录包，
+        // 后台回访只跑一次就 exit=1。这里只对超时/连不上重试；密码错、HTTP 错误不重试。
+        const ATTEMPTS: usize = 3;
+        let mut last_transport: Option<anyhow::Error> = None;
+        for attempt in 1..=ATTEMPTS {
+            match self.login_once() {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    let retryable = e
+                        .downcast_ref::<reqwest::Error>()
+                        .is_some_and(|r| r.is_timeout() || r.is_connect());
+                    if !retryable {
+                        return Err(e);
+                    }
+                    last_transport = Some(e);
+                    if attempt < ATTEMPTS {
+                        std::thread::sleep(Duration::from_secs(15));
+                    }
+                }
+            }
+        }
+        Err(last_transport.expect("至少试过一次")).with_context(|| {
+            // 实际最常见的现场是 qB 根本没开（或 WebUI 端口不对），底层只会回
+            // “由于目标计算机积极拒绝”。这里直接说清连的是哪个 WebUI、该先查什么。
+            format!(
+                "连不上 qB WebUI（{}）：已试 {ATTEMPTS} 次，每次间隔 15 秒；确认 qBittorrent 已经启动、WebUI 地址和端口正确，qB 刚启动或正在校验大量种子时要等它加载完",
+                self.base_url
+            )
+        })
+    }
+
+    /// 真正发一次登录请求；传输层错误原样返回，交给 `login` 判断要不要重试。
+    fn login_once(&self) -> Result<()> {
         let resp = self
             .client
             .post(format!("{}/api/v2/auth/login", self.base_url))
@@ -531,15 +564,7 @@ impl QBittorrent {
                 ("username", self.username.as_str()),
                 ("password", self.password.as_str()),
             ])
-            .send()
-            .with_context(|| {
-                // 实际最常见的现场是 qB 根本没开（或 WebUI 端口不对），底层只会回
-                // “由于目标计算机积极拒绝”。这里直接说清连的是哪个 WebUI、该先查什么。
-                format!(
-                    "连不上 qB WebUI（{}）：确认 qBittorrent 已经启动、WebUI 地址和端口正确；刚启动时它要先加载完种子才会应答",
-                    self.base_url
-                )
-            })?;
+            .send()?;
         let status = resp.status().as_u16();
         let body = resp.text().unwrap_or_default();
         // qBittorrent 5.2+: 客户端已有活动会话时返回 204（无内容），同样视为登录成功

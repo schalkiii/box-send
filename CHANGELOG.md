@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — qB WebUI 卡住时登录会重试（2026-12-15）
+
+- 2026-12-15 05:08 计划任务首次按修好的脚本跑：exe 已经正确用上 `Z:\rust_target\release\bsend.exe`，但 qB 进程在、9091 端口能连、HTTP 登录包挂住几分钟不回，回访只试一次就 `exit=1`（`os error 10053`）；05:18 恢复，手工空跑 0.6 秒通过。
+- qB 登录只对超时/连不上重试，最多 3 次、每次间隔 15 秒；密码错、HTTP 错误不重试，避免把认证失败拖成慢重试。
+- `doctor` 的失败建议补上“qB WebUI 暂时卡住（端口通但几十秒不回包）”，不再只提示找不到 exe 或 qB 没开。
+
 ### Feat — 收件箱可按需读消息正文（2026-12-15）
 
 - `bsend inbox` 原来只按标题和行文字分类，管理员写的不通过原因、删种理由都看不到，只能自己开浏览器翻消息。
@@ -16,7 +22,7 @@
 ### Feat — 体检报告后台回访最近一次结果（2026-12-14）
 
 - `doctor` 读 `dataDir\logs` 里最新一份 `followup-*.log`，终端写“后台回访：上次 N 小时前结束 exit=0（日志名）”。
-- `exit≠0` 会直接提示看日志（最常见是找不到 bsend.exe 或 qB 没开）；`exit=0` 但超过 12 小时没跑会提示检查计划任务。
+- `exit≠0` 会直接提示看日志（最常见是找不到 bsend.exe、qB 没开，或 qB WebUI 暂时卡住）；`exit=0` 但超过 12 小时没跑会提示检查计划任务。
 - `doctor --json` 增加 `followupLastExit`、`followupLastRun`、`followupLog`、`followupAdvice`。背景：后台回访曾因找不到 exe 连跑几天 `exit=1`，体检完全看不出来。
 
 ### Fix — 后台回访能找到 Z 盘的 bsend.exe（2026-12-14）

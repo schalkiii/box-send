@@ -96,7 +96,7 @@
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
 - **异步回访有积压**：等审核/候选 109 个站点格子，其中 3 个还没挂回 qB；另有 7 个站上已找不到或审核没过的格子等人工决定（2026-12-13 收件箱复核后的 `bsend doctor` 口径，新增财神 [260049](https://cspt.top/details.php?id=260049) 被系统删种）；做种待确认 0 条；HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
-- **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe；下一次计划任务跑完要在 `%LOCALAPPDATA%\BoxSend\logs\followup-*.log` 里确认有“开始回访 … exe=Z:\rust_target\release\bsend.exe”和“回访结束 exit=0”。
+- **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对超时/连不上试 3 次，间隔 15 秒；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
 - **Rust 和 Python 有重复规则**：北洋园字段收尾在 `reseed.rs` 和 `edit-seed.py` 各有一套，存在契约漂移风险。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
