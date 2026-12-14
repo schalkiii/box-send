@@ -358,6 +358,23 @@ fn doctor_detail(state: &str, note: &str) -> String {
     }
 }
 
+/// 体检里的种子数：查不到时给 null 并单独放错误，不能拿 0 冒充“qB 里没有种子”。
+fn doctor_torrent_count_json(count: usize, error: Option<&str>) -> serde_json::Value {
+    if error.is_some() {
+        serde_json::Value::Null
+    } else {
+        serde_json::Value::from(count)
+    }
+}
+
+/// 终端那行种子数：查不到时说清原因，别让读者以为缓存里是 0 条。
+fn doctor_torrent_count_text(count: usize, error: Option<&str>) -> String {
+    match error {
+        Some(err) => format!("种子数没查到：{err}"),
+        None => format!("种子 {count} 条（缓存口径）"),
+    }
+}
+
 pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     const WAKE_WINDOW_SECS: i64 = 3600;
     // 不走 connect_qb：它会先把“登录成功”打到 stdout，--json 时会把 JSON 弄脏。
@@ -370,7 +387,12 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         .test_connection()
         .with_context(|| "qB 连接失败，先查 url/账号/进程")?;
     // 种子数走增量缓存：缓存缺失时会拉一次全量，和 scan 的行为一致。
-    let torrents = qb.list_torrents_cached(&cfg.qb_sync_cache_dir())?;
+    // qB 刚启动、还在加载种子时，这步会按“缩水太多”直接报错；体检不能因此整个停掉，
+    // 其余检查（日志、报错种子、覆盖记录）照样能看，只把种子数标成“没查到”。
+    let (torrents, torrent_count_note) = match qb.list_torrents_cached(&cfg.qb_sync_cache_dir()) {
+        Ok(list) => (list, None),
+        Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+    };
     let (logs, log_error) = match qb.log_entries(-1) {
         Ok(logs) => (logs, None),
         Err(e) => (Vec::new(), Some(format!("{e:#}"))),
@@ -386,8 +408,12 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     });
     let now = bsend::coverage::now_unix();
     let summary = bsend::doctor::summarize_log(&logs, now, WAKE_WINDOW_SECS);
-    let advice =
-        bsend::doctor::wake_advice(summary.wakes_recent, torrents.len(), WAKE_WINDOW_SECS / 60);
+    // 种子数没查到时不猜唤醒影响范围：拿 0 条去算会写出误导性结论。
+    let advice = if torrent_count_note.is_some() {
+        None
+    } else {
+        bsend::doctor::wake_advice(summary.wakes_recent, torrents.len(), WAKE_WINDOW_SECS / 60)
+    };
 
     // 待核验：覆盖记录里“发布后等 tracker 回包”“候选待审”“已发布但站上还在审、
     // 种子已挂回 qB”的格子。每个 hash 只查一次；查不到 tracker 时把错误写进结果。
@@ -541,7 +567,11 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             .collect();
         let body = serde_json::json!({
             "qbittorrent": version,
-            "torrentCount": torrents.len(),
+            "torrentCount": doctor_torrent_count_json(
+                torrents.len(),
+                torrent_count_note.as_deref()
+            ),
+            "torrentCountError": torrent_count_note,
             "log": {
                 "total": summary.total,
                 "warnings": summary.warnings,
@@ -577,7 +607,10 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     }
 
     println!("{version}");
-    println!("种子 {} 条（缓存口径）", torrents.len());
+    println!(
+        "{}",
+        doctor_torrent_count_text(torrents.len(), torrent_count_note.as_deref())
+    );
     match &log_error {
         Some(err) => println!("日志读取失败：{err}"),
         None => {
@@ -2918,6 +2951,26 @@ mod tests {
             "没挂回 qB 的待审种没有可查的目标 hash，不能拿别的种冒充"
         );
         assert!(!doctor_should_check(CoverageStatus::Seeding, true));
+    }
+
+    #[test]
+    fn doctor_reports_unknown_torrent_count_instead_of_zero() {
+        // qB 还在加载、缓存缩水被拦时，这条命令不能报 0 条骗人。
+        let err = "qB 只回了 30000 条种子，缓存里有 40000 条";
+        let json = doctor_torrent_count_json(0, Some(err));
+        assert!(json.is_null(), "查不到必须给 null：{json}");
+        let text = doctor_torrent_count_text(0, Some(err));
+        assert!(text.starts_with("种子数没查到"), "{text}");
+        assert!(text.contains(err), "{text}");
+        // 正常读到条数时照旧。
+        assert_eq!(
+            doctor_torrent_count_json(40388, None),
+            serde_json::json!(40388)
+        );
+        assert_eq!(
+            doctor_torrent_count_text(40388, None),
+            "种子 40388 条（缓存口径）"
+        );
     }
 
     #[test]
