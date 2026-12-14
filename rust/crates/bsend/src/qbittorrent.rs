@@ -376,6 +376,42 @@ fn fresh_sync_generation() -> u64 {
         .unwrap_or(1)
 }
 
+/// 缓存里的种子数一下子少太多时先停下：qB 刚启动、还在加载种子时会先回一部分，
+/// 把它当全量写进缓存，后面的覆盖扫描就会把“qB 里明明有”看成“没有”，
+/// 甚至去站点重发。少于 500 条的小库、或删除比例不超过 10% 的情况不拦。
+const SHRINK_GUARD_MIN_BASE: usize = 500;
+const SHRINK_GUARD_MAX_PERCENT: usize = 10;
+
+/// 判断这次全量要不要因为“缩水太多”中止。`allowed` 由环境变量
+/// `BOX_SEND_ALLOW_QB_SHRINK=1` 打开：确认真删了这么多条时才用。
+fn sync_shrink_guard(prev: usize, new: usize, allowed: bool) -> Option<String> {
+    if allowed || prev < SHRINK_GUARD_MIN_BASE {
+        return None;
+    }
+    if new * 100 >= prev * (100 - SHRINK_GUARD_MAX_PERCENT) {
+        return None;
+    }
+    let lost = prev - new;
+    let percent = lost as f64 * 100.0 / prev as f64;
+    Some(format!(
+        "qB 只回了 {new} 条种子，缓存里有 {prev} 条，少了 {lost} 条（{percent:.1}%）。qB 刚启动或还在加载种子时会先回一部分，这时不能把它当全量覆盖缓存，否则覆盖扫描会把站上已有的当成没有。等 qB 加载完再跑；确认真的删了这么多条，设环境变量 BOX_SEND_ALLOW_QB_SHRINK=1 再跑。"
+    ))
+}
+
+fn shrink_guard_allowed() -> bool {
+    std::env::var("BOX_SEND_ALLOW_QB_SHRINK")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+}
+
+/// 全量结果落盘前的统一闸门：缩水太多就报错，旧缓存保持不动。
+fn ensure_sync_not_shrunk(prev: usize, new: usize) -> Result<()> {
+    match sync_shrink_guard(prev, new, shrink_guard_allowed()) {
+        Some(msg) => Err(anyhow!(msg)),
+        None => Ok(()),
+    }
+}
+
 pub struct QBittorrent {
     client: Client,
     base_url: String,
@@ -741,6 +777,8 @@ impl QBittorrent {
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
                     let base_generation = snapshot.generation;
+                    // 旧快照条数先记下来：下面 else 分支会把 snapshot.torrents move 走。
+                    let prev_count = snapshot.torrents.len();
                     let applied = if full_update {
                         // qB 认为 rid 太旧时会回 `full_update: true` 和一整份 torrents；
                         // 这时必须整体替换，不能拿全量对象去 patch 旧快照，否则已删种子会残留。
@@ -751,6 +789,11 @@ impl QBittorrent {
                         apply_sync(&mut torrents, &value).map(|delta| (torrents, Some(delta)))
                     };
                     if let Ok((torrents, delta)) = applied {
+                        if full_update {
+                            // qB 重启后 rid 太旧会回一整份；加载没完成时这份是残缺的。
+                            // 缩水太多就中止，旧缓存保持不动，命令下轮再跑。
+                            ensure_sync_not_shrunk(prev_count, torrents.len())?;
+                        }
                         let rid = value
                             .get("rid")
                             .and_then(Value::as_i64)
@@ -808,6 +851,11 @@ impl QBittorrent {
         }
 
         let (torrents, rid, cookie) = self.full_sync()?;
+        // 全量重拉同样可能是 qB 半加载的残缺列表：和磁盘上的旧快照比，
+        // 缩水太多就直接报错，不要拿它覆盖缓存。
+        if let Some(prev) = load_sync_snapshot(&snapshot_path, &self.base_url) {
+            ensure_sync_not_shrunk(prev.torrents.len(), torrents.len())?;
+        }
         let saved = save_fresh_sync_cache(
             &snapshot_path,
             &patch_path,
@@ -2372,6 +2420,22 @@ mod tests {
             "快照没落盘就不能推进 rid，否则下一轮会丢这段变更"
         );
         let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn sync_shrink_guard_blocks_partial_qb_snapshot() {
+        // qB 刚启动先回一小部分：40,000 → 30,000 必须拦住，旧缓存不许被覆盖。
+        let err = sync_shrink_guard(40_000, 30_000, false).expect("缩水 25% 要拦");
+        assert!(err.contains("40000"), "{err}");
+        assert!(err.contains("30000"), "{err}");
+        assert!(err.contains("BOX_SEND_ALLOW_QB_SHRINK=1"), "{err}");
+        // 删掉不超过 10% 是正常波动，不拦。
+        assert!(sync_shrink_guard(40_000, 36_000, false).is_none());
+        assert!(sync_shrink_guard(40_000, 39_000, false).is_none());
+        // 小库不套这个规则：几百条的站删几十条也可能是正常清理。
+        assert!(sync_shrink_guard(400, 100, false).is_none());
+        // 确认真删了这么多时，显式放行。
+        assert!(sync_shrink_guard(40_000, 30_000, true).is_none());
     }
 
     #[test]
