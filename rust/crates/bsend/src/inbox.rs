@@ -68,6 +68,18 @@ pub struct InboxSiteReport {
     pub messages: Vec<InboxMessage>,
 }
 
+/// 只保留未读消息，返回被筛掉的已读条数。终端和 JSON 都按筛完的结果输出，
+/// 所以加 `--unread` 时不必再逐处判断已读标记。
+pub fn retain_unread(reports: &mut [InboxSiteReport]) -> usize {
+    let mut dropped = 0;
+    for report in reports {
+        let before = report.messages.len();
+        report.messages.retain(|m| m.unread);
+        dropped += before - report.messages.len();
+    }
+    dropped
+}
+
 /// 并发扫描一组站点。每个站最多取 `limit` 条消息；只打开 `messages.php`。
 pub fn scan_sites(
     adapters: &[Arc<NexusPhp>],
@@ -757,5 +769,45 @@ mod tests {
         let errors = attach_bodies(&mut reports, &[], 0);
         assert!(errors.is_empty());
         assert!(reports[0].messages[0].body.is_none());
+    }
+
+    fn report_with(site: &str, unread_flags: &[bool]) -> InboxSiteReport {
+        InboxSiteReport {
+            site: site.to_string(),
+            status: "ok".to_string(),
+            title: String::new(),
+            login_expired: false,
+            error: String::new(),
+            messages: unread_flags
+                .iter()
+                .enumerate()
+                .map(|(i, unread)| InboxMessage {
+                    id: i.to_string(),
+                    title: format!("消息{i}"),
+                    sender: "管理组".to_string(),
+                    at: String::new(),
+                    unread: *unread,
+                    kind: InboxKind::Other,
+                    url: String::new(),
+                    body: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn retain_unread_keeps_unread_and_reports_dropped() {
+        let mut reports = vec![
+            report_with("a", &[true, false, true]),
+            report_with("b", &[false, false]),
+            report_with("c", &[]),
+        ];
+        let dropped = retain_unread(&mut reports);
+        assert_eq!(dropped, 3);
+        assert_eq!(reports[0].messages.len(), 2);
+        assert!(reports[0].messages.iter().all(|m| m.unread));
+        assert!(reports[1].messages.is_empty());
+        assert!(reports[2].messages.is_empty());
+        assert_eq!(reports[1].status, "ok", "筛消息不改站点状态");
     }
 }

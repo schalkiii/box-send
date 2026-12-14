@@ -1327,6 +1327,7 @@ pub(super) fn cmd_pull(
 
 /// 只读巡检各站收件箱：GET `messages.php` 列表页，列标题、发件人、时间、已读/未读和粗分类；
 /// 带 `--bodies` 时只打开“审核不通过/删种/警告/下载受限”这几类消息读正文。
+/// 带 `--unread` 时只保留未读消息，读正文也只读这些。
 /// 不发站内信、不点“标记已读”、不改覆盖记录。
 pub(super) fn cmd_inbox(
     cfg: &Config,
@@ -1334,6 +1335,7 @@ pub(super) fn cmd_inbox(
     limit: usize,
     concurrency: usize,
     bodies: usize,
+    only_unread: bool,
     as_json: bool,
 ) -> Result<()> {
     let wanted: Vec<String> = match sites {
@@ -1385,7 +1387,12 @@ pub(super) fn cmd_inbox(
             "只读巡检 {} 个站的收件箱（GET messages.php；{}）",
             adapters.len(),
             if bodies > 0 {
-                format!("每站顺带读最多 {bodies} 条消息正文，不回信")
+                format!(
+                    "{}每站顺带读最多 {bodies} 条消息正文，不回信",
+                    if only_unread { "只列未读；" } else { "" }
+                )
+            } else if only_unread {
+                "只列未读，不点消息、不回信".to_string()
             } else {
                 "不点消息、不回信".to_string()
             }
@@ -1393,6 +1400,12 @@ pub(super) fn cmd_inbox(
     }
     let reports = bsend::inbox::scan_sites(&adapters, limit, concurrency);
     let mut reports = reports;
+    if only_unread {
+        let dropped = bsend::inbox::retain_unread(&mut reports);
+        if !as_json {
+            println!("只列未读消息，已忽略 {dropped} 条已读");
+        }
+    }
     if bodies > 0 {
         let errors = bsend::inbox::attach_bodies(&mut reports, &adapters, bodies);
         if !as_json {
@@ -1454,11 +1467,15 @@ pub(super) fn cmd_inbox(
         }
         let total = report.messages.len();
         let unread_here = report.messages.iter().filter(|m| m.unread).count();
+        let head = if only_unread {
+            format!("未读 {total} 条")
+        } else {
+            format!("最近 {total} 条消息，未读 {unread_here}")
+        };
         println!(
-            "  {}：最近 {} 条消息，未读 {}{}",
+            "  {}：{}{}",
             report.site,
-            total,
-            unread_here,
+            head,
             if report.title.is_empty() {
                 String::new()
             } else {

@@ -256,6 +256,9 @@ pub(crate) enum Cmd {
         /// 每个站顺带打开多少条“审核不通过/删种/警告/下载受限”消息读正文（0 = 只列列表，不点消息）
         #[arg(long, default_value_t = 0)]
         bodies: usize,
+        /// 只列未读消息；读正文也只读未读的
+        #[arg(long)]
+        unread: bool,
         /// 输出 camelCase JSON（给脚本/GUI 吃）
         #[arg(long)]
         json: bool,
@@ -356,6 +359,7 @@ mod tests {
             "3",
             "--bodies",
             "4",
+            "--unread",
             "--json",
         ])
         .unwrap();
@@ -365,12 +369,14 @@ mod tests {
                 limit,
                 concurrency,
                 bodies,
+                unread,
                 json,
             } => {
                 assert_eq!(sites, Some(vec!["kufei".into(), "ptba".into()]));
                 assert_eq!(limit, 5);
                 assert_eq!(concurrency, 3);
                 assert_eq!(bodies, 4);
+                assert!(unread);
                 assert!(json);
             }
             other => panic!("unexpected command: {other:?}"),

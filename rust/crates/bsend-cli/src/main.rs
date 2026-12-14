@@ -144,8 +144,9 @@ fn main() -> Result<()> {
             limit,
             concurrency,
             bodies,
+            unread,
             json,
-        } => cmd_inbox(&cfg, sites, limit, concurrency, bodies, json),
+        } => cmd_inbox(&cfg, sites, limit, concurrency, bodies, unread, json),
         Cmd::Followup {
             dry_run,
             all,
