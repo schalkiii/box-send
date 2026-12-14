@@ -191,6 +191,22 @@ pub struct SiteCoverage {
     pub review_fixed_reason: Option<String>,
 }
 
+impl SiteCoverage {
+    /// 回访排序用的“上次看过”时间。审核相关的格子优先用 `last_review_check`；
+    /// 旧记录只有 `last_seed_check`（修复前两个字段写的是同一个值）时退回它。
+    /// 非审核状态不看 `last_seed_check`：那是做种核验的时间，不能当审核回访。
+    /// `followup` 的选条排序和 `doctor` 的“下一批回访”都走这里，两边口径才不会分叉。
+    pub fn review_check_time(&self) -> Option<i64> {
+        self.last_review_check.or_else(|| {
+            if self.status.is_review_related() {
+                self.last_seed_check
+            } else {
+                None
+            }
+        })
+    }
+}
+
 /// 源种定位结果（方案第五节）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1273,6 +1289,23 @@ mod tests {
             .insert("site".into(), coverage(incoming_status, incoming_at));
         merge_content_entry(&mut target, source);
         target.coverage.remove("site").unwrap()
+    }
+
+    #[test]
+    fn review_check_time_falls_back_to_seed_check_only_for_review_statuses() {
+        // 旧记录只有 last_seed_check（修复前两字段同值）：审核相关状态要认它，
+        // 否则 doctor 会把刚回访过的格子又列成“还没回访”，followup 也排到队尾。
+        let waiting = coverage(CoverageStatus::PendingReview, 1000);
+        assert_eq!(waiting.review_check_time(), Some(1000));
+        let candidate = coverage(CoverageStatus::CandidatePending, 2000);
+        assert_eq!(candidate.review_check_time(), Some(2000));
+        // 做种核验的时间不能当审核回访：已转种的格子没回访过就是 None。
+        let seeded = coverage(CoverageStatus::Reseeded, 3000);
+        assert_eq!(seeded.review_check_time(), None);
+        // 新字段有值时以它为准，不被更旧的 last_seed_check 顶掉。
+        let mut both = coverage(CoverageStatus::PendingReview, 1000);
+        both.last_review_check = Some(4000);
+        assert_eq!(both.review_check_time(), Some(4000));
     }
 
     #[test]

@@ -636,12 +636,8 @@ pub fn recheck_reviews(
                 cell.status,
                 // 待审/退审/站上已无这类格子优先用审核回访时间；旧记录没有
                 // `last_review_check` 时退回 `last_seed_check`（修复前写的是同一个字段）。
-                cell.last_review_check.or_else(|| {
-                    cell.status
-                        .is_review_related()
-                        .then_some(cell.last_seed_check)
-                        .flatten()
-                }),
+                // 和 doctor 的“下一批回访”共用 `review_check_time`，两边排序不会分叉。
+                cell.review_check_time(),
                 cell.at,
             ));
         }

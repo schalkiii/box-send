@@ -399,7 +399,9 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             if doctor_review_status(cell.status) {
                 review_cells += 1;
                 review_waiting_items.push((
-                    cell.last_review_check.unwrap_or(0),
+                    // 和 followup 选条共用同一套时间口径：旧记录缺
+                    // `last_review_check` 时退回 `last_seed_check`。
+                    cell.review_check_time().unwrap_or(0),
                     site.clone(),
                     e.name.clone(),
                     cell.status,
