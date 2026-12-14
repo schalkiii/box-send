@@ -391,10 +391,20 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     // 体检不能只报数字：这几类都要能直接照着名称和链接去处理。
     let mut review_without_seed_items: Vec<(String, String, CoverageStatus, String)> = Vec::new();
     let mut review_needs_human_items: Vec<(String, String, CoverageStatus, String)> = Vec::new();
+    // 等审核的格子有 100 多个，doctor 只报数量时看不出下一批该看谁。
+    // 按上次回访时间从旧到新取前 10 个，带上链接。
+    let mut review_waiting_items: Vec<(i64, String, String, CoverageStatus, String)> = Vec::new();
     for e in index.contents.values() {
         for (site, cell) in &e.coverage {
             if doctor_review_status(cell.status) {
                 review_cells += 1;
+                review_waiting_items.push((
+                    cell.last_review_check.unwrap_or(0),
+                    site.clone(),
+                    e.name.clone(),
+                    cell.status,
+                    cell.url.clone().unwrap_or_default(),
+                ));
                 if cell.verify_hash.is_none() {
                     review_without_hash += 1;
                     review_without_seed_items.push((
@@ -454,6 +464,12 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         .sort_by(|a, b| (a.1.as_str(), a.0.as_str()).cmp(&(b.1.as_str(), b.0.as_str())));
     review_needs_human_items
         .sort_by(|a, b| (a.1.as_str(), a.0.as_str()).cmp(&(b.1.as_str(), b.0.as_str())));
+    review_waiting_items.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.as_str().cmp(b.1.as_str()))
+            .then(a.2.as_str().cmp(b.2.as_str()))
+    });
+    review_waiting_items.truncate(10);
     let mut checks: Vec<(String, String, String, String, String)> = Vec::new();
     for (_, _, _, hash, name, site, note) in picks {
         let state = match qb.tracker_info(&hash) {
@@ -500,6 +516,18 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             };
         let without_seed_json = review_items_json(&review_without_seed_items);
         let needs_human_json = review_items_json(&review_needs_human_items);
+        let waiting_json: Vec<serde_json::Value> = review_waiting_items
+            .iter()
+            .map(|(last, site, name, status, url)| {
+                serde_json::json!({
+                    "name": name,
+                    "site": site,
+                    "status": status.label(),
+                    "url": if url.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(url.clone()) },
+                    "lastReviewCheck": if *last > 0 { serde_json::Value::from(*last) } else { serde_json::Value::Null },
+                })
+            })
+            .collect();
         let body = serde_json::json!({
             "qbittorrent": version,
             "torrentCount": torrents.len(),
@@ -519,6 +547,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             "reviewWithoutSeedItems": without_seed_json,
             "reviewNeedsHuman": review_needs_human,
             "reviewNeedsHumanItems": needs_human_json,
+            "reviewWaitingItems": waiting_json,
             "pendingChecks": checks_json,
         });
         println!("{}", serde_json::to_string_pretty(&body)?);
@@ -573,6 +602,19 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             );
         }
     }
+    if review_cells > 0 {
+        println!(
+            "\n等站点审核/候选：共 {review_cells} 个格子；下一批回访（最久没看的 {} 条）：",
+            review_waiting_items.len()
+        );
+        for (last, name, site, status, url) in &review_waiting_items {
+            println!(
+                "  {}：{}",
+                review_check_age_text(*last, now),
+                doctor_review_item_line(name, site, *status, url).trim_start()
+            );
+        }
+    }
     if review_without_hash > 0 {
         println!(
             "\n另有 {review_without_hash} 个站点格子等审核或候选，种子还没挂回 qB，不在上面的待核验队列里"
@@ -599,8 +641,19 @@ fn relative_time_text(ts: i64, now: i64) -> String {
         format!("{delta} 秒前")
     } else if delta < 3600 {
         format!("{} 分钟前", delta / 60)
-    } else {
+    } else if delta < 86400 {
         format!("{} 小时前", delta / 3600)
+    } else {
+        format!("{} 天前", delta / 86400)
+    }
+}
+
+/// 待审核格子上次回访的时间：没有任何时间时说明这轮还没轮到，不要显示成 1970 年。
+fn review_check_age_text(last: i64, now: i64) -> String {
+    if last <= 0 {
+        "还没回访".to_string()
+    } else {
+        format!("上次回访 {}", relative_time_text(last, now))
     }
 }
 
@@ -2839,6 +2892,13 @@ mod tests {
         let no_url =
             doctor_review_item_line("Other.Title", "qilinq", CoverageStatus::PendingReview, "");
         assert!(no_url.ends_with("）"), "没有链接时不能留尾空格：{no_url}");
+    }
+
+    #[test]
+    fn review_check_age_handles_never_checked_and_old_cells() {
+        assert_eq!(review_check_age_text(0, 1000), "还没回访");
+        assert!(review_check_age_text(6400, 10000).contains("小时前"));
+        assert!(review_check_age_text(10000, 96400).contains("天前"));
     }
 
     #[test]
