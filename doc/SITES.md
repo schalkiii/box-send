@@ -473,7 +473,7 @@ qB 仍有 42,473 条种子，重启后的 announce 队列会拖慢新种。city1
 - LongPT 站点标签：上传页每个 `tags...` 复选框由 `reseed/tags.rs` 逐项判定，LongPT 的「高帧」「HDR」「高分」「英字」「特效」「高码」都有内容判据；旧的 `wanted_tags_for_site` 只留在测试里做对照，不再参与生产。
 - 收件箱扫描脚本：`scripts/scan-site-messages.py`，按配置里的站点和 `cookies.json` 并发读 `messages.php`，输出 `%LOCALAPPDATA%\BoxSend\evidence\site-message-scan3-<日期>.json`；它只读，不点消息、不回信。另加 `scripts/browser-inbox-check.py` 用真实浏览器补读打不开的站。
 - 图片与编辑脚本：`scripts/seed-images.py` 新增 `--poster-file`，`upload_pixhost` 改成 6 次重试（120 秒超时、间隔 4 秒）；`scripts/edit-seed.py` 的 cookie 值先 `unquote` 再设置，编辑页 GET 改成 6 次重试（每次 25 秒、间隔 4 秒）。
-- 仍缺的自动化：`bsend` 还没有内置的消息正文阅读和回信；`bsend inbox` 只 GET `messages.php` 列表页，不点正文、不回信。`bsend followup` 已在审核回访后接上发布后做种核验（qB progress + 目标站 tracker + 站点同伴表），自动发种每轮开头也核 20 条；不再算缺口。
+- 仍缺的自动化：`bsend` 还没有内置的回信；`bsend inbox` 默认只 GET `messages.php` 列表页，加 `--bodies N` 才会打开 N 条“审核不通过/删种/警告/下载受限”消息读正文（抽一行纯文本摘要，不点“标记已读”、不回信）。`bsend followup` 已在审核回访后接上发布后做种核验（qB progress + 目标站 tracker + 站点同伴表），自动发种每轮开头也核 20 条；不再算缺口。
 
 **本轮补读的站内规则**（只记和发布/审核直接相关的）：
 
@@ -1061,7 +1061,7 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 - **sbpt 新发两条**：[22110](https://sbpt.link/details.php?id=22110)《下一个素熙》，源 carpt 48561，构造 hash `16576c5c…`，站点改写目标 hash `79d7852b…`；[22111](https://sbpt.link/details.php?id=22111)《怪宴》，源 UBits 31668，构造 hash `b5712066…`，目标 hash `1354c401…`。两条都在 pieces 和文件清单一致后挂回 qB。
 - **回访确认**：sbpt `22110`、`22111` 和 ptcafe `138911` 已在 qB 校验 100%、tracker 回包、站点同伴表看到当前账号，覆盖升为 `reseeded`；ptzone `205898` 的详情页仍回 HTTP 500，覆盖保持 `published_checking_seed`，按“打不开不算结论”处理。
 - **熊猫两条都没发**：`#1`《伪装者》命中 [143621](https://pandapt.net/details.php?id=143621&hit=1)，同样是 Complete 整包判重；`#2` 源页实际是 1080p CMCT 版，不是列表显示的 UHD，命中站上已有 [49359](https://pandapt.net/details.php?id=49359&hit=1) 后不发。这里记录的是源页内容和内容键列表名称不一致，不是目标站判重放宽。
-- **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1054 条**。
+- **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1061 条**。
 
 ### 2.45 2026-12-13 周末发布窗口：LongPT、樱花真发，gtk 判重
 

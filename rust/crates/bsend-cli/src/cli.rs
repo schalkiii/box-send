@@ -242,7 +242,7 @@ pub(crate) enum Cmd {
         apply: bool,
     },
 
-    /// 只读巡检各站收件箱：列最近消息的标题、发件人、时间、已读/未读和粗分类；不点消息、不回信
+    /// 只读巡检各站收件箱：列最近消息的标题、发件人、时间、已读/未读和粗分类；默认不点消息，`--bodies` 才读需要看原因的消息正文；不点“标记已读”、不回信
     Inbox {
         /// 只扫这些站（逗号分隔的站点 id）；省略则扫发种统计里有记录的站
         #[arg(long, value_delimiter = ',')]
@@ -253,6 +253,9 @@ pub(crate) enum Cmd {
         /// 同时开几个站（1–12）
         #[arg(long, default_value_t = 6)]
         concurrency: usize,
+        /// 顺带打开多少条“审核不通过/删种/警告/下载受限”消息读正文（0 = 只列列表，不点消息）
+        #[arg(long, default_value_t = 0)]
+        bodies: usize,
         /// 输出 camelCase JSON（给脚本/GUI 吃）
         #[arg(long)]
         json: bool,
@@ -351,6 +354,8 @@ mod tests {
             "5",
             "--concurrency",
             "3",
+            "--bodies",
+            "4",
             "--json",
         ])
         .unwrap();
@@ -359,11 +364,13 @@ mod tests {
                 sites,
                 limit,
                 concurrency,
+                bodies,
                 json,
             } => {
                 assert_eq!(sites, Some(vec!["kufei".into(), "ptba".into()]));
                 assert_eq!(limit, 5);
                 assert_eq!(concurrency, 3);
+                assert_eq!(bodies, 4);
                 assert!(json);
             }
             other => panic!("unexpected command: {other:?}"),

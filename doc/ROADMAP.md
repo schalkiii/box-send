@@ -7,7 +7,7 @@
 截至 2026-12-13 深夜：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1054 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1061 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -55,7 +55,7 @@
   - 责任边界：GUI 只展示候选状态和结果，不提供候选提交按钮；真实候选提交必须走 CLI 的 `reseed --candidate --yes`，因为这一步需要显式确认、且候选回包容易被误当正式发布。GUI 若以后要做候选提交，必须先让审阅门禁按候选模式出报告，再复用同一份字段提交，不能绕过 `G1 发布入口`。
 - `haoxue`：Next.js/Flux 单页应用，静态上传页拿不到；2026-11-27 走站点接口真发 23943，审核回访已能读“审核中”。是否长期维护浏览器/接口流程仍待决定。
 - `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布；2026-12-13 窗口内两条草稿都因站内已有同条目（[4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1) 等）没有提交。
-- `hdbao` 多条详情页 HTTP 500、`oshen` 详情页 HTTP 500、`ptzone` 知否详情页 HTTP 500：保持原格子，等下轮，不写成“站上没有”。
+- `hdbao` 多条详情页 HTTP 500、`oshen` 详情页 HTTP 500、`ptzone` 知否详情页 HTTP 500：保持原格子，等下轮，不写成“站上没有”。2026-12-15 做种核验再试，hdbao 四条（[54402](https://hdbao.cc/details.php?id=54402)、[54403](https://hdbao.cc/details.php?id=54403)、[54656](https://hdbao.cc/details.php?id=54656)、[54876](https://hdbao.cc/details.php?id=54876)）和 oshen 三条（[57208](http://www.oshen.win/details.php?id=57208)、[57273](http://www.oshen.win/details.php?id=57273)、[57274](http://www.oshen.win/details.php?id=57274)）仍是 HTTP 500，按“打不开不算结论”保留原状态。
 
 ### 2.7 低发种站续测：状态已刷新（2026-12-13）
 
@@ -71,6 +71,19 @@
 
 站点细节和当轮现场见 `SITES.md` 2.37。
 
+### 2.8 2026-12-15 凌晨回访批次（20 审 + 20 做种）
+
+- 审核：查了 20 个等待中的格子，`still_pending` 19 个、`still_gone` 1 个（北洋园 [655183](https://www.tjupt.org/details.php?id=655183)《Bitter Moon》详情页仍是“没有该ID的种子”），0 个打不开、0 个新通过。tangpt 两条（[77679](https://www.tangpt.top/details.php?id=77679)、[77836](https://www.tangpt.top/details.php?id=77836)）和 pthome 五条候选仍标“未审/候选种子”。
+- 做种：20 条里 9 条确认在站点同伴表看到当前账号（qilin 4 条、sbpt 2 条、railgun 2 条、pthome 金枝欲孽 1 条）；4 条本轮同伴表没看到自己（railgun 3 条、pthome [285413](https://www.pthome.net/details.php?id=285413)），按“保留此前已确认状态、下一轮复核”处理；7 条站点 500 打不开（hdbao 4、oshen 3），不算结论。
+- 这批跑的是修好 exe 查找后的 release；后台计划任务下一次 05:08 会按同一脚本继续。
+- 收件箱只读扫了 48 个有发种记录的站：45 站正常，gtk 和 haoxue 跳登录页/首页、hdbao 回 HTTP 500（都是旧问题）。332 条消息里 25 条“审核不通过”全是已读历史消息，没有新的拒绝或删种；未读 11 条都是站点活动通知（转盘中奖、认领结算等），没有需要回填覆盖记录的结论。
+
+### 2.9 2026-12-15 收件箱按需读正文
+
+- `bsend inbox --bodies N` 只打开“审核不通过 / 删种 / 警告 / 下载受限”消息的详情页，未读优先，最多 N 条；正文抽成一行纯文本、截到 400 字，`--json` 放在 `body` 字段。仍然不点“标记已读”、不回信。
+- 青蛙 [645062](https://qingwapt.com/messages.php?action=viewmessage&id=645062) 读出“标题检测到 DTS-HD MA 却勾了 Other、Blu-ray 类型没选原生或 DIY”，[645061](https://qingwapt.com/messages.php?action=viewmessage&id=645061) 读出“剧集标题缺 S**E**、简介感谢说明没用 quote 开头”；熊猫 [494097](https://pandapt.net/messages.php?action=viewmessage&id=494097) 读出“去除横屏BOR标签”，[494004](https://pandapt.net/messages.php?action=viewmessage&id=494004) 读出“勾选DIY标签”。
+- 青蛙主题把整页包在 `td#nav_block.text` 里，第一次实测把整页菜单当成了正文；已改成先按 `#outer`/`#nav_block`/`#footer` 和导航词排除页面外壳，再取最长正文单元格，并补了对应单测。
+
 ## 3. 代码和工程待处理
 
 - **通用 `offers.php` 候选填表还没做**：目前只有 `waitcheck`（audiences 等）和北洋园 `isoffer=1` 两条受控候选路径；青蛙等站回 `torrent_too_large` 后仍停在 `pending_offers`，需要人工提交或明确放弃。
@@ -78,7 +91,7 @@
 - **v2-only 已补 `file tree` 解析，hybrid 仍不完整**：v2-only 现在能读出文件清单和总大小，不再只靠名字；v2-only 没有 v1 `pieces`，分片比对仍会转人工。hybrid 的 `.pad` 重建仍直接拒绝；116GB 级整条哈希自检没有在 bsend 内完整跑完。
 - **动态站点没有通用浏览器兜底**：audiences 依赖 Kimi WebBridge/真实浏览器，haoxue 是 Next.js/SPA，hdwing 要站点 UA + 系统 curl；新站遇到同类页面仍要写专用适配。
 - **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
-- **收件箱只读列表页**：`inbox` 只按标题/行文字分类，不读正文，也不把“审核通过/删种”对回覆盖记录；旧消息会一直列出，不能当当前状态。
+- **收件箱默认只读列表页**：`inbox` 只按标题/行文字分类，默认不读正文，也不把“审核通过/删种”对回覆盖记录；旧消息会一直列出，不能当当前状态。需要看拒绝原因时加 `--bodies N`，只打开审核不通过、删种、警告、下载受限这几类消息的正文，抽一行纯文本摘要；仍然不回信、不点“标记已读”。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
 - **异步回访有积压**：等审核/候选 109 个站点格子，其中 3 个还没挂回 qB；另有 7 个站上已找不到或审核没过的格子等人工决定（2026-12-13 收件箱复核后的 `bsend doctor` 口径，新增财神 [260049](https://cspt.top/details.php?id=260049) 被系统删种）；做种待确认 0 条；HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。

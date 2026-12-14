@@ -1326,12 +1326,14 @@ pub(super) fn cmd_pull(
 }
 
 /// 只读巡检各站收件箱：GET `messages.php` 列表页，列标题、发件人、时间、已读/未读和粗分类；
-/// 不点消息、不回信、不改覆盖记录。
+/// 带 `--bodies` 时只打开“审核不通过/删种/警告/下载受限”这几类消息读正文。
+/// 不发站内信、不点“标记已读”、不改覆盖记录。
 pub(super) fn cmd_inbox(
     cfg: &Config,
     sites: Option<Vec<String>>,
     limit: usize,
     concurrency: usize,
+    bodies: usize,
     as_json: bool,
 ) -> Result<()> {
     let wanted: Vec<String> = match sites {
@@ -1380,11 +1382,26 @@ pub(super) fn cmd_inbox(
     }
     if !as_json {
         println!(
-            "只读巡检 {} 个站的收件箱（GET messages.php；不点消息、不回信）",
-            adapters.len()
+            "只读巡检 {} 个站的收件箱（GET messages.php；{}）",
+            adapters.len(),
+            if bodies > 0 {
+                format!("顺带读最多 {bodies} 条消息正文，不回信")
+            } else {
+                "不点消息、不回信".to_string()
+            }
         );
     }
     let reports = bsend::inbox::scan_sites(&adapters, limit, concurrency);
+    let mut reports = reports;
+    if bodies > 0 {
+        let errors = bsend::inbox::attach_bodies(&mut reports, &adapters, bodies);
+        if !as_json {
+            println!("顺带打开了最多 {bodies} 条需要看原因的消息正文");
+        }
+        for e in errors {
+            eprintln!("读正文失败：{e}");
+        }
+    }
     if as_json {
         println!("{}", serde_json::to_string_pretty(&reports)?);
         return Ok(());
@@ -1475,6 +1492,9 @@ pub(super) fn cmd_inbox(
                     format!(" {}", msg.url)
                 }
             );
+            if let Some(body) = &msg.body {
+                println!("      正文：{body}");
+            }
         }
         if other > 0 {
             println!("    其他消息 {other} 条（用 --json 看全部）");
