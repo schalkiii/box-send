@@ -375,6 +375,15 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         Ok(logs) => (logs, None),
         Err(e) => (Vec::new(), Some(format!("{e:#}"))),
     };
+    // 文件被移走、存储不可访问时 qB 会把种子留在错误态；这些内容已经不可能再做种，
+    // 只靠日志告警刷屏看不全。这一步查不到只记错误，不挡体检。
+    let (mut torrent_errors, torrent_error_note) = match qb.errored_torrents() {
+        Ok(list) => (list, None),
+        Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+    };
+    torrent_errors.sort_by(|a, b| {
+        (a.state.as_str(), a.name.as_str()).cmp(&(b.state.as_str(), b.name.as_str()))
+    });
     let now = bsend::coverage::now_unix();
     let summary = bsend::doctor::summarize_log(&logs, now, WAKE_WINDOW_SECS);
     let advice =
@@ -543,6 +552,17 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                 "error": log_error,
             },
             "wakeAdvice": advice,
+            "torrentErrors": torrent_errors.len(),
+            "torrentErrorsError": torrent_error_note,
+            "torrentErrorItems": torrent_errors
+                .iter()
+                .map(|t| serde_json::json!({
+                    "hash": t.hash,
+                    "name": t.name,
+                    "state": t.state,
+                    "savePath": t.save_path,
+                }))
+                .collect::<Vec<_>>(),
             "pendingTotal": pending_total,
             "reviewWaiting": review_cells,
             "reviewWithoutSeed": review_without_hash,
@@ -585,6 +605,27 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     }
     if let Some(advice) = advice {
         println!("\n唤醒判读：{advice}");
+    }
+    match &torrent_error_note {
+        Some(err) => println!("\n下载器报错种子：查不到（{err}）"),
+        None if torrent_errors.is_empty() => {}
+        None => {
+            println!(
+                "\n下载器里报错的种子：{} 条（文件被移走或存储不可访问时这些内容已经不可能做种）",
+                torrent_errors.len()
+            );
+            for t in torrent_errors.iter().take(5) {
+                println!(
+                    "  [{}] {}（{}）",
+                    t.state,
+                    truncate_chars(&t.name, 60),
+                    t.save_path
+                );
+            }
+            if torrent_errors.len() > 5 {
+                println!("  另 {} 条看 --json", torrent_errors.len() - 5);
+            }
+        }
     }
     if checks.is_empty() {
         println!("\n待核验种子：没有（覆盖记录里没有“校验中”或“候选待审”的格子）");

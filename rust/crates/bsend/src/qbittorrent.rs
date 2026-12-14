@@ -402,6 +402,16 @@ pub struct AddTorrentResult {
     pub already: bool,
 }
 
+/// 下载器里处于错误态的一条种子。`state` 是 qB 的原始值（如 `missingFiles`），
+/// `save_path` 用来判断是盘符没挂上还是目录被移走。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentError {
+    pub hash: String,
+    pub name: String,
+    pub state: String,
+    pub save_path: String,
+}
+
 /// boxsend 添加/接管的种子统一打这个标签：下载器里可一眼筛出「引擎辅种/转种」的条目
 pub const BOXSEND_TAG: &str = "Boxsend";
 
@@ -568,6 +578,40 @@ impl QBittorrent {
             h.insert(REFERER, v);
         }
         h
+    }
+
+    /// 下载器里报错的种子（`filter=errored`），只取排查用得到的字段。
+    /// 文件被移走、存储不可访问时 qB 会把种子留在错误态（如 `missingFiles`），
+    /// 这些内容已经不可能再做种，体检要能直接看见，而不是只在日志里刷告警。
+    pub fn errored_torrents(&self) -> Result<Vec<TorrentError>> {
+        let page = self
+            .get_json("/api/v2/torrents/info?filter=errored")?
+            .as_array()
+            .cloned()
+            .ok_or_else(|| anyhow!("torrents/info?filter=errored 回包不是数组"))?;
+        Ok(page
+            .iter()
+            .filter_map(|t| {
+                Some(TorrentError {
+                    hash: t.get("hash")?.as_str()?.to_lowercase(),
+                    name: t
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    state: t
+                        .get("state")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    save_path: t
+                        .get("save_path")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                })
+            })
+            .collect())
     }
 
     /// 全量种子列表。qB 的 `torrents/info` 单页最多 50,000 条；现役已接近
@@ -1813,6 +1857,37 @@ mod tests {
         assert!(err.contains(&base), "{err}");
         assert!(err.contains("连不上 qB WebUI"), "{err}");
         assert!(err.contains("确认 qBittorrent 已经启动"), "{err}");
+    }
+
+    #[test]
+    fn errored_torrents_reads_filter_list_and_lowercases_hash() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let base = mock_qb(seen.clone(), |_, path| {
+            if path.starts_with("/api/v2/auth/login") {
+                (200, "Ok.".into())
+            } else if path.starts_with("/api/v2/torrents/info?filter=errored") {
+                (
+                    200,
+                    r#"[{"hash":"ABC123","name":"Show.S01","state":"missingFiles","save_path":"Z:\\Download"}]"#
+                        .into(),
+                )
+            } else {
+                (404, String::new())
+            }
+        });
+        let list = test_client(&base).errored_torrents().expect("列表");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].hash, "abc123");
+        assert_eq!(list[0].name, "Show.S01");
+        assert_eq!(list[0].state, "missingFiles");
+        assert_eq!(list[0].save_path, "Z:\\Download");
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|p| p.contains("filter=errored")),
+            "要真的按 filter=errored 查，不能拉全量再自己筛"
+        );
     }
 
     #[test]

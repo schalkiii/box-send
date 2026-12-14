@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feat — 体检列出下载器里报错的种子（2026-12-14）
+
+- qB 重启、还在加载种子时曾出现 24 条种子停在 `missingFiles`（加载完成后 qB 自行恢复成正常做种）；`doctor` 原来只在日志里刷“恢复 Torrent 失败”，看不到是哪几条，这种短暂错误态和真的文件被删也分不出来。
+- 现在 `doctor` 先按 `torrents/info?filter=errored` 查错误态种子：终端列前 5 条的名称、状态和保存路径，`--json` 给全量 `torrentErrorItems`（`hash`、`name`、`state`、`savePath`）和条数 `torrentErrors`。
+- 查询失败只记 `torrentErrorsError`，不挡整份体检；这一类内容已经不可能做种，盘符没挂上要先接盘，目录真被删只能重下或删种。
+
 ### Fix — qB 连不上时直接说清是 WebUI（2026-12-14）
 
 - qB 没启动时，命令只回“qBittorrent 登录请求没通，检查 url/网络”，后面再跟一句底层“由于目标计算机积极拒绝”；看不出是 qB 本身没开，还是地址写错。
