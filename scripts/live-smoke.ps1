@@ -12,7 +12,8 @@
   boxsend.json 路径。缺省 %LOCALAPPDATA%\BoxSend\boxsend.json。
 
 .PARAMETER BsendPath
-  bsend.exe 路径。缺省取仓库 rust\target\release\bsend.exe，再退回 PATH。
+  bsend.exe 路径。缺省按 find-bsend.ps1 的规则找：BOX_SEND_EXE、.cargo/config.toml 的 target-dir、
+  rust\target，最后退回 PATH。
 
 .PARAMETER Sites
   followup 默认巡检的站点，逗号分隔。默认 city13,hdvideo,pthome。
@@ -137,12 +138,8 @@ $cfg = Get-Content -Raw -LiteralPath $ConfigPath | ConvertFrom-Json
 
 if (-not $BsendPath) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    $candidate = Join-Path $repoRoot 'rust\target\release\bsend.exe'
-    if (Test-Path -LiteralPath $candidate) {
-        $BsendPath = $candidate
-    } else {
-        $BsendPath = (Get-Command bsend -ErrorAction Stop).Source
-    }
+    . (Join-Path $PSScriptRoot 'find-bsend.ps1')
+    $BsendPath = Find-BsendExe -RepoRoot $repoRoot
 }
 if (-not (Test-Path -LiteralPath $BsendPath)) { throw "找不到 bsend：$BsendPath" }
 

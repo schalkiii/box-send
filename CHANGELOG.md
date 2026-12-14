@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — 后台回访能找到 Z 盘的 bsend.exe（2026-12-14）
+
+- 计划任务 `BoxSend Followup` 从编译目录改到 `Z:\rust_target` 后每次都 `exit=1`：`bsend-followup.ps1` 写死找 `rust\target\release\bsend.exe`，而报错又发生在建日志目录之前，日志里一点痕迹都没有。
+- 新增 `scripts/find-bsend.ps1`：按 `BOX_SEND_EXE` → `CARGO_TARGET_DIR` → `.cargo/config.toml` 的 `target-dir` → `rust\target` → `Z:\rust_target` → PATH 找；`bsend-followup.ps1`、`live-smoke.ps1`、`site-matrix.ps1` 共用。
+- 回访脚本先建日志目录再找 exe：找不到时把找过哪些路径写进当天 `followup-YYYYMMDD.log`；找到时日志开头写明实际用的 exe。
+
 ### Fix — qB 还没加载完时体检照样能跑（2026-12-14）
 
 - 上一轮的缩水保护会让 `doctor` 在 qB 刚启动时整条命令报错，日志、报错种子这些检查也跟着看不到。

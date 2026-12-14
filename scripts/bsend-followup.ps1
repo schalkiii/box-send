@@ -8,18 +8,25 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root 'rust\target\release\bsend.exe'
 $dataDir = Join-Path $env:LOCALAPPDATA 'BoxSend'
 $logDir = Join-Path $dataDir 'logs'
 $log = Join-Path $logDir ("followup-{0}.log" -f (Get-Date -Format 'yyyyMMdd'))
 
-if (-not (Test-Path -LiteralPath $exe)) {
-    throw "找不到发布版 bsend.exe：$exe"
-}
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-
 $stamp = { (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
-"[{0}] 开始回访 limit={1} seeding-limit={2} timeout={3}min" -f (& $stamp), $Limit, $SeedingLimit, $TimeoutMinutes |
+
+# 找不到 exe 也要写进日志：以前这步在建日志目录之前抛异常，
+# 计划任务只留一个 exit=1，日志里完全看不出原因。
+. (Join-Path $PSScriptRoot 'find-bsend.ps1')
+try {
+    $exe = Find-BsendExe -RepoRoot $root
+}
+catch {
+    "[{0}] 回访异常：{1}" -f (& $stamp), $_ | Out-File -LiteralPath $log -Append -Encoding utf8
+    exit 1
+}
+
+"[{0}] 开始回访 limit={1} seeding-limit={2} timeout={3}min exe={4}" -f (& $stamp), $Limit, $SeedingLimit, $TimeoutMinutes, $exe |
     Out-File -LiteralPath $log -Append -Encoding utf8
 
 $code = 1

@@ -69,11 +69,16 @@ function Prop([object]$Obj, [string]$Name, $Default = $null) {
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Binary) {
-    $release = Join-Path $repoRoot 'rust\target\release\bsend.exe'
-    $debug = Join-Path $repoRoot 'rust\target\debug\bsend.exe'
-    if (Test-Path -LiteralPath $release) { $Binary = $release }
-    elseif (Test-Path -LiteralPath $debug) { $Binary = $debug }
-    else { throw '找不到 bsend.exe：先在 rust 目录 cargo build --release，或用 -Binary 指定' }
+    . (Join-Path $PSScriptRoot 'find-bsend.ps1')
+    try {
+        $Binary = Find-BsendExe -RepoRoot $repoRoot
+    }
+    catch {
+        # 调试产物也认一下：site-matrix 常拿 debug 版跑单站对照。
+        $debug = Join-Path $repoRoot 'rust\target\debug\bsend.exe'
+        if (Test-Path -LiteralPath $debug) { $Binary = $debug }
+        else { throw '找不到 bsend.exe：先在 rust 目录 cargo build --release，或用 -Binary 指定' }
+    }
 } elseif (-not (Test-Path -LiteralPath $Binary)) {
     throw "找不到 bsend.exe：$Binary"
 }
