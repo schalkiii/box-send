@@ -486,7 +486,14 @@ impl QBittorrent {
                 ("password", self.password.as_str()),
             ])
             .send()
-            .context("qBittorrent 登录请求没通，检查 url/网络")?;
+            .with_context(|| {
+                // 实际最常见的现场是 qB 根本没开（或 WebUI 端口不对），底层只会回
+                // “由于目标计算机积极拒绝”。这里直接说清连的是哪个 WebUI、该先查什么。
+                format!(
+                    "连不上 qB WebUI（{}）：确认 qBittorrent 已经启动、WebUI 地址和端口正确；刚启动时它要先加载完种子才会应答",
+                    self.base_url
+                )
+            })?;
         let status = resp.status().as_u16();
         let body = resp.text().unwrap_or_default();
         // qBittorrent 5.2+: 客户端已有活动会话时返回 204（无内容），同样视为登录成功
@@ -1789,6 +1796,23 @@ mod tests {
             .to_string();
         assert!(err.contains("登录失败"), "{err}");
         assert!(err.contains("HTTP 200"), "{err}");
+    }
+
+    #[test]
+    fn connect_error_names_webui_url_and_next_step() {
+        // qB 没启动时最常见的现场：底层只有“由于目标计算机积极拒绝”，
+        // 报错要直接说清连的是哪个 WebUI、下一步查什么。
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let base = format!("http://127.0.0.1:{port}");
+        let err = format!(
+            "{:#}",
+            test_client(&base).test_connection().expect_err("qB 没启动")
+        );
+        assert!(err.contains(&base), "{err}");
+        assert!(err.contains("连不上 qB WebUI"), "{err}");
+        assert!(err.contains("确认 qBittorrent 已经启动"), "{err}");
     }
 
     #[test]
