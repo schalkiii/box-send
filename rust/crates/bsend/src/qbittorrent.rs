@@ -525,16 +525,17 @@ impl QBittorrent {
             return Ok(());
         }
         // 2026-12-15 现场：qB 进程在、9091 端口能连上，但 WebUI 线程卡了几分钟没回登录包，
-        // 后台回访只跑一次就 exit=1。这里只对超时/连不上重试；密码错、HTTP 错误不重试。
+        // 后台回访只跑一次就 exit=1。这里只对请求层失败（超时、连不上、连接被重置）重试；
+        // 密码错、HTTP 错误不重试。
         const ATTEMPTS: usize = 3;
         let mut last_transport: Option<anyhow::Error> = None;
         for attempt in 1..=ATTEMPTS {
             match self.login_once() {
                 Ok(()) => return Ok(()),
                 Err(e) => {
-                    let retryable = e
-                        .downcast_ref::<reqwest::Error>()
-                        .is_some_and(|r| r.is_timeout() || r.is_connect());
+                    // 登录 POST 是幂等的：只要请求层失败（超时、连不上、连接被重置）都值得再试；
+                    // 站点回的错误状态走 anyhow 分支，不带 reqwest 错误，不会被这里重试。
+                    let retryable = e.downcast_ref::<reqwest::Error>().is_some();
                     if !retryable {
                         return Err(e);
                     }
