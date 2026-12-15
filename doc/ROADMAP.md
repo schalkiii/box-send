@@ -7,7 +7,7 @@
 截至 2026-12-13 深夜：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1064 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1065 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -90,6 +90,12 @@
 - `bsend inbox` 加 `--unread`：先筛已读再列、再读正文；实站跑青蛙/熊猫/观众站共忽略 28 条已读、0 条未读，`exit=0`。不再需要先翻几十条历史消息才能找到新的拒绝原因。
 - 筛消息只改报告里的消息列表，不改站点状态、分类统计和标题；`--json` 同样只输出未读。
 - 默认不加 `--unread` 的行为不变，历史消息仍会全部列出。
+
+### 2.12 2026-12-15 体检跳过空跑的回访日志
+
+- 05:34 手工跑 `followup --limit 0 --seeding-limit 0` 只验证连接，旧体检会把它当“后台回访正常”；计划任务 05:08 的失败被盖住。
+- `followup_status` 改为解析日志里的“开始回访 limit=… seeding-limit=… / 回访结束 exit=…”成对记录，从新到旧找带实际额度的轮次；空跑跳过，只有空跑时明确标记 `empty_run`。
+- `doctor --json` 增加 `followupEmptyRun`；单测覆盖“跳过空跑选前一天真实记录”和“只有空跑时标记”两种现场。
 
 ### 2.9 2026-12-15 收件箱按需读正文
 

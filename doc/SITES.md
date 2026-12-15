@@ -1061,7 +1061,7 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 - **sbpt 新发两条**：[22110](https://sbpt.link/details.php?id=22110)《下一个素熙》，源 carpt 48561，构造 hash `16576c5c…`，站点改写目标 hash `79d7852b…`；[22111](https://sbpt.link/details.php?id=22111)《怪宴》，源 UBits 31668，构造 hash `b5712066…`，目标 hash `1354c401…`。两条都在 pieces 和文件清单一致后挂回 qB。
 - **回访确认**：sbpt `22110`、`22111` 和 ptcafe `138911` 已在 qB 校验 100%、tracker 回包、站点同伴表看到当前账号，覆盖升为 `reseeded`；ptzone `205898` 的详情页仍回 HTTP 500，覆盖保持 `published_checking_seed`，按“打不开不算结论”处理。
 - **熊猫两条都没发**：`#1`《伪装者》命中 [143621](https://pandapt.net/details.php?id=143621&hit=1)，同样是 Complete 整包判重；`#2` 源页实际是 1080p CMCT 版，不是列表显示的 UHD，命中站上已有 [49359](https://pandapt.net/details.php?id=49359&hit=1) 后不发。这里记录的是源页内容和内容键列表名称不一致，不是目标站判重放宽。
-- **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1064 条**。
+- **门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全绿，共 **1065 条**。
 
 ### 2.45 2026-12-13 周末发布窗口：LongPT、樱花真发，gtk 判重
 

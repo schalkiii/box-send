@@ -91,12 +91,74 @@ pub struct FollowupStatus {
     /// 文件最后写时间（unix 秒）。脚本每次追加都会刷新，能代表这一轮的结束时间。
     pub finished_at: i64,
     pub exit_code: i32,
+    /// 这一轮是 `--limit 0 --seeding-limit 0` 的手工空跑：只验证 qB 连接，
+    /// 不能代表计划任务真的跑过，体检要单独说明。
+    pub empty_run: bool,
 }
 
-/// 读最近一份回访日志的结论：取文件名最新的 `followup-*.log`，
-/// `exit` 取里面最后一条“回访结束 exit=N”，结束时间取文件最后写时间。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedRun {
+    exit_code: i32,
+    empty: bool,
+    /// 结束行前缀里的本地时间；解析不出来时为 None，调用方退回文件修改时间。
+    finished_at: Option<i64>,
+}
+
+/// 从 `[2026-12-15 05:13:04] ...` 取时间戳，按本机时区换 unix 秒。
+fn line_timestamp(line: &str) -> Option<i64> {
+    let rest = line.strip_prefix('[')?;
+    let end = rest.find(']')?;
+    let ts = &rest[..end];
+    let dt = chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%d %H:%M:%S").ok()?;
+    dt.and_local_timezone(chrono::Local)
+        .single()
+        .map(|d| d.timestamp())
+}
+
+/// 解析日志里成对的“开始回访 … / 回访结束 exit=N”。
+/// 只有开始行没有结束行的（正在跑或中途被杀）不返回。
+fn parse_followup_runs(text: &str) -> Vec<ParsedRun> {
+    let mut runs = Vec::new();
+    let mut pending_empty: Option<bool> = None;
+    for line in text.lines() {
+        if let Some(rest) = line.split("开始回访").nth(1) {
+            let limit = number_after(rest, " limit=");
+            let seeding = number_after(rest, " seeding-limit=");
+            // 旧脚本只写 limit=0：缺 seeding-limit 时按 0 算，同样视为空跑。
+            let empty = limit == Some(0) && seeding.unwrap_or(0) == 0;
+            pending_empty = Some(empty);
+            continue;
+        }
+        if let Some(tail) = line.split("回访结束 exit=").nth(1) {
+            let Some(empty) = pending_empty.take() else {
+                continue;
+            };
+            let Ok(exit_code) = tail.trim().parse::<i32>() else {
+                continue;
+            };
+            runs.push(ParsedRun {
+                exit_code,
+                empty,
+                finished_at: line_timestamp(line),
+            });
+        }
+    }
+    runs
+}
+
+fn number_after(text: &str, key: &str) -> Option<u32> {
+    let start = text.find(key)? + key.len();
+    let digits: String = text[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+/// 读最近一次真实回访的结论：从新到旧找 `followup-*.log`，每份取最后一条非空跑；
+/// 只有空跑记录时退回最近一次空跑并标 `empty_run`，不能当成计划任务正常。
 pub fn followup_status(log_dir: &Path) -> Option<FollowupStatus> {
-    let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    let mut logs: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
     for entry in std::fs::read_dir(log_dir).ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name();
@@ -108,29 +170,46 @@ pub fn followup_status(log_dir: &Path) -> Option<FollowupStatus> {
         let Ok(modified) = meta.modified() else {
             continue;
         };
-        if newest.as_ref().is_none_or(|(t, _)| modified > *t) {
-            newest = Some((modified, entry.path()));
-        }
+        logs.push((modified, entry.path()));
     }
-    let (modified, path) = newest?;
-    let text = std::fs::read_to_string(&path).ok()?;
-    let exit_code = text
-        .lines()
-        .rev()
-        .find_map(|line| line.split("回访结束 exit=").nth(1))
-        .and_then(|tail| tail.trim().parse::<i32>().ok())?;
-    let finished_at = modified
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    Some(FollowupStatus {
-        log_name: path
+    logs.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    let mut fallback: Option<FollowupStatus> = None;
+    for (modified, path) in logs {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let runs = parse_followup_runs(&text);
+        if runs.is_empty() {
+            continue;
+        }
+        let log_name = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default(),
-        finished_at,
-        exit_code,
-    })
+            .unwrap_or_default();
+        let finished_at = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        if let Some(run) = runs.iter().rev().find(|r| !r.empty) {
+            return Some(FollowupStatus {
+                log_name,
+                finished_at: run.finished_at.unwrap_or(finished_at),
+                exit_code: run.exit_code,
+                empty_run: false,
+            });
+        }
+        if fallback.is_none() {
+            if let Some(run) = runs.last() {
+                fallback = Some(FollowupStatus {
+                    log_name,
+                    finished_at: run.finished_at.unwrap_or(finished_at),
+                    exit_code: run.exit_code,
+                    empty_run: true,
+                });
+            }
+        }
+    }
+    fallback
 }
 
 /// 多久没跑算异常：计划任务每 6 小时一次，留两轮宽限。
@@ -144,6 +223,17 @@ pub fn followup_advice(status: Option<&FollowupStatus>, now: i64) -> Option<Stri
                 .into(),
         );
     };
+    if st.empty_run {
+        let exit_note = if st.exit_code == 0 {
+            "连接正常".to_string()
+        } else {
+            format!("exit={}", st.exit_code)
+        };
+        return Some(format!(
+            "后台回访最近一次是手工空跑（{}，limit=0，{exit_note}）：只验证 qB 连接，不能代表计划任务跑过；等下一次计划任务，或手工跑一次带额度的回访",
+            st.log_name
+        ));
+    }
     if st.exit_code != 0 {
         return Some(format!(
             "上次后台回访 exit={}（{}）：打开这份日志看原因；最常见是找不到 bsend.exe、qB 没开，或 qB WebUI 暂时卡住（端口通但几十秒不回包）",
@@ -262,24 +352,50 @@ mod tests {
     }
 
     #[test]
-    fn followup_status_reads_latest_log_and_exit_code() {
+    fn followup_status_skips_empty_manual_runs() {
         let dir = temp_dir("followup");
         std::fs::write(
             dir.join("followup-20251214.log"),
-            "[2026-12-14 23:08:01] 回访异常：找不到 bsend.exe\n[2026-12-14 23:08:01] 回访结束 exit=1\n",
+            "[2026-12-14 23:08:00] 开始回访 limit=80 seeding-limit=40 timeout=45min exe=Z:\\bsend.exe\n[2026-12-14 23:08:01] 回访结束 exit=1\n",
         )
         .unwrap();
-        // 稍等再写第二份，保证 mtime 更新。
+        // 稍等再写第二份，保证 mtime 更新；这份只是手工空跑。
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(
             dir.join("followup-20251215.log"),
-            "[2026-12-15 02:57:23] 开始回访 limit=0\n[2026-12-15 02:57:24] 回访结束 exit=0\n",
+            "[2026-12-15 02:57:23] 开始回访 limit=0 seeding-limit=0 timeout=45min exe=Z:\\bsend.exe\n[2026-12-15 02:57:24] 回访结束 exit=0\n",
         )
         .unwrap();
         let st = followup_status(&dir).expect("应该读到回访日志");
-        assert_eq!(st.log_name, "followup-20251215.log");
-        assert_eq!(st.exit_code, 0);
+        assert_eq!(st.log_name, "followup-20251214.log", "空跑要被跳过");
+        assert_eq!(st.exit_code, 1);
+        assert!(!st.empty_run);
         assert!(st.finished_at > 0);
+        use chrono::TimeZone;
+        let when = chrono::Local
+            .timestamp_opt(st.finished_at, 0)
+            .single()
+            .expect("时间戳应有效")
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        assert_eq!(
+            when, "2026-12-14 23:08:01",
+            "结束时间要取日志行，不能取文件修改时间"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn followup_status_marks_empty_when_only_empty_runs() {
+        let dir = temp_dir("followup-empty");
+        std::fs::write(
+            dir.join("followup-20251215.log"),
+            "[2026-12-15 05:34:58] 开始回访 limit=0 seeding-limit=0 timeout=45min exe=Z:\\bsend.exe\n[2026-12-15 05:34:59] 回访结束 exit=0\n",
+        )
+        .unwrap();
+        let st = followup_status(&dir).expect("空跑也要能读出来，但要标记");
+        assert!(st.empty_run);
+        assert_eq!(st.exit_code, 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -300,15 +416,27 @@ mod tests {
             log_name: "followup-20251214.log".into(),
             finished_at: 1_000_000,
             exit_code: 1,
+            empty_run: false,
         };
         let text = followup_advice(Some(&failed), 1_000_100).unwrap();
         assert!(text.contains("exit=1"), "{text}");
         assert!(text.contains("找不到 bsend.exe"), "{text}");
 
+        let empty = FollowupStatus {
+            log_name: "followup-20251215.log".into(),
+            finished_at: 1_000_000,
+            exit_code: 0,
+            empty_run: true,
+        };
+        let text = followup_advice(Some(&empty), 1_000_100).unwrap();
+        assert!(text.contains("手工空跑"), "{text}");
+        assert!(text.contains("不能代表计划任务"), "{text}");
+
         let stale = FollowupStatus {
             log_name: "followup-20251215.log".into(),
             finished_at: 1_000_000,
             exit_code: 0,
+            empty_run: false,
         };
         let text = followup_advice(Some(&stale), 1_000_000 + 13 * 3600).unwrap();
         assert!(text.contains("13 小时前"), "{text}");

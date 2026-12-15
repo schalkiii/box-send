@@ -603,6 +603,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             "followupLastExit": followup.as_ref().map(|f| f.exit_code),
             "followupLastRun": followup.as_ref().map(|f| f.finished_at),
             "followupLog": followup.as_ref().map(|f| f.log_name.clone()),
+            "followupEmptyRun": followup.as_ref().map(|f| f.empty_run),
             "followupAdvice": followup_note,
             "pendingTotal": pending_total,
             "reviewWaiting": review_cells,
