@@ -285,28 +285,35 @@ fn epoch_label(ts: i64) -> String {
 /// 计划任务本身的判读。日志只能说明“有一次回访跑过”，
 /// 但分不清是手工还是计划任务，也看不到任务被禁用或上次失败。
 pub fn scheduled_task_advice(status: Option<&ScheduledTaskStatus>, now: i64) -> Option<String> {
+    /// Windows 任务计划程序：任务正在运行（0x41301）。
+    const TASK_RUNNING: i64 = 267_009;
+    /// Windows 任务计划程序：任务从未运行（0x41303）。
+    const TASK_NEVER_RUN: i64 = 267_011;
+
     let st = status?;
+    if st.last_result == TASK_RUNNING {
+        return Some(
+            "计划任务正在运行（结果 267009 = 0x41301）：等这一轮结束再看结果，别把它当成失败"
+                .into(),
+        );
+    }
+    if st.last_result == TASK_NEVER_RUN || st.last_run <= 0 {
+        return Some(
+            "计划任务 BoxSend Followup 从来没跑过：确认任务已启用，动作指向 scripts\\bsend-followup.cmd"
+                .into(),
+        );
+    }
     if st.last_result != 0 {
         return Some(format!(
             "计划任务上次运行结果是 {}（0 才算成功；上次 {}，下次 {}）：回访日志不能代替它，打开任务计划程序看 BoxSend Followup 的上次运行结果",
             st.last_result,
-            if st.last_run > 0 {
-                epoch_label(st.last_run)
-            } else {
-                "从未运行".into()
-            },
+            epoch_label(st.last_run),
             if st.next_run > 0 {
                 epoch_label(st.next_run)
             } else {
                 "没有下一次".into()
             }
         ));
-    }
-    if st.last_run <= 0 {
-        return Some(
-            "计划任务 BoxSend Followup 从来没跑过：确认任务已启用，动作指向 scripts\\bsend-followup.cmd"
-                .into(),
-        );
     }
     if st.next_run <= 0 {
         return Some(
@@ -556,6 +563,24 @@ mod tests {
             next_run: st.next_run,
         };
         let text = scheduled_task_advice(Some(&never), 1_000).unwrap();
+        assert!(text.contains("从来没跑过"), "{text}");
+
+        // 任务正在运行：Windows 返回 0x41301，不能按失败报。
+        let running = ScheduledTaskStatus {
+            last_result: 267_009,
+            ..ok.clone()
+        };
+        let text = scheduled_task_advice(Some(&running), st.last_run + 60).unwrap();
+        assert!(text.contains("正在运行"), "{text}");
+        assert!(!text.contains("上次运行结果是"), "{text}");
+
+        // 服务端“从未运行”结果码 0x41303，和 last_run=0 一样按从未运行处理。
+        let never_code = ScheduledTaskStatus {
+            last_run: 0,
+            last_result: 267_011,
+            next_run: st.next_run,
+        };
+        let text = scheduled_task_advice(Some(&never_code), 1_000).unwrap();
         assert!(text.contains("从来没跑过"), "{text}");
 
         // 超过 12 小时没跑：触发可能失效。
