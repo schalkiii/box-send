@@ -375,6 +375,26 @@ fn doctor_torrent_count_text(count: usize, error: Option<&str>) -> String {
     }
 }
 
+/// 读 Windows 计划任务 `BoxSend Followup` 的运行状态。
+/// 日志分不清手工回访和计划任务，这里直接问任务计划程序；读不到就返回 None，不影响体检其余部分。
+#[cfg(windows)]
+fn scheduled_followup_status() -> Option<bsend::doctor::ScheduledTaskStatus> {
+    const SCRIPT: &str = r#"try { $i=Get-ScheduledTaskInfo -TaskName "BoxSend Followup" -ErrorAction Stop; [pscustomobject]@{LastRun=if ($i.LastRunTime) {[int64]([DateTimeOffset]$i.LastRunTime).ToUnixTimeSeconds()} else {0}; Result=$i.LastTaskResult; NextRun=if ($i.NextRunTime) {[int64]([DateTimeOffset]$i.NextRunTime).ToUnixTimeSeconds()} else {0}} | ConvertTo-Json -Compress } catch { exit 2 }"#;
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    bsend::doctor::parse_scheduled_task_json(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(windows))]
+fn scheduled_followup_status() -> Option<bsend::doctor::ScheduledTaskStatus> {
+    None
+}
+
 pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     const WAKE_WINDOW_SECS: i64 = 3600;
     // 不走 connect_qb：它会先把“登录成功”打到 stdout，--json 时会把 JSON 弄脏。
@@ -414,6 +434,9 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         .as_deref()
         .and_then(bsend::doctor::followup_status);
     let followup_note = bsend::doctor::followup_advice(followup.as_ref(), now);
+    // 计划任务是后台那条链路本身：任务被禁用、上次结果非 0，日志里看不出来。
+    let scheduled = scheduled_followup_status();
+    let scheduled_note = bsend::doctor::scheduled_task_advice(scheduled.as_ref(), now);
     let summary = bsend::doctor::summarize_log(&logs, now, WAKE_WINDOW_SECS);
     // 种子数没查到时不猜唤醒影响范围：拿 0 条去算会写出误导性结论。
     let advice = if torrent_count_note.is_some() {
@@ -605,6 +628,10 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             "followupLog": followup.as_ref().map(|f| f.log_name.clone()),
             "followupEmptyRun": followup.as_ref().map(|f| f.empty_run),
             "followupAdvice": followup_note,
+            "scheduledLastRun": scheduled.as_ref().map(|s| s.last_run),
+            "scheduledLastResult": scheduled.as_ref().map(|s| s.last_result),
+            "scheduledNextRun": scheduled.as_ref().map(|s| s.next_run),
+            "scheduledAdvice": scheduled_note,
             "pendingTotal": pending_total,
             "reviewWaiting": review_cells,
             "reviewWithoutSeed": review_without_hash,
@@ -686,6 +713,20 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             println!("  {note}");
         }
     }
+    match &scheduled {
+        Some(s) => {
+            println!(
+                "\n计划任务 BoxSend Followup：上次 {}（结果 {}），下次 {}",
+                relative_time_text(s.last_run, now),
+                s.last_result,
+                until_time_text(s.next_run, now)
+            );
+            if let Some(note) = &scheduled_note {
+                println!("  {note}");
+            }
+        }
+        None => println!("\n计划任务 BoxSend Followup：读不到状态（任务没装或不在 Windows）"),
+    }
     if checks.is_empty() {
         println!("\n待核验种子：没有（覆盖记录里没有“校验中”或“候选待审”的格子）");
     } else {
@@ -734,6 +775,20 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 下次运行离现在多久：计划任务的下一次时间是未来，不能套“x 分钟前”。
+fn until_time_text(ts: i64, now: i64) -> String {
+    let delta = ts - now;
+    if delta <= 0 {
+        "已到期".to_string()
+    } else if delta < 3600 {
+        format!("{} 分钟后", delta / 60)
+    } else if delta < 86400 {
+        format!("{} 小时后", delta / 3600)
+    } else {
+        format!("{} 天后", delta / 86400)
+    }
 }
 
 fn relative_time_text(ts: i64, now: i64) -> String {

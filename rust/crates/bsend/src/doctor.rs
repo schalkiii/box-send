@@ -251,6 +251,80 @@ pub fn followup_advice(status: Option<&FollowupStatus>, now: i64) -> Option<Stri
     None
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduledTaskStatus {
+    /// 上次运行开始时间（unix 秒）；从未运行是 0。
+    pub last_run: i64,
+    /// Windows 的 LastTaskResult：0 才算成功。
+    pub last_result: i64,
+    /// 下次计划运行时间（unix 秒）；0 表示没有下一次（被禁用或触发器坏了）。
+    pub next_run: i64,
+}
+
+/// 解析 `Get-ScheduledTaskInfo` 输出的紧凑 JSON。
+/// 只看这三个字段，PowerShell 版本差异带出的其他字段不影响结果。
+pub fn parse_scheduled_task_json(text: &str) -> Option<ScheduledTaskStatus> {
+    let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    Some(ScheduledTaskStatus {
+        last_run: value.get("LastRun")?.as_i64()?,
+        last_result: value.get("Result")?.as_i64()?,
+        next_run: value.get("NextRun")?.as_i64()?,
+    })
+}
+
+fn epoch_label(ts: i64) -> String {
+    chrono::DateTime::from_timestamp(ts, 0)
+        .map(|d| {
+            d.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|| ts.to_string())
+}
+
+/// 计划任务本身的判读。日志只能说明“有一次回访跑过”，
+/// 但分不清是手工还是计划任务，也看不到任务被禁用或上次失败。
+pub fn scheduled_task_advice(status: Option<&ScheduledTaskStatus>, now: i64) -> Option<String> {
+    let st = status?;
+    if st.last_result != 0 {
+        return Some(format!(
+            "计划任务上次运行结果是 {}（0 才算成功；上次 {}，下次 {}）：回访日志正常也不能代替它，打开任务计划程序看 BoxSend Followup 的上次运行结果",
+            st.last_result,
+            if st.last_run > 0 {
+                epoch_label(st.last_run)
+            } else {
+                "从未运行".into()
+            },
+            if st.next_run > 0 {
+                epoch_label(st.next_run)
+            } else {
+                "没有下一次".into()
+            }
+        ));
+    }
+    if st.last_run <= 0 {
+        return Some(
+            "计划任务 BoxSend Followup 从来没跑过：确认任务已启用，动作指向 scripts\\bsend-followup.cmd"
+                .into(),
+        );
+    }
+    if st.next_run <= 0 {
+        return Some(
+            "计划任务 BoxSend Followup 没有下一次运行时间（可能被禁用或触发器坏了）：打开任务计划程序检查"
+                .into(),
+        );
+    }
+    let age = (now - st.last_run).max(0);
+    if age > FOLLOWUP_STALE_SECS {
+        return Some(format!(
+            "计划任务上次运行是 {} 小时前（{}）：计划任务可能没触发，检查 BoxSend Followup 的触发器和电源设置",
+            age / 3600,
+            epoch_label(st.last_run)
+        ));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,5 +517,44 @@ mod tests {
 
         // 正常：exit=0 且两小时内跑过，不报。
         assert!(followup_advice(Some(&stale), 1_000_000 + 2 * 3600).is_none());
+    }
+
+    #[test]
+    fn parses_scheduled_task_json_and_advises() {
+        let raw = r#"{"LastRun":1797282481,"Result":1,"NextRun":1797304080}"#;
+        let st = parse_scheduled_task_json(raw).expect("计划任务 JSON 应能解析");
+        assert_eq!(st.last_run, 1_797_282_481);
+        assert_eq!(st.last_result, 1);
+        assert_eq!(st.next_run, 1_797_304_080);
+        assert!(parse_scheduled_task_json("{}").is_none());
+        assert!(parse_scheduled_task_json("not json").is_none());
+
+        let text = scheduled_task_advice(Some(&st), st.last_run + 60).unwrap();
+        assert!(text.contains("上次运行结果是 1"), "{text}");
+        assert!(text.contains("0 才算成功"), "{text}");
+        assert!(text.contains("回访日志正常也不能代替它"), "{text}");
+
+        // 结果 0、时间正常：不报。
+        let ok = ScheduledTaskStatus {
+            last_result: 0,
+            ..st.clone()
+        };
+        assert!(scheduled_task_advice(Some(&ok), st.last_run + 60).is_none());
+
+        // 没有下一次运行时间：任务可能被禁用。
+        let disabled = ScheduledTaskStatus {
+            next_run: 0,
+            ..ok.clone()
+        };
+        let text = scheduled_task_advice(Some(&disabled), st.last_run + 60).unwrap();
+        assert!(text.contains("没有下一次运行时间"), "{text}");
+
+        // 超过 12 小时没跑：触发可能失效。
+        let stale_now = st.last_run + 13 * 3600;
+        let text = scheduled_task_advice(Some(&ok), stale_now).unwrap();
+        assert!(text.contains("13 小时前"), "{text}");
+
+        // 非 Windows 或读不到时没有结论，不硬报错。
+        assert!(scheduled_task_advice(None, 0).is_none());
     }
 }

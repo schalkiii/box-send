@@ -4,10 +4,10 @@
 
 ## 1. 当前基线
 
-截至 2026-12-13 深夜：
+截至 2026-12-15：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1065 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1066 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -96,6 +96,13 @@
 - 05:34 手工跑 `followup --limit 0 --seeding-limit 0` 只验证连接，旧体检会把它当“后台回访正常”；计划任务 05:08 的失败被盖住。
 - `followup_status` 改为解析日志里的“开始回访 limit=… seeding-limit=… / 回访结束 exit=…”成对记录，从新到旧找带实际额度的轮次；空跑跳过，只有空跑时明确标记 `empty_run`。
 - `doctor --json` 增加 `followupEmptyRun`；单测覆盖“跳过空跑选前一天真实记录”和“只有空跑时标记”两种现场。
+
+### 2.13 2026-12-15 体检直接读计划任务状态
+
+- 第 140 轮只解决了“空跑不算正常”，仍分不清手工带额度的回访和计划任务，也看不到任务被禁用或上次结果非 0。
+- `bsend doctor` 调 `Get-ScheduledTaskInfo` 读 `BoxSend Followup` 的上次运行时间、上次结果、下次运行时间；结果非 0、从未运行、没有下一次或超过 12 小时没跑都会单独提示，日志正常也不会盖住计划任务本身的失败。
+- `doctor --json` 增加 `scheduledLastRun`、`scheduledLastResult`、`scheduledNextRun`、`scheduledAdvice`；非 Windows 或任务没装时只写“读不到状态”，不影响体检其余部分。
+- 本机实测：上次 2026-12-15 05:08、结果 1、下次 11:08，体检直接指出任务上次失败；读不到任务状态时退回日志判读。
 
 ### 2.9 2026-12-15 收件箱按需读正文
 
