@@ -7,7 +7,7 @@
 截至 2026-12-15：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1066 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1067 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -103,6 +103,7 @@
 - `bsend doctor` 调 `Get-ScheduledTaskInfo` 读 `BoxSend Followup` 的上次运行时间、上次结果、下次运行时间；结果非 0、从未运行、没有下一次或超过 12 小时没跑都会单独提示，日志正常也不会盖住计划任务本身的失败。
 - `doctor --json` 增加 `scheduledLastRun`、`scheduledLastResult`、`scheduledNextRun`、`scheduledAdvice`；非 Windows 或任务没装时只写“读不到状态”，不影响体检其余部分。
 - 本机实测：上次 2026-12-15 05:08、结果 1、下次 11:08，体检直接指出任务上次失败；读不到任务状态时退回日志判读。
+- 终端文案补了空白状态：任务从未运行写“从未运行”，没有下一次运行时间写“没有下一次”，不再显示“两万天前/已到期”误导读者；单测覆盖这四种文案。
 
 ### 2.9 2026-12-15 收件箱按需读正文
 

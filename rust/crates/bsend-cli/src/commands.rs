@@ -717,9 +717,9 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         Some(s) => {
             println!(
                 "\n计划任务 BoxSend Followup：上次 {}（结果 {}），下次 {}",
-                relative_time_text(s.last_run, now),
+                scheduled_last_text(s.last_run, now),
                 s.last_result,
-                until_time_text(s.next_run, now)
+                scheduled_next_text(s.next_run, now)
             );
             if let Some(note) = &scheduled_note {
                 println!("  {note}");
@@ -775,6 +775,24 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 计划任务上次运行：从未跑过时不能按 1970 年算成“两万天前”。
+fn scheduled_last_text(last_run: i64, now: i64) -> String {
+    if last_run <= 0 {
+        "从未运行".to_string()
+    } else {
+        relative_time_text(last_run, now)
+    }
+}
+
+/// 计划任务下次运行：没有触发器时写“没有下一次”，不能显示“已到期”让人误以为马上会跑。
+fn scheduled_next_text(next_run: i64, now: i64) -> String {
+    if next_run <= 0 {
+        "没有下一次".to_string()
+    } else {
+        until_time_text(next_run, now)
+    }
 }
 
 /// 下次运行离现在多久：计划任务的下一次时间是未来，不能套“x 分钟前”。
@@ -3058,6 +3076,16 @@ pub(super) fn cmd_upload_api(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduled_task_text_handles_never_run_and_disabled() {
+        // 任务从未跑过：last_run=0 不能按 1970 年算成“两万天前”。
+        assert_eq!(scheduled_last_text(0, 1_000), "从未运行");
+        // 没有下一次运行时间：不能显示“已到期”让人以为马上会跑。
+        assert_eq!(scheduled_next_text(0, 1_000), "没有下一次");
+        assert!(scheduled_last_text(1_000, 1_600).contains("10 分钟前"));
+        assert!(scheduled_next_text(1_600, 1_000).contains("10 分钟后"));
+    }
 
     #[test]
     fn doctor_checks_awaiting_review_only_with_verify_hash() {
