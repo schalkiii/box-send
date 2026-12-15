@@ -288,7 +288,7 @@ pub fn scheduled_task_advice(status: Option<&ScheduledTaskStatus>, now: i64) -> 
     let st = status?;
     if st.last_result != 0 {
         return Some(format!(
-            "计划任务上次运行结果是 {}（0 才算成功；上次 {}，下次 {}）：回访日志正常也不能代替它，打开任务计划程序看 BoxSend Followup 的上次运行结果",
+            "计划任务上次运行结果是 {}（0 才算成功；上次 {}，下次 {}）：回访日志不能代替它，打开任务计划程序看 BoxSend Followup 的上次运行结果",
             st.last_result,
             if st.last_run > 0 {
                 epoch_label(st.last_run)
@@ -532,7 +532,7 @@ mod tests {
         let text = scheduled_task_advice(Some(&st), st.last_run + 60).unwrap();
         assert!(text.contains("上次运行结果是 1"), "{text}");
         assert!(text.contains("0 才算成功"), "{text}");
-        assert!(text.contains("回访日志正常也不能代替它"), "{text}");
+        assert!(text.contains("回访日志不能代替它"), "{text}");
 
         // 结果 0、时间正常：不报。
         let ok = ScheduledTaskStatus {
@@ -548,6 +548,15 @@ mod tests {
         };
         let text = scheduled_task_advice(Some(&disabled), st.last_run + 60).unwrap();
         assert!(text.contains("没有下一次运行时间"), "{text}");
+
+        // 从未运行：不能只报“上次 N 小时前”这种空话。
+        let never = ScheduledTaskStatus {
+            last_run: 0,
+            last_result: 0,
+            next_run: st.next_run,
+        };
+        let text = scheduled_task_advice(Some(&never), 1_000).unwrap();
+        assert!(text.contains("从来没跑过"), "{text}");
 
         // 超过 12 小时没跑：触发可能失效。
         let stale_now = st.last_run + 13 * 3600;
