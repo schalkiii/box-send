@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Test — 补简介图片替换脚本行为测试（2026-12-16）
+
+- 新增 5 条测试覆盖 `scripts/swap-descr-images.py`：BBCode 大小写标签按顺序替换且不改排版、HTML 与 BBCode 混排只处理 HTML 链接、张数不匹配返回 2 且不写文件、空链接过滤、无图片时默认按 BBCode 零命中处理。
+
 ### Test — 补站点种子下载脚本行为测试（2026-12-16）
 
 - 新增 5 条测试覆盖 `scripts/download-site-torrent.py`：参数不对返回 2 且不建会话、cookie 按 host 过滤并跳过坏行、详情页没有 `download.php?id=` 链接时不写文件、下载回包不是 torrent 时不写文件、相对链接和 `&amp;` 还原后成功写盘且两次请求都带 cookie。
