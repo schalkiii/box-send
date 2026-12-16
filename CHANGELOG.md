@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Test — 补站点种子下载脚本行为测试（2026-12-16）
+
+- 新增 5 条测试覆盖 `scripts/download-site-torrent.py`：参数不对返回 2 且不建会话、cookie 按 host 过滤并跳过坏行、详情页没有 `download.php?id=` 链接时不写文件、下载回包不是 torrent 时不写文件、相对链接和 `&amp;` 还原后成功写盘且两次请求都带 cookie。
+
 ### Fix — 发种统计对坏日期不再崩（2026-12-16）
 
 - `scripts/site-post-stats.py` 读取日志里混入的坏 `at` 字符串时，`datetime.fromisoformat` 会直接抛错导致整份统计失败；现在非法日期按 0 处理，不带时区的日期按北京时间解释，布尔值不当成数字时间。
