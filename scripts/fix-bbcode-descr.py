@@ -122,15 +122,19 @@ class FormParser(HTMLParser):
 def clean_url(raw: str) -> str:
     u = (raw or "").strip()
     while True:
+        old = u
+        u = u.strip().strip('"')
         if u.endswith("%2522"):
-            u = u[:-6]
+            u = u[:-5]
         elif u.endswith("%22"):
             u = u[:-3]
-        else:
+        if u.startswith("%2522"):
+            u = u[5:]
+        elif u.startswith("%22"):
+            u = u[3:]
+        if u == old:
             break
-    while u.startswith("%22"):
-        u = u[3:]
-    return u.strip('"').strip().replace("]", "%5D")
+    return u.strip().strip('"').replace("]", "%5D")
 
 
 def css_color(style: str) -> str | None:
