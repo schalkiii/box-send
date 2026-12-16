@@ -43,10 +43,18 @@ def read_jsonl(path: Path):
 
 
 def unix_seconds(value) -> int:
+    if isinstance(value, bool):
+        return 0
     if isinstance(value, (int, float)):
         return int(value)
     if isinstance(value, str):
-        return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+        try:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return 0
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=CST)
+        return int(dt.timestamp())
     return 0
 
 

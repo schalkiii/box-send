@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 发种统计对坏日期不再崩（2026-12-16）
+
+- `scripts/site-post-stats.py` 读取日志里混入的坏 `at` 字符串时，`datetime.fromisoformat` 会直接抛错导致整份统计失败；现在非法日期按 0 处理，不带时区的日期按北京时间解释，布尔值不当成数字时间。
+- 新增 3 条测试，覆盖成功结果筛选、带 `existed=1` 的旧记录排除、两份日志跨文件去重、最后发种时间取最大、坏 JSON 行跳过、JSON 输出排序和文字表格时间格式。
+
 ### Fix — 手改覆盖记录脚本改为原子写、唯一备份（2026-12-16）
 
 - `scripts/set-cell-note.py` 和 `scripts/set-cell-status.py` 原来直接 `write_text` 覆盖 `coverage.json`，中途异常会把整份覆盖记录写坏；现在统一通过 `coverage_lock.py` 先写同目录临时文件、`fsync` 后再 `os.replace` 替换，失败会清掉临时文件。
