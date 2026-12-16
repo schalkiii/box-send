@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Fix — 青蛙简介固定“感谢 quote → 海报 → 影片信息”顺序（2026-12-16）
+
+- 青蛙种子 209982《Liar Game S01》因“影片封面图位置错误，必须放置在简介文字（如 ◎译名 等）的最上方”退审：旧版 `posterFirst` 把海报顶到了感谢 `[quote]` 前面。现在青蛙简介开头有感谢/说明时保留 `[quote]` 在最前，再把第一张图提到 quote 之后、`◎译名` 等正文正上方；没有感谢 quote 的仍按海报最前处理。开头段落识别同时兼容 CRLF 换行、以“说明”开头的段落和 `[quote=...]` 写法。
+- 同批把 AGSVPT/青蛙简介正文里的「编码参数」MediaInfo 块剪掉（独立 `technical_info` 栏保留），感谢/说明统一用 `[quote]` 包住；12-15 的规则这次终于用本机 Rust 工具链跑通 `cargo fmt --check` 和 qingwa 相关单测，并重编 `Z:\rust_target\release\bsend.exe`。
+- 实站修种子：青蛙 209982 简介已改为 `[quote]...[/quote]` → 海报 → ◎译名 正文，编辑页回读一致，覆盖记录改回 `published_awaiting_review` 等自动复审。
+
+### Fix — Windows 并发写状态文件时 rename 短暂占用会重试（2026-12-16）
+
+- `atomic_write` 在 Windows 下并发 rename 到同一目标时，偶尔被另一个线程、杀毒或索引器短暂占用，MoveFileEx 返回拒绝访问（5）/共享冲突（32）/锁冲突（33），导致整个写入失败。现在这三类错误按 5/10/20/40/80 毫秒退避重试，最多 6 次；永久错误（目录占位、路径不存在等）仍立即失败并清掉临时文件。
+- 2026-12-16 全量并行测试曾复现 `atomic_write_survives_concurrent_writers` 报 `os error 5`，单独复跑通过；新增 Windows 错误码判定的单测。
+
 ### Fix — 体检直接读计划任务状态（2026-12-15）
 
 - 回访日志只能说明“有人跑过一次回访”，分不清是手工还是计划任务，也看不到任务被禁用或上次结果非 0。`bsend doctor` 现在直接读 Windows 计划任务 `BoxSend Followup` 的上次运行时间、上次结果和下次运行时间。

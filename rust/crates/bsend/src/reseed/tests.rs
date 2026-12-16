@@ -4059,6 +4059,132 @@ fn qingwa_remux_title_and_tag_are_fixed() {
 }
 
 #[test]
+fn qingwa_quotes_thanks_and_strips_encoded_params() {
+    let form = r#"<form action="takeupload.php">
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The Disguiser S01 2015 1080p HDTV x264 AAC-JING".into(),
+        descr: "转载资源，感谢原发布者，感谢分享！！！\n\n\
+[img]https://img3.pixhost.to/images/7457/815477628_descr-1.jpg[/img]\n\n\
+※※※※※※※　影片信息　※※※※※※※\n\n\
+◎中文片名  伪装者\n\n\
+※※※※※※※　编码参数　※※※※※※※\n\n\
+Quote:\n\n\
+General\n\n\
+Format : AVC\n\n\
+※※※※※※※　视频截图　※※※※※※※\n\n\
+[img]https://img3.pixhost.to/images/7457/815477723_descr-2.jpg[/img]\n\n\
+[quote][b]条目链接[/b]\nIMDb：https://www.imdb.com/title/tt5154296/[/quote]"
+            .into(),
+        ..Default::default()
+    };
+    let (fs, _picked, _notes) = build_upload_fields_for_site(&info, form, &[], "qingwa");
+    let descr = field_lookup(&fs, "descr").expect("descr");
+    assert!(
+        descr.starts_with("[quote]转载资源，感谢原发布者，感谢分享！！！[/quote]"),
+        "{descr}"
+    );
+    assert!(!descr.contains("编码参数"), "{descr}");
+    assert!(!descr.contains("Quote:"), "{descr}");
+    assert!(!descr.contains("General"), "{descr}");
+    assert!(descr.contains("视频截图"), "{descr}");
+    assert!(descr.contains("tt5154296"), "{descr}");
+    assert_eq!(descr.matches("[img]").count(), 2, "{descr}");
+}
+
+#[test]
+fn qingwa_does_not_double_quote_already_quoted_thanks() {
+    let form = r#"<form action="takeupload.php">
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The Disguiser S01 2015 1080p HDTV x264 AAC-JING".into(),
+        descr: "[quote]转载资源，感谢原发布者，感谢分享！！！[/quote]\n\n[img]https://img3.pixhost.to/images/1/poster.jpg[/img]".into(),
+        ..Default::default()
+    };
+    let (fs, _picked, _notes) = build_upload_fields_for_site(&info, form, &[], "qingwa");
+    let descr = field_lookup(&fs, "descr").expect("descr");
+    assert_eq!(descr.matches("[quote]").count(), 1, "{descr}");
+    assert!(descr.contains("[img]https://img3.pixhost.to/images/1/poster.jpg[/img]"));
+}
+
+#[test]
+fn qingwa_quotes_crlf_thanks_and_explanation_paragraphs() {
+    let form = r#"<form action="takeupload.php">
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    for first in [
+        "感谢原发布者，感谢分享！！！",
+        "说明：转载资源，请勿用于商业用途",
+    ] {
+        let info = ReleaseInfo {
+            name: "The Disguiser S01 2015 1080p HDTV x264 AAC-JING".into(),
+            descr: format!("{first}\r\n\r\n[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\r\n\r\n◎译名 伪装者"),
+            ..Default::default()
+        };
+        let (fs, _picked, _notes) = build_upload_fields_for_site(&info, form, &[], "qingwa");
+        let descr = field_lookup(&fs, "descr").expect("descr");
+        assert!(
+            descr.starts_with(&format!("[quote]{first}[/quote]")),
+            "{descr}"
+        );
+        assert!(descr.contains("◎译名 伪装者"), "{descr}");
+    }
+}
+
+#[test]
+fn qingwa_poster_first_keeps_leading_thanks_quote() {
+    let rules = crate::gates::SiteRules {
+        poster_first: Some(true),
+        ..Default::default()
+    };
+    let descr = "[quote]转载资源，感谢原发布者，感谢分享！！！[/quote]\n\n\
+影片信息。\n\n\
+[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n\n\
+[img]https://img3.pixhost.to/images/1/shot.jpg[/img]";
+    let mut prep = prep_with_descr(descr, None);
+    prep.form_url = "https://qingwapt.com/takeupload.php".into();
+    apply_site_rules_tail(&mut prep, &rules);
+    assert_eq!(
+        submitted_descr(&prep, ""),
+        "[quote]转载资源，感谢原发布者，感谢分享！！！[/quote]\n\n\
+[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n\n\
+影片信息。\n\n\
+[img]https://img3.pixhost.to/images/1/shot.jpg[/img]"
+    );
+}
+
+#[test]
+fn agsvpt_strips_encoded_params_but_keeps_thanks_unquoted() {
+    let form = r#"<form action="takeupload.php">
+<input type="text" name="name" value="">
+<textarea name="descr"></textarea>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "The Disguiser S01 2015 1080p HDTV x264 AAC-JING".into(),
+        descr: "转载资源，感谢原发布者，感谢分享！！！\n\n\
+※※※※※※※　编码参数　※※※※※※※\n\n\
+Quote:\n\n\
+General\n\n\
+Format : AVC\n\n\
+※※※※※※※　视频截图　※※※※※※※\n\n\
+[img]https://img3.pixhost.to/images/1/shot.jpg[/img]"
+            .into(),
+        ..Default::default()
+    };
+    let (fs, _picked, _notes) = build_upload_fields_for_site(&info, form, &[], "agsvpt");
+    let descr = field_lookup(&fs, "descr").expect("descr");
+    assert!(!descr.contains("编码参数"), "{descr}");
+    assert!(!descr.contains("Quote:"), "{descr}");
+    assert!(descr.starts_with("转载资源"), "{descr}");
+    assert!(descr.contains("视频截图"), "{descr}");
+}
+
+#[test]
 fn checkbox_exact_label_beats_prefix_match() {
     let form = r#"<input type="checkbox" name="tags[4][]" value="1" />HDR10<input type="checkbox" name="tags[4][]" value="2" />HDR10+"#;
     let got = match_checkboxes(form, "HDR10");

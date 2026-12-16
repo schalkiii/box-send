@@ -1014,7 +1014,7 @@ impl NexusPhp {
         Ok(SearchOutcome::Miss)
     }
 
-    /// 这个站点是否必须走 Kimi WebBridge 的真实浏览器检索。
+    /// 这个站点是否走 audiences 专用检索入口（直连优先，拿不到结果页再走 Kimi）。
     /// 目前只有 audiences 在搜索页挂了 Turnstile；其他站直接 HTTP 更快。
     pub fn uses_kimi_search(&self) -> bool {
         self.site_id == "audiences"

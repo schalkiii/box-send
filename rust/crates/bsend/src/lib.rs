@@ -61,6 +61,34 @@ pub(crate) fn lock_unpoisoned<T>(mutex: &std::sync::Mutex<T>) -> std::sync::Mute
 /// 原子写的临时文件序号：多个线程/进程同时写同一目标时，不能共用固定的 `.tmp` 名。
 static ATOMIC_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Windows 上并发 rename 到同一目标时，目标可能正被另一个线程或索引器短暂持有，
+/// MoveFileEx 会回 Access denied / sharing violation；这几类错误稍后重试就能过。
+#[cfg(windows)]
+fn is_transient_rename_error(err: &std::io::Error) -> bool {
+    matches!(err.raw_os_error(), Some(code) if matches!(code, 5 | 32 | 33))
+}
+
+#[cfg(windows)]
+fn rename_with_retry(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let mut delay_ms = 5u64;
+    for attempt in 0..6 {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt < 5 && is_transient_rename_error(&e) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                delay_ms *= 2;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("最后一次尝试一定已经返回")
+}
+
+#[cfg(not(windows))]
+fn rename_with_retry(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
 /// 原子写：先写 `.tmp` 再 rename（进程中断/磁盘满时旧文件保持完好）。
 /// 索引/配置已有各自的实现；pieces-cache、formcheck/gatecheck 等台账统一走这里。
 pub fn atomic_write(path: &std::path::Path, body: &[u8]) -> anyhow::Result<()> {
@@ -74,7 +102,7 @@ pub fn atomic_write(path: &std::path::Path, body: &[u8]) -> anyhow::Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e).with_context(|| format!("写不进 {}", tmp.display()));
     }
-    if let Err(e) = std::fs::rename(&tmp, path) {
+    if let Err(e) = rename_with_retry(&tmp, path) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e).with_context(|| format!("落盘 {} 失败", path.display()));
     }
@@ -133,6 +161,21 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert!(value.get("worker").is_some(), "最终文件必须是完整 JSON");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn transient_rename_errors_cover_windows_sharing_codes() {
+        for code in [5, 32, 33] {
+            assert!(super::is_transient_rename_error(
+                &std::io::Error::from_raw_os_error(code)
+            ));
+        }
+        for code in [2, 3, 183] {
+            assert!(!super::is_transient_rename_error(
+                &std::io::Error::from_raw_os_error(code)
+            ));
+        }
     }
 
     #[test]

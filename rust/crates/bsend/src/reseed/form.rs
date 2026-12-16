@@ -391,10 +391,16 @@ pub fn build_upload_fields_for_site(
     site_info.name = title_for_site(info, site_id);
     site_info.mediainfo = super::bdinfo_for_site(&site_info.mediainfo, site_id);
     let (mut fields, picked, mut notes) = build_upload_fields(&site_info, page, tags_wanted);
-    if site_id == "agsvpt" {
-        // AGSVPT 站规要求 MediaInfo 只放独立栏，正文里的「编码参数」技术块
-        // 会被审核判成“简介中的 MediaInfo”（2026-12-12《伪装者》552129）。
-        strip_agsvpt_tech_summary(&mut fields);
+    if matches!(site_id, "agsvpt" | "qingwa") {
+        // AGSVPT/青蛙站规要求 MediaInfo 只放独立栏，正文里的「编码参数」技术块
+        // 会被审核判成“简介中的 MediaInfo”（2026-12-12《伪装者》552129、
+        // 2026-12-15 青蛙 208575）。
+        strip_encoded_params_field(&mut fields);
+    }
+    if site_id == "qingwa" {
+        // 青蛙退审文案明确要求“感谢和说明使用 quote 标签放开头”；只包第一段，
+        // 不动海报和后面的影片信息。
+        quote_qingwa_thanks(&mut fields);
     }
     if site_id == "longpt" {
         fill_longpt_quality_fields(&mut fields, page, &mut notes);
@@ -4450,6 +4456,10 @@ pub(super) fn apply_site_rules_tail(prep: &mut PreparedUpload, rules: &crate::ga
     }
     // HTML 简介转成 BBCode 之后，源站 `[quote]...[/quote]` 才现形；这里必须再洗一次。
     strip_cross_site_boilerplate_field(prep);
+    if prep.form_url.contains("qingwapt.com") {
+        // 源站免责声明可能先占着开头 quote；洗掉后再确认感谢/说明有没有包住。
+        quote_qingwa_thanks(&mut prep.fields);
+    }
     if rules.poster_first.unwrap_or(false) {
         apply_poster_first(prep);
     }
@@ -4602,15 +4612,47 @@ pub(super) fn apply_site_rules_tail(prep: &mut PreparedUpload, rules: &crate::ga
     }
 }
 
-/// AGSVPT 的简介只保留影片信息和截图；正文里的「编码参数」技术块要删掉，
+/// AGSVPT/青蛙的简介只保留影片信息和截图；正文里的「编码参数」技术块要删掉，
 /// 技术信息统一放 `technical_info` 独立栏。没有这个块时原样返回。
-fn strip_agsvpt_tech_summary(fields: &mut [Field]) {
+fn strip_encoded_params_field(fields: &mut [Field]) {
     let Some((_, descr)) = fields.iter_mut().find(|(name, _)| name == "descr") else {
         return;
     };
     let cleaned = strip_encoded_params_section(descr);
     if cleaned != *descr {
         *descr = cleaned;
+    }
+}
+
+/// 青蛙要求简介开头的感谢/说明用 `[quote]` 包住；只处理第一段，
+/// 避免把海报或影片信息一起包进引用块。
+fn quote_qingwa_thanks(fields: &mut [Field]) {
+    let Some((_, descr)) = fields.iter_mut().find(|(name, _)| name == "descr") else {
+        return;
+    };
+    let trimmed = descr.trim_start();
+    let lower_start = trimmed.to_ascii_lowercase();
+    if lower_start.starts_with("[quote]") || lower_start.starts_with("[quote=") {
+        return;
+    }
+    let first_end = trimmed
+        .find("\r\n\r\n")
+        .into_iter()
+        .chain(trimmed.find("\n\n"))
+        .min()
+        .unwrap_or(trimmed.len());
+    let first = trimmed[..first_end].trim();
+    let lower = first.to_ascii_lowercase();
+    if first.is_empty()
+        || !(first.contains("感谢") || first.starts_with("说明"))
+        || lower.contains("[img")
+        || lower.contains("<img")
+    {
+        return;
+    }
+    let next = format!("[quote]{first}[/quote]{}", &trimmed[first_end..]);
+    if next != *descr {
+        *descr = next;
     }
 }
 
@@ -4808,6 +4850,46 @@ pub(super) fn strip_cross_site_boilerplate(descr: &str, form_url: &str) -> (Stri
     (out, removed)
 }
 
+/// 青蛙专用：简介开头已有 `[quote]` 时，把第一张图提到引用块之后、
+/// 其余正文之前，既保住 quote 开头，又让海报在影片信息前。
+fn promote_first_image_after_quote(descr: &str) -> Option<String> {
+    let trimmed = descr.trim_start();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("[quote]") || lower.starts_with("[quote=")) {
+        return promote_first_image(descr);
+    }
+    let quote_end = lower.find("[/quote]")? + "[/quote]".len();
+    let header = trimmed[..quote_end].trim();
+    let rest = trimmed[quote_end..].trim_start();
+    let rest_lower = rest.to_ascii_lowercase();
+    if rest_lower.starts_with("[img]")
+        || rest_lower.starts_with("[img=")
+        || rest_lower.starts_with("<img")
+    {
+        return None;
+    }
+    let start = rest_lower
+        .find("[img]")
+        .or_else(|| rest_lower.find("[img="))
+        .or_else(|| rest_lower.find("<img"))?;
+    let end = if rest_lower[start..].starts_with("<img") {
+        start + rest_lower[start..].find('>')? + 1
+    } else {
+        start + rest_lower[start..].find("[/img]")? + "[/img]".len()
+    };
+    let image = &rest[start..end];
+    let before = rest[..start].trim();
+    let after = rest[end..].trim();
+    let mut parts = vec![header.to_string(), image.to_string()];
+    if !before.is_empty() {
+        parts.push(before.to_string());
+    }
+    if !after.is_empty() {
+        parts.push(after.to_string());
+    }
+    Some(parts.join("\n\n"))
+}
+
 /// 按 `posterFirst` 规则把第一张图提到简介最前；找不到简介字段或图已在最前就不动。
 fn apply_poster_first(prep: &mut PreparedUpload) {
     let Some(field) = ["descr", "release_desc", "description", "content"]
@@ -4818,7 +4900,14 @@ fn apply_poster_first(prep: &mut PreparedUpload) {
         return;
     };
     let cur = field_lookup(&prep.fields, field).unwrap_or("").to_string();
-    if let Some(next) = promote_first_image(&cur) {
+    let next = if prep.form_url.contains("qingwapt.com") {
+        // 青蛙要求感谢/说明用 [quote] 放开头；海报只能提到这个引用块之后，
+        // 不能再把图塞到 quote 前面。
+        promote_first_image_after_quote(&cur)
+    } else {
+        promote_first_image(&cur)
+    };
+    if let Some(next) = next {
         set_field(&mut prep.fields, field, next);
         prep.select_notes
             .push("简介：第一张图已提到正文最前（posterFirst）".into());

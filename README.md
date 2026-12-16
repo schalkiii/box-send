@@ -19,7 +19,7 @@ PT 站自动发种和跨站辅种工具，适合有盒子或长期做种的用�
 - 支持 CookieCloud、PT-depiler Gist 同步 Cookie，多主题桌面界面；上传限速默认跟随 qB 全局（`defaultUpLimit=0`，不单独限速）。
 - 自动发种只发影视、剧集、纪录片；教育、成人等类型由标题关键词黑名单拦掉。书籍、PDF 等类目只能手动走上传流程，不占自动发种名额。
 
-**当前基线（2026-12-15 核对）**：配置 148 个站，自动发种白名单 44 个；发种统计 48 个站、去重后 285 条（候选不计入正式发种）；Rust 全量测试 1067 条，Python 维护脚本 105 条。本机 `cargo test --workspace` 含 GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
+**当前基线（2026-12-16 核对）**：配置 148 个站，自动发种白名单 44 个；发种统计 48 个站、去重后 285 条（候选不计入正式发种）；Rust 全量测试 1073 条，Python 维护脚本 105 条。本机 `cargo test --workspace` 含 GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
 
 ## 快速开始
 
@@ -73,7 +73,7 @@ $bsend = "Z:\rust_target\release\bsend.exe"
 | `doc/ARCHITECTURE.md` | 为什么以 qB 为准、一条种子怎么发、辅种怎么判 |
 | `doc/OPERATIONS.md` | 数据文件、命令、巡检、排障顺序 |
 | `doc/TESTING.md` | 测试分层、跑法、当前基线和缺口 |
-| `doc/SITES.md` | 148 个站的清单、46 站自动发种白名单、卡住的站 |
+| `doc/SITES.md` | 148 个站的清单、44 站自动发种白名单、卡住的站 |
 | `doc/SITE-DEBUG.md` | 新站怎么接、上传被拒怎么查 |
 | `doc/ROADMAP.md` | 还没做完什么、下一步做什么、有什么风险 |
 | `doc/PRIVACY.md` | 公开仓库的凭据/隐私风险和轮换命令 |

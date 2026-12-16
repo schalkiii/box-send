@@ -87,8 +87,8 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-15 核对）**：本机 `cargo test --workspace` 共 **1067 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
-（核心库 916、`coverage_e2e` 59、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-16 核对）**：本机 `cargo test --workspace` 共 **1073 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
+（核心库 922、`coverage_e2e` 59、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
 CLI 46、`cli_smoke` 19、GUI 22）；Python **105 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
@@ -147,7 +147,7 @@ CLI 46、`cli_smoke` 19、GUI 22）；Python **105 条**；`cargo fmt --all -- -
 ## 6. 当前缺口
 
 - `qbittorrent.rs`：全量列表已走 `all_torrents()` 分页，50,001 条假服务端用例覆盖；tracker `status` 已能读，但扫描 4 万条种子的批量路径还没逐条核对 status。
-- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 32 + `cli_smoke.rs` 19 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置、`preflight` 缺配置五条退出路径，以及本地假上传页跑完整 `gatecheck --json`（真实配置加载、构造字段、落 `gatecheck.json`）、`audit` 候选统计输出、`sites` 的 JSON/Markdown/人读三种输出、`stats` 的候选排除、`cookies` 的过期/鉴权/缺失站点、`report` 的空索引提示和单条内容报表/JSON；真实站点网络命令仍缺。
+- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 46 + `cli_smoke.rs` 19 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置、`preflight` 缺配置五条退出路径，以及本地假上传页跑完整 `gatecheck --json`（真实配置加载、构造字段、落 `gatecheck.json`）、`audit` 候选统计输出、`sites` 的 JSON/Markdown/人读三种输出、`stats` 的候选排除、`cookies` 的过期/鉴权/缺失站点、`report` 的空索引提示和单条内容报表/JSON；真实站点网络命令仍缺。
 - `bsend-gui`：状态文案、审核配色、配置路径、审阅凭据、结果映射、坏索引快照和 Cookie 文件保护已有 22 条纯状态/文件测试；真实窗口渲染与按钮可用性仍没有自动化。
 - `kimi.rs`：`fetch_search_html` 已覆盖“整页列表被当结果页”“验证码页”“后台标签页”“导航超时但结果页已打开”四种回包；`cargo test -p bsend kimi` 9 条通过。仍缺 `prepare_search_page` 在空会话里新建标签页的真实浏览器回放，不能把假服务测试当成浏览器流程已全覆盖。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。

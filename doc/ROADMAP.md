@@ -7,7 +7,7 @@
 截至 2026-12-15：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1067 条通过；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1073 条通过（2026-12-16 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 105 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
 
@@ -49,7 +49,7 @@
 
 ### 2.6 动态上传界面和站点侧限制
 
-- `audiences`：2026-12-04 已能静态解析上传页，`formcheck` 看到 17 个字段、8 个下拉，分类/媒介/编码/音频/分辨率都能选中（`ui-dropdown` 小部件已接进解析器，并且只在上传表单块里找，导航筛选下拉不算）。判重仍依赖真实浏览器前台 Turnstile；当前账号是 User 等级，上传页明写“提交会进入候选区等待审核”。
+- `audiences`：2026-12-04 已能静态解析上传页，`formcheck` 看到 17 个字段、8 个下拉，分类/媒介/编码/音频/分辨率都能选中（`ui-dropdown` 小部件已接进解析器，并且只在上传表单块里找，导航筛选下拉不算）。判重默认走站点直连，Cloudflare Turnstile 拦下时才用真实浏览器前台兜底；当前账号是 User 等级，上传页明写“提交会进入候选区等待审核”。
   - 现在 `gatecheck` 和普通真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 会直接拦住候选区页面，简体和繁体/简繁混排都认；`reseed --candidate --yes` 是唯一受控候选入口，会检查 `waitcheck` 并按候选落账。
   - 站点自带 `upload_preview.php` 只读预览已经接进真实提交路径；2026-12-04 用 Poirot 草稿真实回放，预览只返回“会进入候选区等待审核”。同一天已用 `--candidate --yes` 真提交一次，候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，覆盖 `candidate_pending`。候选审核通过后由 `bsend followup` 走同一条收尾路径挂回 qB；没有批准前不改自动发种白名单。
   - 责任边界：GUI 只展示候选状态和结果，不提供候选提交按钮；真实候选提交必须走 CLI 的 `reseed --candidate --yes`，因为这一步需要显式确认、且候选回包容易被误当正式发布。GUI 若以后要做候选提交，必须先让审阅门禁按候选模式出报告，再复用同一份字段提交，不能绕过 `G1 发布入口`。
@@ -118,7 +118,7 @@
 - **通用 `offers.php` 候选填表还没做**：目前只有 `waitcheck`（audiences 等）和北洋园 `isoffer=1` 两条受控候选路径；青蛙等站回 `torrent_too_large` 后仍停在 `pending_offers`，需要人工提交或明确放弃。
 - **发布窗口已代码级拦截，账号权限仍要人工看**：gtk、LongPT、樱花统一按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口`，窗口外真发、预检和候选提交都阻断；账号等级、站点临时公告和窗口规则变更仍要 preflight 人工核对。
 - **v2-only 已补 `file tree` 解析，hybrid 仍不完整**：v2-only 现在能读出文件清单和总大小，不再只靠名字；v2-only 没有 v1 `pieces`，分片比对仍会转人工。hybrid 的 `.pad` 重建仍直接拒绝；116GB 级整条哈希自检没有在 bsend 内完整跑完。
-- **动态站点没有通用浏览器兜底**：audiences 依赖 Kimi WebBridge/真实浏览器，haoxue 是 Next.js/SPA，hdwing 要站点 UA + 系统 curl；新站遇到同类页面仍要写专用适配。
+- **动态站点没有通用浏览器兜底**：audiences 遇 Cloudflare 挑战页时依赖 Kimi WebBridge/真实浏览器兜底，haoxue 是 Next.js/SPA，hdwing 要站点 UA + 系统 curl；新站遇到同类页面仍要写专用适配。
 - **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
 - **收件箱默认只读列表页**：`inbox` 只按标题/行文字分类，默认不读正文，也不把“审核通过/删种”对回覆盖记录；旧消息会一直列出，不能当当前状态。需要看拒绝原因时加 `--bodies N`，只打开审核不通过、删种、警告、下载受限这几类消息的正文，抽一行纯文本摘要；加 `--unread` 先筛掉已读再列、再读；仍然不回信、不点“标记已读”。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。

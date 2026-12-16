@@ -68,7 +68,7 @@ status / at / url / note / verifyHash
   旧名 `verifying`、`review_pending`、`pending_review`、`review_rejected` 仍能读，但新写入一律用上面的名字。注意：`auto-audit.jsonl` 里的 `result` 词（如 `pending_review` / `review_rejected`）是发种结果标签，不是覆盖 `status`；覆盖状态只看上面的新名字。
 - `skipped` 是内容黑名单的终态，第二轮不会再排队；`note` 里会写命中了哪个关键词。站侧阻塞（账号无发布权限、要过 2FA、被人机验证拦截、上传界面是纯前端）也落 `skipped` 这个中性终态，`note` 写明"站侧阻塞"和对应分类；这类不是发错了，程序不自动重发，要人工处理后删掉该站记录才会重新排队。
 - `pending_offers`（待走候选入口）用在站点要求改走候选页（NexusPHP 的 `offers.php`）时，例如判定种子超过体积上限。这类不是“完事”，也不该当失败反复重试：记录留着给人跟进，`bsend status` 单列“待跟进”，下一轮不会自动重新排队。
-- `candidate_pending`（候选待审）用在已经通过受控候选入口提交、站点把它放进候选区时。它不算正式发布、不挂 qB、不占正式发种额度；`bsend followup` 会继续看候选详情页，页面还标“候选种子”就继续等，标记消失后按同一条收尾路径把站点种子挂回 qB。候选页也会跳 `details.php`，不能只看 URL 判断正式发布。
+- `candidate_pending`（候选待审）用在已经通过受控候选入口提交、站点把它放进候选区时。它不算正式发布、不占正式发种额度；普通候选不挂 qB，北洋园候选会按站点要求把候选种子挂回 qB 保持做种，状态仍保持 `candidate_pending`。`bsend followup` 会继续看候选详情页，页面还标“候选种子”就继续等，标记消失后按同一条收尾路径把站点种子挂回 qB。候选页也会跳 `details.php`，不能只看 URL 判断正式发布。
 - 站点审核的三类：`published_awaiting_review`（等站点审核，站上已发布但站点还没放行、拿不到站点种子）、`published_review_rejected`（站点明写审核不通过，`note` 里是站点给的原因）、`gone_from_site`（回访时详情页说没有这条）。都不算失败、不重发、不进失败冷却；由回访收尾（见第 6 节的 `bsend followup`），`bsend status` 的“待跟进”里逐条点名。想人工了结其中一条：删掉该站那条记录即可。旧名 `pending_review / review_rejected` 仍能读。
 - 审核被拒的标记认两种写法：详情页标题旁标 `(禁止)` / `（禁止）`，或明写“审核不通过”，一律判审核被拒、落 `published_review_rejected`，不能再记成“已在做种”。例外是刚改完重交、格子里存了 `reviewFixedReason` 的：页面还挂着同一条旧退审文案时先留在 `published_awaiting_review`，等站点换新结论；详见 `ARCHITECTURE.md` 5.8 前的审核回访说明。
 - 覆盖记录里的 `url` 必须是目标站自己的详情页链接：写入前程序校验域名，把源站链接写进目标站格子会被拒绝写入并报“链接与站点不符”；草稿阶段存源种链接不受影响。2026-11-26 纠正一条留痕：内容键 `m:5826983b00126e58` 的 agsvpt 格子原来写成 `seeding` + `https://cyanbug.net/details.php?id=5586`（状态错、链接是源站），已改为目标站链接并补标签 52 和 4 张图；2026-11-29 页面已无禁止/审核标记、确认做种，覆盖 `reseeded`。同批内容键 `m:0996dd966965cbb1` 的 tjupt 格子保持 `published_awaiting_review`，`note` 改成“2026-11-26 已补海报+截图和 `[mediainfo]`、重新进待审、还差中文名拆分”。
@@ -93,7 +93,7 @@ status / at / url / note / verifyHash
 | `wait_source` | 没有任何可用成员种子，导不出源文件 |
 | `manual_check_pending` | 站上命中了，但清单或 hash 对不上，等人核对。旧名 `review_pending` |
 | `pending_offers` | 站点要求改走候选入口（`offers.php`），程序不自动重试；等人工去候选页提交，`status` 里单列“待跟进” |
-| `candidate_pending` | 已通过受控候选入口提交，站点还在候选区审核；不算正式发布、不挂 qB，`followup` 继续看候选页，批准后自动挂回 |
+| `candidate_pending` | 已通过受控候选入口提交，站点还在候选区审核；不算正式发布、不占正式发种额度，普通候选不挂 qB（北洋园候选会挂回保持做种），`followup` 继续看候选页，批准后自动挂回 |
 
 `bsend status` 把“等站点侧动作”的记录单列成“待跟进（等站点侧动作，程序不自动重试）”，共六类：待走候选入口（`pending_offers`）、候选待审（`candidate_pending`）、等站点审核（`published_awaiting_review`）、站点审核没过（`published_review_rejected`）、站上已找不到（`gone_from_site`）、站上已发但 qB 未挂回（note 以 `posted_unresolved` 或 `existed_unresolved` 开头）。等候选的条目会点名列出（最多 10 条，附站点当时给的原因），超过 10 条提示去 `bsend audit --days 1` 看明细。候选待审也会点名列出详情页，不会因为不自动重试就从视野里消失。这几类都不能拿普通 `manual_check_pending` 的处置方式去重发。
 
@@ -464,7 +464,7 @@ python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?
 | 配置项 | 默认 | 说明 |
 | --- | --- | --- |
 | `assist.publishEnabled` | `false` | 总开关；关闭时只审不发 |
-| `assist.autoReseedSites` | 46 站（2026-11-27 加 panda、iloli、muxuege、fenghuang；agsvpt 11-26 已加；gtk 当天复核后临时加入，等站点发布窗口） | 自动发种白名单。空的时候真实发布不会发出任何站；只在演练时会覆盖全部站点做发布检查预演 |
+| `assist.autoReseedSites` | 44 站（2026-12-05 移除 cspt、iloli；当前含 agsvpt、gtk、panda、muxuege、fenghuang） | 自动发种白名单。空的时候真实发布不会发出任何站；只在演练时会覆盖全部站点做发布检查预演 |
 | `assist.reseedPausedSites` | 35 站 | 只停发种，辅种照常；熊猫已撤销发种暂停、移出本名单并留在白名单 |
 | `assist.pausedSites` | 8 站（hudbt、freefarm、hdclone、u2、shadow、sunny、piggo、tu88） | 整站暂停 |
 | `assist.roundBudget` | 200 | 每轮每站最多处理多少条 |
@@ -592,7 +592,7 @@ NexusPHP 的简介框是 BBCode 编辑器。源站简介里的 `<fieldset>`、`<
 - **杏坛封面自动转存（2026-11-28 起）**：`xingtan` 正式提交前，程序取简介第一张图；已在 `img.xingtan.one` 就跳过，否则用 `cookies.json` 里的图床登录态上传并替换简介/相关字段。登录入口是 `https://img.xingtan.one/login`；Cookie 失效时程序会明确中止，先在浏览器登录一次，再跑 `bsend cookies --from cookiecloud --write` 刷新。图床默认直连，本机直连被挡时在 `xingtan` 的 `overrides.proxy` 配代理；审阅/dry-run 不触发上传。图床自动化只解决封面，不等于杏坛影视发种。
 - **独立海报/截图字段**：上传页把海报、截图单列时，在 `sourceSites[].overrides` 写 `posterField` / `screenshotField`（ptlgs 是 `cover` / `screenshots`）。程序从最终简介按顺序抽图：第一张填海报，其余一行一个填截图；字段不存在不硬塞，简介没图时清空。
 - **海报/截图分开算底线（2026-11-26 起）**：除总图数底线（藏宝阁、优堡、太乙、麒麟、熊猫、财神、ptlgs），另有两条独立口径：AGSVPT 至少 1 张海报 + 1 张截图；北洋园（tjupt）至少 1 张图。有独立海报/截图字段的站按字段算，没有独立字段的按“首图算海报、其余算截图”。
-- **必需标签门禁**：站点配置可以声明上传必须勾选的标签（字段名 + 值 + 文案）；构造完成后没勾上，提交前拦下并说明缺哪个。代码不预设任何站点“一律勾某标签”，AGSVPT 在配置里声明 `tags[4][]` + `52`。注意标签值：方舟计划是 52，13 是杜比，51 是合并，不要混用。
+- **必需标签门禁**：站点配置可以声明上传必须勾选的标签（字段名 + 值 + 文案）；构造完成后没勾上，提交前拦下并说明缺哪个。代码不预设任何站点“一律勾某标签”；AGSVPT 的方舟计划值 52（13 是杜比，51 是合并，不要混用），但入选条件未公开，当前配置没有声明必勾。
 
 藏宝阁 43994 的两张图（豆瓣海报、`imgs.loukky.com` 截图）都不可达；用 `scripts/imgbox-upload.py` 重传后换成 `images4.imgbox.com` 直链，带 Referer 实测 200。熊猫 141276 原来没有海报/截图，重写简介时补了 1 张海报 + 3 张截图，顺序按站点要求。死图不要靠关门禁绕过；先重传，再改简介。2026-11-28 起，藏宝阁新种发后自检会抓详情页简介再逐图探测一次，打不开的图在发后警告里点名数量；只警告，不改状态、不自动换图，也没有 10 分钟定时器。
 
