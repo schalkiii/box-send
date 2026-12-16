@@ -1475,6 +1475,152 @@ fn run_collect_verifying_scenario(
     index
 }
 
+/// 多条「校验中」格子同时收尾：每一条都要按自己的 hash 查 tracker，不能用同一份状态
+/// 或只核对第一条。返回最终索引和收到 tracker 查询的完整路径。
+fn run_collect_verifying_batch_scenario() -> (ContentIndex, Vec<String>) {
+    const FILES_A: &[(&str, i64)] = &[("a.mkv", 100), ("s/ch.srt", 5)];
+    const FILES_B: &[(&str, i64)] = &[("b.mkv", 100), ("s/ch.srt", 5)];
+    const FILES_C: &[(&str, i64)] = &[("c.mkv", 100), ("s/ch.srt", 5)];
+    type BatchRow = (String, String, Vec<(&'static str, i64)>, i64);
+    let rows: Vec<BatchRow> = [
+        ("PackA", FILES_A, 2i64),
+        ("PackB", FILES_B, 1i64),
+        ("PackC", FILES_C, 4i64),
+    ]
+    .into_iter()
+    .map(|(root, files, status)| {
+        let hash = bencode::info_hash_v1(&torrent_bytes(root, files)).unwrap();
+        let files = files
+            .iter()
+            .map(|(name, size)| (*name, *size))
+            .collect::<Vec<_>>();
+        (root.to_string(), hash, files, status)
+    })
+    .collect();
+    let status_by_hash: Arc<HashMap<String, i64>> = Arc::new(
+        rows.iter()
+            .map(|(_, hash, _, status)| (hash.clone(), *status))
+            .collect(),
+    );
+    let files_by_hash: Arc<HashMap<String, String>> = Arc::new(
+        rows.iter()
+            .map(|(root, hash, files, _)| {
+                let entries = files
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (name, size))| {
+                        format!(r#"{{"name":"{root}/{name}","size":{size},"index":{index}}}"#)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                (hash.clone(), format!("[{entries}]"))
+            })
+            .collect(),
+    );
+    let full_list = Arc::new(format!(
+        "[{}]",
+        rows.iter()
+            .map(|(root, hash, _, _)| format!(
+                r#"{{"hash":"{hash}","infohash_v2":"","name":"{root}","save_path":"/data/","category":"","tags":"","size":105,"progress":1.0,"tracker_hosts":["localhost"]}}"#
+            ))
+            .collect::<Vec<_>>()
+            .join(",")
+    ));
+    let qb = MockServer::start(Arc::new(move |_method, path, _body| {
+        if path.starts_with("/api/v2/auth/login") {
+            return (200, "text/plain", b"Ok.".to_vec());
+        }
+        if path.starts_with("/api/v2/app/version") {
+            return (
+                200,
+                "application/json",
+                br#"{"version":"5.0.0-mock"}"#.to_vec(),
+            );
+        }
+        let query_hash = |path: &str| {
+            path.split(['?', '&'])
+                .find_map(|part| {
+                    part.strip_prefix("hashes=")
+                        .or_else(|| part.strip_prefix("hash="))
+                        .or_else(|| part.strip_prefix("infohash="))
+                })
+                .unwrap_or("")
+                .to_string()
+        };
+        if path.starts_with("/api/v2/torrents/info") {
+            let hash = query_hash(path);
+            if hash.is_empty() {
+                return (200, "application/json", full_list.as_bytes().to_vec());
+            }
+            let json = format!(
+                r#"[{{"hash":"{hash}","progress":1.0,"state":"uploading","up_limit":-1,"name":"Pack","save_path":"/data/"}}]"#
+            );
+            return (200, "application/json", json.into_bytes());
+        }
+        if path.starts_with("/api/v2/torrents/files") {
+            if let Some(json) = files_by_hash.get(&query_hash(path)) {
+                return (200, "application/json", json.as_bytes().to_vec());
+            }
+            return (404, "text/plain", Vec::new());
+        }
+        if path.starts_with("/api/v2/torrents/trackers") {
+            if let Some(status) = status_by_hash.get(&query_hash(path)) {
+                let json = format!(
+                    r#"[{{"url":"http://localhost/announce?passkey=ZZZ","status":{status},"msg":"","num_seeds":1,"num_leeches":2,"num_downloaded":3}}]"#
+                );
+                return (200, "application/json", json.into_bytes());
+            }
+            return (404, "text/plain", Vec::new());
+        }
+        if path.starts_with("/api/v2/torrents/start") || path.starts_with("/api/v2/torrents/stop") {
+            return (404, "text/plain", Vec::new());
+        }
+        (200, "text/plain", Vec::new())
+    }));
+
+    let dir = temp_dir("collect-verifying-batch");
+    let pter = nexus_site_server("miss", Arc::new(torrent_bytes("Pack", FILES)));
+    let hdsky = nexus_site_server("miss", Arc::new(torrent_bytes("Pack", FILES)));
+    let cfg = test_config(qb.port, pter.port, hdsky.port, &dir);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    for (i, (root, hash, _, _)) in rows.iter().enumerate() {
+        let key = format!("m:batch-verify-{i}");
+        insert_review_cell(&mut index, &key, String::new(), CoverageStatus::Verifying);
+        let entry = index.contents.get_mut(&key).unwrap();
+        entry.name = root.clone();
+        entry.torrents.insert(
+            hash.clone(),
+            TorrentMeta {
+                save_path: "/data".into(),
+                category: None,
+                last_seen: 0,
+                tracker_hosts: Vec::new(),
+                hash_v2: None,
+                added_on: 0,
+            },
+        );
+        let cell = entry.coverage.get_mut("hdsky").unwrap();
+        cell.verify_hash = Some(hash.clone());
+        cell.note = Some("本站新发种等待收尾".into());
+    }
+    index.save().unwrap();
+    run_round(
+        &cfg,
+        Arc::new(QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap()),
+        &adapters(&cfg),
+        &mut index,
+        |_| {},
+        RoundOptions {
+            site_filter: Some(["hdsky".to_string()].into_iter().collect()),
+            persist: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let tracker_requests = qb.requests("GET /api/v2/torrents/trackers");
+    (index, tracker_requests)
+}
+
 fn run_scan_tracker_only_scenario(
     name: &str,
     state: &'static str,
@@ -1598,6 +1744,37 @@ fn e2e_collect_verifying_tracker_status_4_stays_verifying() {
         cell.note.as_deref().unwrap().contains("tracker 报错"),
         "{cell:?}"
     );
+}
+
+#[test]
+fn e2e_collect_verifying_checks_each_hash_tracker_status() {
+    let (index, tracker_requests) = run_collect_verifying_batch_scenario();
+    let expected = [
+        ("m:batch-verify-0", "tracker 已回包"),
+        ("m:batch-verify-1", "tracker 还没回包"),
+        ("m:batch-verify-2", "tracker 报错"),
+    ];
+    for (key, needle) in expected {
+        let entry = index
+            .contents
+            .get(key)
+            .unwrap_or_else(|| panic!("缺少 {key}"));
+        let cell = &entry.coverage["hdsky"];
+        assert_eq!(cell.status, CoverageStatus::Verifying, "{key}: {cell:?}");
+        assert!(
+            cell.note
+                .as_deref()
+                .is_some_and(|note| note.contains(needle)),
+            "{key}: {cell:?}"
+        );
+        let hash = cell.verify_hash.as_deref().expect("保留 verify_hash");
+        let matched = tracker_requests
+            .iter()
+            .filter(|p| p.contains(&format!("hash={hash}")))
+            .count();
+        assert_eq!(matched, 1, "{key} 的 tracker 查询：{tracker_requests:?}");
+    }
+    assert_eq!(tracker_requests.len(), 3, "{tracker_requests:?}");
 }
 
 /// 场景六 b：收尾时校验只跑到一半（文件对不上）→ 按设置删掉刚加的种子（保留文件）→ 失败。

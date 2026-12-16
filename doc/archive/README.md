@@ -37,6 +37,7 @@
 | `AUDIT-REPORT-2026-12-16.md` | 12-16 全仓审计，青蛙 quote 兼容、Windows 原子写 rename 重试、文档白名单/候选/audiences 口径漂移 | 已修项看 `../../CHANGELOG.md`；剩余缺口看 `../ROADMAP.md`、`../TESTING.md` |
 | `AUDIT-REPORT-2026-12-16-r2.md` | 12-16 r2 复审，A1–A11 全部关闭，无新发现，仅剩既有覆盖缺口 B1 | 当前缺口看 `../TESTING.md` §6 |
 | `REVIEW-2026-12-16.md` | 12-16 修复后三轴审查（Standards / Spec / Interrogate），三轴均无未关闭发现 | 只作证据 |
+| `REVIEW-2026-12-16-r2.md` | 12-16 第 150 轮三轴审查，批量 tracker 状态测试，三轴无未关闭发现 | 只作证据 |
 | `SOFTWARE-IMPROVEMENT-2026-12-04-r9.md` | 12-04 r9 文档分支，现役基线与历史存档措辞对齐，不改代码 | 当前测试看 `../TESTING.md` |
 | `NEAT-FREAK-2026-12-04-r9.md` | 12-04 r9 洁癖收尾，文档/规则/工作区对账，未删除文件 | 只作证据 |
 | `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
