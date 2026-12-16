@@ -83,6 +83,75 @@ class SetCellStatusTest(unittest.TestCase):
         backups = list(self.coverage.parent.glob("coverage.json.bak-*"))
         self.assertEqual(len(backups), 1)
 
+    def assert_rejected(
+        self, args: tuple[str, ...], returncode: int, needle: str
+    ) -> None:
+        before = self.coverage.read_bytes()
+        proc = self.run_script(*args)
+        self.assertEqual(proc.returncode, returncode, proc.stderr)
+        self.assertIn(needle, proc.stdout + proc.stderr)
+        self.assertEqual(self.coverage.read_bytes(), before)
+        self.assertEqual(list(self.coverage.parent.glob("coverage.json.bak-*")), [])
+        self.assertFalse((self.coverage.parent / "bsend-state.lock").exists())
+
+    def test_unknown_status_exits_2_without_backup_or_write(self):
+        self.assert_rejected(
+            ("m:test", "audiences", "not_a_real_status", "错误输入"),
+            2,
+            "未知状态",
+        )
+
+    def test_missing_required_args_exits_2_without_backup_or_write(self):
+        self.assert_rejected(("m:test", "audiences"), 2, "usage:")
+
+    def test_unknown_content_key_exits_1_without_backup_or_write(self):
+        self.assert_rejected(
+            ("m:missing", "audiences", "candidate_pending", "候选已提交"),
+            1,
+            "找不到内容键",
+        )
+
+    def test_unknown_site_cell_exits_1_without_backup_or_write(self):
+        self.assert_rejected(
+            ("m:test", "missing_site", "candidate_pending", "候选已提交"),
+            1,
+            "找不到站点格",
+        )
+
+    def test_review_reason_kept_for_awaiting_review_and_cleared_after(self):
+        proc = self.run_script(
+            "m:test",
+            "audiences",
+            "published_awaiting_review",
+            "已重交",
+            "https://audiences.me/details.php?id=2",
+            "",
+            "--review-reason",
+            "审核不通过，原因：封面位置错误",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cell = json.loads(self.coverage.read_text(encoding="utf-8"))[
+            "contents"
+        ]["m:test"]["coverage"]["audiences"]
+        self.assertEqual(cell["status"], "published_awaiting_review")
+        self.assertIsInstance(cell["reviewFixedAt"], int)
+        self.assertEqual(cell["reviewFixedReason"], "审核不通过，原因：封面位置错误")
+
+        proc = self.run_script(
+            "m:test",
+            "audiences",
+            "assisted",
+            "已辅种",
+            "https://audiences.me/details.php?id=3",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cell = json.loads(self.coverage.read_text(encoding="utf-8"))[
+            "contents"
+        ]["m:test"]["coverage"]["audiences"]
+        self.assertEqual(cell["status"], "assisted")
+        self.assertNotIn("reviewFixedAt", cell)
+        self.assertNotIn("reviewFixedReason", cell)
+
 
 if __name__ == "__main__":
     unittest.main()
