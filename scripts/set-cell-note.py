@@ -8,12 +8,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
-import time
 from pathlib import Path
 
-from coverage_lock import acquire_coverage_lock
+from coverage_lock import acquire_coverage_lock, atomic_write_text, backup_file
 
 P = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "coverage.json"
 
@@ -121,12 +119,11 @@ def main() -> int:
     q0, q1 = span
     old = raw[q0:q1]
 
-    bak = P.with_name(f"coverage.json.bak-{time.strftime('%Y%m%d-%H%M%S')}")
-    shutil.copy2(P, bak)
+    bak = backup_file(P, "bak")
 
     new = json.dumps(note, ensure_ascii=False)
     raw2 = raw[:q0] + new + raw[q1:]
-    P.write_text(raw2, encoding="utf-8", newline="")
+    atomic_write_text(P, raw2)
     print("旧 note:", old)
     print("新 note:", new)
     print(f"写回完成，{len(raw)} -> {len(raw2)} 字节；备份 {bak.name}")

@@ -16,12 +16,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
-import time
 from collections import Counter
 from pathlib import Path
 
-from coverage_lock import acquire_coverage_lock
+from coverage_lock import acquire_coverage_lock, atomic_write_text, backup_file
 
 DEFAULT_PATH = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "coverage.json"
 
@@ -67,16 +65,13 @@ def main() -> int:
     # 拿锁后重读，避免演练和写回之间 bsend 又写了新内容。
     data = json.loads(path.read_text(encoding="utf-8"))
     counts = statuses(data)
-    bak = path.with_name(f"coverage.json.before-status-rename-{time.strftime('%Y%m%d-%H%M%S')}")
-    shutil.copy2(path, bak)
+    bak = backup_file(path, "before-status-rename")
     for entry in data.get("contents", {}).values():
         for cell in entry.get("coverage", {}).values():
             old = cell.get("status")
             if old in RENAME:
                 cell["status"] = RENAME[old]
-    tmp = path.with_suffix(".json.tmp-status-rename")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
-    os.replace(tmp, path)
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     print(f"写回完成；备份 {bak.name}")
     return 0
 

@@ -83,6 +83,23 @@ class SetCellStatusTest(unittest.TestCase):
         backups = list(self.coverage.parent.glob("coverage.json.bak-*"))
         self.assertEqual(len(backups), 1)
 
+    def test_two_edits_keep_both_backups_and_no_temp_file(self):
+        first = self.run_script(
+            "m:test", "audiences", "candidate_pending", "第一次"
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = self.run_script(
+            "m:test", "audiences", "assisted", "第二次"
+        )
+        self.assertEqual(second.returncode, 0, second.stderr)
+
+        backups = sorted(self.coverage.parent.glob("coverage.json.bak-*"))
+        self.assertEqual(len(backups), 2)
+        self.assertEqual(
+            list(self.coverage.parent.glob("coverage.json.tmp-*")), []
+        )
+        self.assertFalse((self.coverage.parent / "bsend-state.lock").exists())
+
     def assert_rejected(
         self, args: tuple[str, ...], returncode: int, needle: str
     ) -> None:

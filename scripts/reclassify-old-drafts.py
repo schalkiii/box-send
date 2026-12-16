@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
-import time
 from pathlib import Path
+
+from coverage_lock import acquire_coverage_lock, atomic_write_text, backup_file
 
 BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
 PATH = BASE / "coverage.json"
@@ -18,6 +18,7 @@ MARKERS = ("旧草稿", "清理", "批量测试", "程序化流程测试")
 
 
 def main() -> int:
+    acquire_coverage_lock(PATH)
     data = json.loads(PATH.read_text(encoding="utf-8"))
     changed = 0
     for key, entry in data.get("contents", {}).items():
@@ -34,11 +35,8 @@ def main() -> int:
     if not changed:
         print("没有需要改的格子")
         return 0
-    bak = PATH.with_name(f"coverage.json.bak-{time.strftime('%Y%m%d-%H%M%S')}")
-    shutil.copyfile(PATH, bak)
-    tmp = PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(PATH)
+    bak = backup_file(PATH, "bak")
+    atomic_write_text(PATH, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     print(f"改 {changed} 格；备份 {bak.name}")
     return 0
 

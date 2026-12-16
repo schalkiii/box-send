@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fix — 手改覆盖记录脚本改为原子写、唯一备份（2026-12-16）
+
+- `scripts/set-cell-note.py` 和 `scripts/set-cell-status.py` 原来直接 `write_text` 覆盖 `coverage.json`，中途异常会把整份覆盖记录写坏；现在统一通过 `coverage_lock.py` 先写同目录临时文件、`fsync` 后再 `os.replace` 替换，失败会清掉临时文件。
+- 备份名只用秒级时间戳，同一秒连续执行会覆盖上一份备份；现在由共享 `backup_file` 生成，重名时自动追加 `-1`、`-2`；`reclassify-old-drafts.py` 也改用同一套锁、原子写和备份逻辑。
+- `migrate-coverage-status-names.py` 也改用同一套唯一备份和原子写，历史备份不再因同秒重跑被覆盖。
+- 新增 8 条 Python 测试，覆盖替换失败不破坏原文件、重建后无临时文件残留、同秒两次备份都保留，以及旧草稿重分类、状态名迁移脚本的演练/写回行为。
+
 ### Fix — set-cell-note 只改目标格（2026-12-16）
 
 - `scripts/set-cell-note.py` 原来在目标格没有 `note` 时会继续向后找下一个 `"note":`，把后面别的格子的说明改掉；现在按键和格的 JSON 对象区间限定范围，找不到就退出 1，不备份不写盘。

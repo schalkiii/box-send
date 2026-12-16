@@ -109,6 +109,22 @@ class SetCellNoteTest(unittest.TestCase):
         self.assertEqual(backups[0].read_bytes(), before)
         self.assertFalse((self.coverage.parent / "bsend-state.lock").exists())
 
+    def test_two_edits_keep_both_backups_and_no_temp_file(self):
+        before = self.coverage.read_bytes()
+        first = self.run_script("m:test", "qilin", "第一次")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = self.run_script("m:test", "qilin", "第二次")
+        self.assertEqual(second.returncode, 0, second.stderr)
+
+        backups = sorted(self.coverage.parent.glob("coverage.json.bak-*"))
+        self.assertEqual(len(backups), 2)
+        self.assertEqual([p.read_bytes() for p in backups].count(before), 1)
+        self.assertIn("第二次", self.coverage.read_text(encoding="utf-8"))
+        self.assertEqual(
+            list(self.coverage.parent.glob("coverage.json.tmp-*")), []
+        )
+        self.assertFalse((self.coverage.parent / "bsend-state.lock").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,12 +14,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sys
 import time
 from pathlib import Path
 
-from coverage_lock import acquire_coverage_lock
+from coverage_lock import acquire_coverage_lock, atomic_write_text, backup_file
 
 P = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "coverage.json"
 VALID = {
@@ -86,9 +85,7 @@ def main() -> int:
         print(f"{key} 下找不到站点格 {site}")
         return 1
 
-    bak = P.with_name(f"coverage.json.bak-{time.strftime('%Y%m%d-%H%M%S')}")
-    if not args.dry_run:
-        shutil.copy2(P, bak)
+    bak = backup_file(P, "bak") if not args.dry_run else None
 
     cell["status"] = status
     cell["at"] = int(time.time())
@@ -113,11 +110,8 @@ def main() -> int:
         print(f"[dry-run] 将写回：{key} / {site} -> {status}（未备份、未写盘）")
         print(json.dumps(cell, ensure_ascii=False))
         return 0
-    P.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="",
-    )
+    atomic_write_text(P, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    assert bak is not None
     print(f"写回完成：{key} / {site} -> {status}；备份 {bak.name}")
     print(json.dumps(cell, ensure_ascii=False))
     return 0

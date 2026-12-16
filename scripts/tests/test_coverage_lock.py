@@ -360,5 +360,50 @@ class CoverageLockTest(unittest.TestCase):
             )
 
 
+class AtomicWriteAndBackupTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="bsend-write-test-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.path = self.root / "coverage.json"
+
+    def test_atomic_write_leaves_original_when_replace_fails(self) -> None:
+        self.path.write_text('{"old": true}\n', encoding="utf-8")
+        with (
+            patch.object(
+                coverage_lock.os, "replace", side_effect=OSError("disk full")
+            ),
+            self.assertRaises(OSError),
+        ):
+            coverage_lock.atomic_write_text(self.path, '{"new": true}\n')
+        self.assertEqual(
+            self.path.read_text(encoding="utf-8"), '{"old": true}\n'
+        )
+        self.assertEqual(list(self.root.glob("coverage.json.tmp-*")), [])
+
+    def test_atomic_write_replaces_and_cleans_temp_file(self) -> None:
+        self.path.write_text('{"old": true}\n', encoding="utf-8")
+        coverage_lock.atomic_write_text(self.path, '{"new": true}\n')
+        self.assertEqual(
+            self.path.read_text(encoding="utf-8"), '{"new": true}\n'
+        )
+        self.assertEqual(list(self.root.glob("coverage.json.tmp-*")), [])
+
+    def test_backup_file_never_overwrites_same_second_backup(self) -> None:
+        self.path.write_text("before\n", encoding="utf-8")
+        with patch.object(
+            coverage_lock.time, "strftime", return_value="20261216-120000"
+        ):
+            first = coverage_lock.backup_file(self.path, "bak")
+            self.path.write_text("after\n", encoding="utf-8")
+            second = coverage_lock.backup_file(self.path, "bak")
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.read_text(encoding="utf-8"), "before\n")
+        self.assertEqual(second.read_text(encoding="utf-8"), "after\n")
+        self.assertEqual(
+            second.name, "coverage.json.bak-20261216-120000-1"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

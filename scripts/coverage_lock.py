@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import shutil
 import threading
 import time
 from contextlib import contextmanager
@@ -22,6 +23,38 @@ from pathlib import Path
 
 STALE_SECS = 2 * 3600
 HEARTBEAT_SECS = 60.0
+
+
+def atomic_write_text(path: Path, text: str, newline: str = "") -> None:
+    """Write text to a same-directory temporary file, then replace target."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{time.time_ns()}")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def backup_file(path: Path, label: str = "bak") -> Path:
+    """Copy path to a unique same-directory backup, never reusing a name."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    base = path.with_name(f"{path.name}.{label}-{stamp}")
+    candidate = base
+    counter = 1
+    while candidate.exists():
+        candidate = path.with_name(f"{base.name}-{counter}")
+        counter += 1
+    try:
+        shutil.copy2(path, candidate)
+    except BaseException:
+        candidate.unlink(missing_ok=True)
+        raise
+    return candidate
 
 
 def _is_stale(path: Path) -> bool:

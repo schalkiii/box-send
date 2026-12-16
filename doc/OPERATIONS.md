@@ -277,8 +277,8 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/replay-reseed.py`：按草稿号跑一次 `bsend reseed --draft <N>`（不提交），用 `--expect` 断言必须出现的字段/图片数，用 `--reject` 断言旧问题不能回来；修完问题先跑这个，再谈上线。
 - `scripts/fetch-descr.py`：读已发布种子的编辑页，把简介字段原样落到 `%TEMP%\bsend-review\`，给换图/改简介做准备；只读，不提交。
 - `scripts/swap-descr-images.py`：按出现顺序把简介里的图片链接 1:1 换成新直链；BBCode 与 HTML 都支持，张数对不上直接报错不写文件。
-- `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明，先拿 `bsend-state.lock`、再备份和写回，避免和回访/发种并发覆盖。
-- `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿 `bsend-state.lock`，改完自动备份并复核。
+- `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明，先拿 `bsend-state.lock`、再备份和写回，避免和回访/发种并发覆盖；写回先写同目录临时文件再替换原文件，备份名同秒重复时自动追加序号。
+- `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿同一把锁，改完用同目录临时文件原子替换并自动备份；备份名同秒重复时自动追加序号。
 - `scripts/coverage_lock.py`：上面两个改格子脚本共用的跨进程锁，锁文件和 bsend/GUI 同名同目录；持锁期间每 60 秒刷新锁文件时间，长任务不会因为超过 2 小时被当成崩溃残留；刷新前会复核 token，锁被接管后旧进程不再续命。行为测试在 `scripts/tests/test_coverage_lock.py`，跑 `python -m unittest discover -s scripts/tests -p "test_*.py" -v`。
 - `healthcheck.ps1`：看运行健不健康。
 - `scripts/requirements.txt`：维护脚本的第三方依赖清单。主发种链路是 Rust；Python 工具只依赖 `requests` 和 `beautifulsoup4`，本机手工跑脚本前先执行 `python -m pip install -r scripts/requirements.txt`。CI 也用同一份清单装环境，避免“CI 能过、本机缺包”。
@@ -476,7 +476,7 @@ python scripts\download-site-torrent.py sbpt.link https://sbpt.link/details.php?
 | `assist.doubaninfoKey` | 空 | 可选。填了先走带 Key 的豆影 JSON 接口，Key 放 `X-API-KEY` 请求头；Key 失效/额度用完/没返回剧情时自动退回免 Key 网页接口。只用于补剧情和取海报 |
 | `assist.doubaninfoApi` | `https://doubaninfo.com/api.php` | 豆影免 Key 网页接口；需要走自建代理或测试环境时才改 |
 | `assist.doubaninfoJsonApi` | `https://doubaninfo.com/api/v1_douban.php` | 豆影带 Key 的 JSON 接口；只有配了 `doubaninfoKey` 才先试它 |
-| `assist.reseedRules` | 42 条 | 站点级字段映射和下拉选项覆盖 |
+| `assist.reseedRules` | 44 条（其中 42 个站配了 `titleMaxLen`） | 站点级字段映射和下拉选项覆盖 |
 | `assist.skipPostCheck` | `true` | 跳过发后自检；小批量验证时应关掉 |
 
 `targetSites` 是旧界面留下的字段，引擎不读。
