@@ -19,7 +19,7 @@ PT 站自动发种和跨站辅种工具，适合有盒子或长期做种的用�
 - 支持 CookieCloud、PT-depiler Gist 同步 Cookie，多主题桌面界面；上传限速默认跟随 qB 全局（`defaultUpLimit=0`，不单独限速）。
 - 自动发种只发影视、剧集、纪录片；教育、成人等类型由标题关键词黑名单拦掉。书籍、PDF 等类目只能手动走上传流程，不占自动发种名额。
 
-**当前基线（2026-12-16 核对）**：配置 148 个站，自动发种白名单 44 个；发种统计 48 个站、去重后 285 条（候选不计入正式发种）；Rust 全量测试 1074 条，Python 维护脚本 136 条。本机 `cargo test --workspace` 含 GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
+**当前基线（2026-12-16 核对）**：配置 148 个站，自动发种白名单 44 个；发种统计 48 个站、去重后 285 条（候选不计入正式发种）；Rust 全量测试 1074 条，Python 维护脚本 141 条。本机 `cargo test --workspace` 含 GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。精确的运行分布以 `bsend status` 和 `bsend stats` 为准。
 
 ## 快速开始
 

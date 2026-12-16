@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Test — 补已发布简介清理脚本测试（2026-12-16）
+
+- 新增 5 条测试覆盖 `scripts/clean-live-descr.py` 的纯函数：按源站域名删除 `[quote]` 并保留本站引用、只解包链接与图片地址相同的 `[url]` 包裹、删除参数信息/MediaInfo 块同时保留截图段、cookie 按子域匹配并跳过空值、站点 URL 去尾斜杠及未知站点报错。
+
 ### Test — 补简介图片替换脚本行为测试（2026-12-16）
 
 - 新增 5 条测试覆盖 `scripts/swap-descr-images.py`：BBCode 大小写标签按顺序替换且不改排版、HTML 与 BBCode 混排只处理 HTML 链接、张数不匹配返回 2 且不写文件、空链接过滤、无图片时默认按 BBCode 零命中处理。
