@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 站内消息扫描脚本移除未安装的 BeautifulSoup 并补行为测试（2026-12-17）
+
+- `scripts/scan-site-messages.py` 原来依赖本机 Python 没装的 `bs4`，直接运行会 `ModuleNotFoundError`；现在用标准库 `HTMLParser` 提取标题、消息链接和所在行文本，保留 `viewmessage` 链接最多 20 条、行文本截断 280 字、Cookie 精确/父域匹配和登录判定。
+- 新增 1 条端到端行为测试覆盖站点白名单筛选、Cookie 精确/父域匹配、消息链接提取与截断、登录跳转/标题判定、HTTP 500、网络异常和 JSON 落盘；Python 全量测试 170 条通过。
+
 ### Fix — 肉丝移入自动发种白名单，北洋园客户端结论纠正（2026-12-17）
 
 - 用户确认把肉丝（rousi）移入自动发种白名单：本机 `boxsend.json` 已将 `rousi` 从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`（自动白名单 45 个、转种暂停 34 个）；JSON 解析、`bsend status` 均通过，备份 `boxsend.json.bak-20261217-before-rousi-whitelist`。
