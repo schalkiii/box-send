@@ -4,7 +4,7 @@
 
 ## 1. 当前基线
 
-截至 2026-12-15：
+截至 2026-12-17：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
 - 本机 Rust 门禁跑 `cargo test --workspace`，1074 条通过（2026-12-17 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 178 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
@@ -65,7 +65,7 @@
 - 慕雪阁 [61294](https://pt.muxuege.org/details.php?id=61294)《大侦探波洛 S01-S13》、[61295](https://pt.muxuege.org/details.php?id=61295)《广告狂人 S01-S07》：两条都 `published_awaiting_review`；迷失合集仍是该站缺口。
 - 凤凰 [40235](https://pt.521.best/details.php?id=40235)《知否知否应是绿肥红瘦》：已升 `reseeded`，做种确认完成。
 - ITZMX [13222](https://pt.itzmx.com/details.php?id=13222)《周星驰 1988-2017 合集》：已升 `assisted`，tracker 回包并看到当前账号在做种。
-- 北洋园 [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》：候选待审；qB 已有目标种 `62c4d819…`，旧覆盖 `verifyHash` 为空，回访时按详情页补记录。
+- 北洋园 [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》：2026-12-17 回访详情页写“没有该ID的种子”，覆盖同步为 `gone_from_site`（站上已找不到）；不再等待审核、不重投。
 - LongPT [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》：2026-12-13 窗口内新发，qB 校验 100%；回访确认 tracker 已回包、站点同伴表看到当前账号在做种，覆盖已升 `reseeded`。
 - 樱花 [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》：2026-12-13 窗口内新发；源种 47,014 片被 `Too many pieces` 拒绝，按 24,576 片上限 / 8 MiB 重建为 23,507 片后通过；qB 校验 100%，回访确认做种，覆盖已升 `reseeded`。
 
