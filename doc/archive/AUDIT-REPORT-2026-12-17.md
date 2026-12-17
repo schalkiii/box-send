@@ -46,3 +46,7 @@
 2. A4：把 `doc/TESTING.md` 第 155 行改为“解析已改用标准库 HTMLParser，不再依赖 BeautifulSoup；`scripts/requirements.txt` 只保留 `requests`”。`affected_files`：`doc/TESTING.md`。验证方式：`markdownlint`、`git diff --check`；与 A3 有 `doc/TESTING.md` 写作用域重叠，必须串行处理。
 
 优先级与并行性：A3（低，先改）→ A4（低，随后同文件修改），两条不可并行。其余维度未发现新的代码、测试或工程问题；外部验证边界和 `doc/ROADMAP.md` 中的站点人工项继续保留，不改写为关闭。
+
+### 6.1 后续处置
+
+- 2026-12-17 第 177 轮已修复 A3/A4：`AGENTS.md` 和 `doc/TESTING.md` 基线日期改为 2026-12-17，`doc/TESTING.md` 的 BeautifulSoup 措辞改为“不再依赖 BeautifulSoup；`scripts/requirements.txt` 只保留 `requests`”；经 `markdownlint` 与 `git diff --check` 验证通过。
