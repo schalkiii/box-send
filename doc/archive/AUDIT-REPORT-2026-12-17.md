@@ -30,3 +30,19 @@
 ## 5. 后续处置
 
 - 2026-12-17 第 170 轮已修复 A1/A2：`doc/ROADMAP.md` 基线日期改为 2026-12-17，北洋园 656479 改为 `gone_from_site`（站上已找不到、不重投）；经 `markdownlint` 与 `git diff --check` 验证通过。
+
+## 6. 第 176 轮复核（HEAD 8335d7a）
+
+复核基线：`master` 提交 `8335d7a`，工作区干净。按七维度复扫仓库代码、脚本、测试和活跃文档；本机配置 148 个源站、自动发种白名单 45、转种暂停 34，`bsend status` 退出码 0；Python 178 条通过，Rust 1074 条为 2026-12-17 最近一次完整门禁结果；外部真实浏览器、真实 GUI 窗口和真实站点网络边界仍未 waived。
+
+| 编号 | 位置 | 问题 | 严重度 | 影响范围 |
+| --- | --- | --- | --- | --- |
+| A3 | `AGENTS.md` 第 12 行、`doc/TESTING.md` 第 90 行 | 测试基线仍标“2026-12-16 核对”，正文已包含 2026-12-17 的 Python 178 条基线和最近门禁结果 | 低 | 读者判断基线时效性时容易误读 |
+| A4 | `doc/TESTING.md` 第 155 行 | 写“不再依赖未安装的 BeautifulSoup”，但 `scripts/requirements.txt` 已删除该依赖，措辞仍暗示存在安装缺口 | 低 | 接手者会误以为依赖清单还需要 BeautifulSoup |
+
+改进建议：
+
+1. A3：把两处“2026-12-16 核对”改为“2026-12-17 核对”。`affected_files`：`AGENTS.md`、`doc/TESTING.md`。验证方式：`markdownlint`、`git diff --check`，并检索确认不再出现旧的基线日期。
+2. A4：把 `doc/TESTING.md` 第 155 行改为“解析已改用标准库 HTMLParser，不再依赖 BeautifulSoup；`scripts/requirements.txt` 只保留 `requests`”。`affected_files`：`doc/TESTING.md`。验证方式：`markdownlint`、`git diff --check`；与 A3 有 `doc/TESTING.md` 写作用域重叠，必须串行处理。
+
+优先级与并行性：A3（低，先改）→ A4（低，随后同文件修改），两条不可并行。其余维度未发现新的代码、测试或工程问题；外部验证边界和 `doc/ROADMAP.md` 中的站点人工项继续保留，不改写为关闭。
