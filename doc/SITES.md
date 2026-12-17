@@ -135,7 +135,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | itzmx | 大种 403 / 超 266,240 字节；11-26 再出 403 | https://pt.itzmx.com/details.php?id=13134 | 2026-11-26 Coraline 403、War 通用上传失败；403 是新现象，根因待查，选种先看种子文件大小 |
 | audiences | 表单已能静态构造；受控候选已打通；合集规则已加门禁 | 管理员删除（禁转合集） [753959](https://audiences.me/details.php?id=753959) | 2026-12-04 复核：上传页 `form#compose` 有 `takeupload.php` 和 `input type=file name=file`，17 个静态字段；分类/媒介/编码/音频/分辨率是 `ui-dropdown` 小部件，已接进解析器，`formcheck` 选中“剧集/HDTV/H.264(AVC)/AAC/1080p”。判重默认直连，Cloudflare Turnstile 拦下时才走 Kimi WebBridge 真实浏览器前台兜底；当前账号 User，页面明写提交会进候选区，普通模式 `G1 发布入口` 仍 Block，`reseed --candidate --yes` 才走候选。2026-12-04 已真实提交 Poirot 候选，随后被管理员以“禁转合集”删除，站规只允许 Untouched 原盘合集；覆盖 `gone_from_site`，`G4 合集规则` 已硬拦 Encode/Remux/DIY/WEB-DL 合集。MediaInfo 必须用 `[mediainfo]` 标签 |
 
-### 2.5 逐站适配经验与门禁（44 个自动发种站）
+### 2.5 逐站适配经验与门禁（45 个自动发种站）
 
 2026-11-25 汇总。先说清三层，不要把“代码能拦”“配置要填”“站点就是不给”混成一件事。
 
@@ -248,15 +248,14 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 
 - 源 `https://cyanbug.net/details.php?id=109308`（大青虫）→ 北洋园，发布名 `The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING`，内容键 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`。
 - 预检为补齐站规字段改了三条：有 `technical_info` 独立栏时不再把简介 `[mediainfo]` 剪掉；第一张图位置按绝对偏移计算；剧集 `cname` 跳过“无台标完整版 全41集1080P”这类版本方括号，落 `cname=伪装者`、`specificcat=大陆`。
-- 提交后进候选区 [656010](https://www.tjupt.org/details.php?id=656010)，页面 `@待审核`，41 个文件；候选种已下载并挂回 qB，hash `8981331401…`，校验 100%，但 tracker 明确回“未允许的客户端端”，站点页面 0 做种者、0 下载者；覆盖记 `candidate_pending`，不是正式发布，也不能写已做种。
-- 2026-12-09 09:00 复核：654512 和 656010 详情页仍是 `@待审核` / 候选，同伴表都是 0 做种者、0 下载者；账号页“活动种子 109”是账号级统计，不是这两条已被站点看见。站点同时提示“你最近一次使用的BT客户端是被禁止的”，说明这 109 是旧 qB 会话留下的 peer 记录，正在随超时减少（09:00 已降到 104）。
-- 已在站点 `downloadnotice.php?type=client` 完成客户端禁用提示的填空题（迅雷/网盘；qBittorrent/uTorrent），提示消失；但 tracker 仍拒绝 qB 5.3.0，不能把“提示消失”当成已放行。
-- 候选要等站点审核；当前无法用 qB 5.3.0 为这条候选做种，需换站点实际放行的客户端，或等站点处理。候选不是正式发布，不能按发布成功计。
+- 提交后进候选区 [656010](https://www.tjupt.org/details.php?id=656010)，页面 `@待审核`，41 个文件；候选种已下载并挂回 qB，hash `8981331401…`，校验 100%；覆盖记 `candidate_pending`，不是正式发布。
+- 2026-12-09 09:00 当时曾记录同伴表 0 做种者并把账号页活动种子当成旧会话；2026-12-17 复核已纠正：账号页 BT 客户端表显示 qBittorrent/5.3.0 两个会话做种数 53+157、最后活跃 17:52，656010 详情页同伴表看到 `Schalkiii / qBittorrent/5.3.0` 做种，候选期间正常保种。
+- 2026-12-17 复核：不再要求换客户端；实际做种以账号页做种数和详情页同伴表为准，FAQ 里的允许版本文字比实际页面旧。候选仍等站点审核，不重投、不换客户端。
 
 #### 2.5.4 2026-12-09 两条新种的 tracker 连通性
 
 - **sbpt**：直接用 IPv4 请求 announce 返回 200，IPv6 请求 15 秒超时；qB 进程此时有大量到 Cloudflare IPv6 地址的 `SynSent`。qB 显示 `status=1`（未联系上），不是站点封客户端。qB 代理为 `None`、网卡为 `ethernet_32773`，没有改系统网络设置。09:00 复核：22039 同伴表有一条 `Schalkiiii`、`qBittorrent/5.3.0`、完成 100%、上传 0、可连接“否”、最近汇报约 1 分钟；qB 本机 tracker 仍 `status=1`。这条记录只能证明站点曾收到过一次汇报，不能证明现在还在正常做种，继续留 `published_checking_seed`。
-- **北洋园**：FAQ 写 Windows 允许 qBittorrent `3.*.*、4.*.*、5.0.*`，推荐 4.2.5；但直接向 tracker 发 qB 4.2.5、4.4.5、4.6.2、4.6.7、5.0.0、5.0.1、5.3.0 的 announce 都回“未允许的客户端”，用一条已注册的老种测试也一样，curl 带 qB UA 也被拒；09:00 清掉账号的客户端禁用提示后重测，结果相同。qB 里现有的北洋园种子 tracker 全是 `status=1`，没有一条回包；654512 在 qB 里 `progress=1`、`forcedUP`，站点页仍显示 0 做种者。当前不能把候选的“已挂 qB”写成“已做种”，也不能靠重复重投解决；需要换站点实际放行的客户端，具体版本要先向站点确认（未获用户允许不发站内信）。
+- **北洋园（2026-12-17 复核）**：账号页 BT 客户端表显示当前 qBittorrent/5.3.0 两个会话做种数 53+157、最后活跃 17:52；656010、656835 详情页同伴表都看到 `Schalkiii / qBittorrent/5.3.0` 做种（最近汇报几分钟内），656479 已被站点删除（回访详情页写没有该 ID）。网页放行以同伴表/账号页做种数为准，不再按手动 announce 回包判定换客户端；FAQ 的允许版本文字比实际页面旧。
 
 #### 2.5.5 2026-12-09 qB 全量 tracker 抽样：不是 160 个站同时挂了
 
@@ -323,7 +322,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | rousi | React Router 单页应用（`ssr:false`），静态 HTML 无控件；接口已从懒加载包确认：`POST /api/v1/torrents`（multipart，带 `X-CSRF-Token` / `Idempotency-Key`） | Rust 接口客户端、`bsend upload-api` 和转种流水线都已接；2026-12-03 Bitter Moon 真实 POST 返回 HTTP 201，站点 id [10571](https://rousi.pro/torrents/10571)，2026-12-13 深夜已确认做种（tracker 做种 1 / 下载 0，同伴表做种 1 / 下载 0），覆盖 `reseeded`；400 根因是电影分类的“来源/发布类型”必选组没选，补 `infer_source_requirement` 后打通 |
 | ttg | 已登录但账号没有上传权限（页面写「您没有上传种子的权限」） | 不能，属权限问题 |
 
-肉丝的接口盘点在 2026-12-03 收口：会话接口 `GET /api/v1/session` 返回 CSRF，`GET /api/v1/me/capabilities` 确认账号 `Schalkiii` 有 `torrent.submit`，分类接口 11 类，电影必填 `genre` / `region` / `resolution`。电影还有一组 `requirement_group=source`：`source-medium` 和 `release-type` 各自 `required=false`，但整组必须选一个；前端在提交前拦，接口则回 HTTP 400 `invalid_torrent_submission`。`reseed/spa.rs` 的 `infer_source_requirement` 按标题/简介优先选 `blu-ray` / `uhd-blu-ray` / `web-dl` / `hdtv` / `dvdrip` / `cam`，都认不出才落 `other`。另外，上传种子要带站内同款两级 `announce-list`（HTTPS + WSS），`info` 里的 `entropy` / `ttg_tag` / `x_cross_seed` 要删；标题直接用 `info.name` 原样，不能把 `5.1`、`H.265` 拆成 `5 1`、`H 265`；`info.source` 用 `ROUSI`。2026-12-03 Bitter Moon 真实提交 HTTP 201，站点 id [10571](https://rousi.pro/torrents/10571)，state=pending_review，4 张截图、29 文件、40.3 GB，qB 已加入、校验 100%；2026-12-13 深夜回访确认 tracker 做种 1 / 下载 0，同伴表看到当前账号做种 1 / 下载 0，覆盖升 `reseeded`。Coraline、Kim Sohee、Poirot 的 409 `torrent_already_exists` 是站内已有同 swarm/原始对象，公开搜索和当前账号 `/me/torrent-submissions` 都找不到，落待人工核对，不再重投。正式配置里 rousi 仍暂停、不是目标站。
+肉丝的接口盘点在 2026-12-03 收口：会话接口 `GET /api/v1/session` 返回 CSRF，`GET /api/v1/me/capabilities` 确认账号 `Schalkiii` 有 `torrent.submit`，分类接口 11 类，电影必填 `genre` / `region` / `resolution`。电影还有一组 `requirement_group=source`：`source-medium` 和 `release-type` 各自 `required=false`，但整组必须选一个；前端在提交前拦，接口则回 HTTP 400 `invalid_torrent_submission`。`reseed/spa.rs` 的 `infer_source_requirement` 按标题/简介优先选 `blu-ray` / `uhd-blu-ray` / `web-dl` / `hdtv` / `dvdrip` / `cam`，都认不出才落 `other`。另外，上传种子要带站内同款两级 `announce-list`（HTTPS + WSS），`info` 里的 `entropy` / `ttg_tag` / `x_cross_seed` 要删；标题直接用 `info.name` 原样，不能把 `5.1`、`H.265` 拆成 `5 1`、`H 265`；`info.source` 用 `ROUSI`。2026-12-03 Bitter Moon 真实提交 HTTP 201，站点 id [10571](https://rousi.pro/torrents/10571)，state=pending_review，4 张截图、29 文件、40.3 GB，qB 已加入、校验 100%；2026-12-13 深夜回访确认 tracker 做种 1 / 下载 0，同伴表看到当前账号做种 1 / 下载 0，覆盖升 `reseeded`。Coraline、Kim Sohee、Poirot 的 409 `torrent_already_exists` 是站内已有同 swarm/原始对象，公开搜索和当前账号 `/me/torrent-submissions` 都找不到，落待人工核对，不再重投。2026-12-17 用户确认后已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`（自动发种白名单 45 个、转种暂停 34 个）。
 
 做种核验也按接口走（2026-12-08）：`followup` 对 `apiKeyStyle=peergo` 的站读 `GET /api/v1/torrents/{id}` 取标题、大小、`state` 和上传者，读 `GET /api/v1/torrents/{id}/peers` 取 `seeding_connections`、`username` / `display_name` 汇总做种者并按会话用户名核对当前账号；不再把 SPA 外壳 HTML 当详情页。详情接口 404 才落“站上已没有”，接口 500、200 但回包缺 id/标题、其他错误只算“这轮没结论”；同伴表空、暂时没刷新或匿名都留在 `published_checking_seed`，不把已确认状态降级。只剩 `verifyHash`、没有详情 URL 的格子也走接口找回：`Verifying` 和人工 `pull` 留下的 `Seeding` 都按名称+总大小检索，下载站点种核对 info hash，一致才写回 URL；没命中或 hash 不一致就保留原状态，找回时详情接口明确 404 或 `state` 已删除则落 `gone_from_site`，不再无限重试。既没有详情 URL、也没有 `verifyHash` 的 `Verifying` 格子，以及 `Reseeded`/`Assisted` 缺详情 URL 这类该查却走不了接口找回的格子，只在筛选时记一条“需人工补记录”，单独计入 `needs_manual`，不占 `pending`；`Seeding` 只有带 `verifyHash` 才进找回，不带 hash 的 `Seeding` 不在核验范围。配置里没有的站点不进 `needs_manual`，按站点聚合成一行“跳过 N 个未知站点（站点×格子数）”，每个未知站点只计 1 条 `errors`，不随格子数增长。2026-12-08 用临时数据副本做 `followup --sites rousi --dry-run`：10571 的标题从接口正常读出，同伴接口返回 0 个做种者，结论留在待复核，没有“打不开详情页”；把 10571 的 URL 清空、状态改 `verifying` 后再回放，能从接口检索、下载核对 hash 并写回 `https://rousi.pro/torrents/10571`，回放后临时副本已还原。
 

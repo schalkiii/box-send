@@ -8,16 +8,16 @@
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
 - 本机 Rust 门禁跑 `cargo test --workspace`，1074 条通过（2026-12-17 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 169 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
-- 配置 148 个站、自动发种白名单 44 个（2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
-- 肉丝（rousi）接口已打通，但正式配置里仍在暂停名单，不是自动发种目标站。
+- 配置 148 个站、自动发种白名单 45 个（2026-12-17 用户确认加入 rousi；2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
+- 肉丝（rousi）已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`，不再暂停；10571 等已有做种记录不变。
 
 ## 2. 站点侧待处理
 
-### 2.1 肉丝 10571：已确认做种，暂停名单未动
+### 2.1 肉丝 10571：已确认做种，已移入自动白名单（2026-12-17 收口）
 
 - Bitter Moon 1992 已真实提交，站点 id `10571`，详情页 https://rousi.pro/torrents/10571 。
-- 2026-12-13 深夜回访确认：qB 校验 100%，tracker 已回包（做种 1 / 下载 0），站点同伴表看到当前账号在做种（做种 1 / 下载 0），覆盖已升 `reseeded`。
-- 肉丝仍在 `assist.pausedSites` 暂停名单；是否移入自动发种白名单由用户决定，本轮没动。
+- 2026-12-13 深夜回访确认：qB 校验 100%，tracker 已回包（做种 1 / 下载 0），站点同伴表看到当前账号在做种，覆盖已升 `reseeded`。
+- 2026-12-17 用户确认移入自动发种白名单：本机 `boxsend.json` 已将 `rousi` 从 `assist.reseedPausedSites` 移出、加入 `assist.autoReseedSites`（白名单 45 个、转种暂停 34 个），`bsend status` 正常读取；备份 `boxsend.json.bak-20261217-before-rousi-whitelist`。
 
 ### 2.2 肉丝三条 409：待人工核对
 

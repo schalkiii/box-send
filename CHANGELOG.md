@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — 肉丝移入自动发种白名单，北洋园客户端结论纠正（2026-12-17）
+
+- 用户确认把肉丝（rousi）移入自动发种白名单：本机 `boxsend.json` 已将 `rousi` 从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`（自动白名单 45 个、转种暂停 34 个）；JSON 解析、`bsend status` 均通过，备份 `boxsend.json.bak-20261217-before-rousi-whitelist`。
+- 复核北洋园网页：账号页 BT 客户端表显示当前 qBittorrent/5.3.0 两个会话做种数 53+157、最后活跃 17:52；656010、656835 详情页同伴表都看到 `Schalkiii / qBittorrent/5.3.0` 做种。此前“tracker 拒绝 qB、站点 0 做种者、需换客户端”的活跃文档和覆盖备注结论作废；656010、656835 覆盖备注已更新为 2026-12-17 复核结果，候选待审状态未变。
+- `bsend followup --sites tjupt` 复核：652794、356456 做种确认，656010、656835 仍候选待审，656479 覆盖同步为站上已找不到。
+
 ### Fix — 简介图片转存脚本按原顺序处理并保留换行（2026-12-17）
 
 - `scripts/rehost-descr-images.py` 提取图片原来先列完 BBCode 再列 HTML，和简介里的实际出现顺序不一致；现在按出现位置排序，只接受 `http://`、`https://` 链接。
