@@ -7,7 +7,7 @@
 截至 2026-12-17：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1076 条通过（2026-12-17 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 180 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1079 条通过（2026-12-18 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 180 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 45 个（2026-12-17 用户确认加入 rousi；2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`，不再暂停；10571 等已有做种记录不变。
 
@@ -29,7 +29,7 @@
 
 - 《迷失 S01-S06》按 8 MiB 重建后上传，134 文件、116,299,551,478 字节、13,864 片，hash `5954dc4eaa5025e84208bd23a2da6ba452f8baf3`，详情页 https://pt.lajidui.top/details.php?id=86634 。
 - qB 校验 100%、`stalledUP`、只挂目标站 tracker；tracker 仍 `status=1`，页面仍“未审”，覆盖 `published_awaiting_review`。
-- 验证边界：Python/libtorrent 全量生成 8 MiB 种并被站点接受；`bsend` 对这条 116GB 内容只回放到约 60GB 就因工具超时中断，没有在 bsend 内完成整条 hash 自检。不能写成“bsend 全量验证通过”。
+- 验证边界：Python/libtorrent 全量生成 8 MiB 种并被站点接受；`bsend` 没有在 bsend 内对这条 116GB 内容完成整条 hash 自检（回放到约 60GB 因工具超时中断），不能写成“bsend 全量验证通过”。2026-12-18 用户明确不做这种 116GB 级整条回放自检；`.pad` 重建规则由单测覆盖，8 MiB 重建已由站点接受作为实际链路证据。
 
 ### 2.4 青蛙 Poirot 合集：走候选入口
 
@@ -117,7 +117,7 @@
 
 - **通用 `offers.php` 候选填表还没做**：目前只有 `waitcheck`（audiences 等）和北洋园 `isoffer=1` 两条受控候选路径；青蛙等站回 `torrent_too_large` 后仍停在 `pending_offers`，需要人工提交或明确放弃。
 - **发布窗口已代码级拦截，账号权限仍要人工看**：gtk、LongPT、樱花统一按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口`，窗口外真发、预检和候选提交都阻断；账号等级、站点临时公告和窗口规则变更仍要 preflight 人工核对。
-- **v2-only 已补 `file tree` 解析，hybrid 只剩整条哈希自检**：v2-only 现在能读出文件清单和总大小，不再只靠名字；v2-only 没有 v1 `pieces`，分片比对仍会转人工。hybrid 的 `.pad` 对齐文件在重建分片时按清单长度用全零补位，不再直接拒绝；116GB 级整条哈希自检没有在 bsend 内完整跑完。
+- **v2-only 已补 `file tree` 解析，hybrid `.pad` 重建按规则收口**：v2-only 现在能读出文件清单和总大小，不再只靠名字；v2-only 没有 v1 `pieces`，分片比对仍会转人工。hybrid 的 `.pad` 对齐文件在重建分片时按清单长度用全零补位，不再直接拒绝；2026-12-18 用户明确不再安排 116GB 级整条回放自检，改用单测覆盖 `.pad` 规则，加真实 8 MiB 重建被站点接受作为链路证据。
 - **动态站点没有通用浏览器兜底**：audiences 遇 Cloudflare 挑战页时依赖 Kimi WebBridge/真实浏览器兜底，haoxue 是 Next.js/SPA，hdwing 要站点 UA + 系统 curl；新站遇到同类页面仍要写专用适配。
 - **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
 - **收件箱默认只读列表页**：`inbox` 只按标题/行文字分类，默认不读正文，也不把“审核通过/删种”对回覆盖记录；旧消息会一直列出，不能当当前状态。需要看拒绝原因时加 `--bodies N`，只打开审核不通过、删种、警告、下载受限这几类消息的正文，抽一行纯文本摘要；加 `--unread` 先筛掉已读再列、再读；仍然不回信、不点“标记已读”。
@@ -144,7 +144,7 @@
 
 ## 5. 文档维护边界
 
-- 不再新开按日期的审计/洁癖/测试报告；需要留证据的放 `archive/`，并在 `archive/README.md` 加一行。
+- 按轮次开发记录继续写简短的 `archive/REVIEW-<日期>-rN.md`（Standards / Spec / Interrogate 三轴结论），并在 `archive/README.md` 加一行；不再新开独立的按日期全仓审计、测试和洁癖大报告，需要留证据的放 `archive/`。
 - 同一事实只留一个权威位置：站点现状 `SITES.md`，发种机制 `ARCHITECTURE.md`，运行命令 `OPERATIONS.md`，测试基线 `TESTING.md`，未完成项本文件，长期经验 `.workbuddy/memory/README.md`。
 - 改文档前先看代码和运行态；历史报告里的“当前”只代表报告日期。
 

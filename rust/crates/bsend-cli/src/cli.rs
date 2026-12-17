@@ -70,7 +70,11 @@ pub(crate) enum Cmd {
         all: bool,
     },
     /// 看索引现状：内容数、覆盖分布、转种草稿、待找源
-    Status,
+    Status {
+        /// 输出 camelCase JSON（给脚本/GUI 吃）
+        #[arg(long)]
+        json: bool,
+    },
     /// 按站点汇总已发种数量与最后发种时间（只读 auto-audit / reseed-log）
     Stats {
         /// 输出 camelCase JSON（给脚本/GUI 吃）
@@ -320,7 +324,13 @@ mod tests {
         let cli = Cli::try_parse_from(["bsend", "status"]).unwrap();
         assert_eq!(cli.config, PathBuf::from("boxsend.json"));
         assert!(!cli.cookiecloud);
-        assert!(matches!(cli.cmd, Cmd::Status));
+        assert!(matches!(cli.cmd, Cmd::Status { json: false }));
+    }
+
+    #[test]
+    fn status_accepts_json() {
+        let cli = Cli::try_parse_from(["bsend", "status", "--json"]).unwrap();
+        assert!(matches!(cli.cmd, Cmd::Status { json: true }));
     }
 
     #[test]

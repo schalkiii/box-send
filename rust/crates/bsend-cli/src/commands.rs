@@ -857,7 +857,36 @@ fn follow_note_with_url(cell: &bsend::index::SiteCoverage) -> Option<String> {
     })
 }
 
-pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
+fn status_key(status: CoverageStatus) -> String {
+    serde_json::to_value(status)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| status.label().to_owned())
+}
+
+fn status_counts_json(counts: &BTreeMap<CoverageStatus, usize>) -> BTreeMap<String, usize> {
+    counts.iter().map(|(st, n)| (status_key(*st), *n)).collect()
+}
+
+fn status_follow_json(follow: &BTreeMap<CoverageStatus, Vec<String>>) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    for st in [
+        CoverageStatus::PendingOffers,
+        CoverageStatus::CandidatePending,
+        CoverageStatus::PendingReview,
+        CoverageStatus::ReviewRejected,
+        CoverageStatus::GoneFromSite,
+    ] {
+        out.insert(status_key(st), serde_json::json!([]));
+    }
+    // 先铺齐五类空数组，再把实际条目（包括以后新增的待跟进状态）覆盖进去，避免漏分类。
+    for (st, items) in follow {
+        out.insert(status_key(*st), serde_json::json!(items));
+    }
+    serde_json::Value::Object(out)
+}
+
+pub(super) fn cmd_status(cfg: &Config, json: bool) -> Result<()> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
     warn_if_index_unreadable(&index);
     let mut by_status: BTreeMap<CoverageStatus, usize> = BTreeMap::new();
@@ -909,17 +938,6 @@ pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
             }
         }
     }
-    println!(
-        "索引（{}）：{} 段内容、{} 条成员种子",
-        cfg.coverage_state_path().display(),
-        index.contents.len(),
-        member_torrents
-    );
-    if gone > 0 {
-        println!("  归档倒计时中（下载器里已消失）：{gone}");
-    }
-    println!("  源种已定位：{resolved_sources}");
-
     // Per-site numbers come from the shared report builder, so `status` and
     // `report` stay on the same coverage counting rules.
     let path_text = cfg.coverage_state_path().display().to_string();
@@ -943,6 +961,54 @@ pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
     // Whitelisted sites without a draft: call this out even on a fresh index,
     // because listing a site in the whitelist on its own never produces drafts.
     let no_draft = whitelist_without_drafts(&report, &cfg.coverage.auto_reseed_sites);
+
+    // 草稿按白名单拆分：未启用组只计数、不改覆盖记录，不算待发
+    let (enabled_drafts, disabled_drafts) = split_drafts_by_allow(&report, &allow);
+    if json {
+        let mut draft_counts = BTreeMap::new();
+        for s in &report.sites {
+            draft_counts.insert(s.site_id.clone(), draft_count_for_site(&report, &s.site_id));
+        }
+        let follow_up_total: usize =
+            follow.values().map(Vec::len).sum::<usize>() + posted_unresolved;
+        let value = serde_json::json!({
+            "indexPath": path_text,
+            "contents": index.contents.len(),
+            "memberTorrents": member_torrents,
+            "goneContents": gone,
+            "resolvedSources": resolved_sources,
+            "byStatus": status_counts_json(&by_status),
+            "followUpTotal": follow_up_total,
+            "followUp": status_follow_json(&follow),
+            "postedUnresolved": posted_unresolved,
+            "postedUnresolvedItems": posted_unresolved_items,
+            "pendingByStatus": status_counts_json(&pending_by_status),
+            "whitelistWithoutDrafts": no_draft,
+            "draftCountsBySite": draft_counts,
+            "enabledDrafts": enabled_drafts,
+            "disabledDrafts": disabled_drafts,
+            "reseedDraftItems": drafts,
+            "totals": report.totals,
+            "sites": report.sites,
+            "waitSource": report.wait_source,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        return Ok(());
+    }
+
+    println!(
+        "索引（{}）：{} 段内容、{} 条成员种子",
+        cfg.coverage_state_path().display(),
+        index.contents.len(),
+        member_torrents
+    );
+    if gone > 0 {
+        println!("  归档倒计时中（下载器里已消失）：{gone}");
+    }
+    println!("  源种已定位：{resolved_sources}");
+
+    // Whitelisted sites without a draft: call this out even on a fresh index,
+    // because listing a site in the whitelist on its own never produces drafts.
     if !no_draft.is_empty() {
         let names: Vec<String> = no_draft
             .iter()
@@ -1017,11 +1083,6 @@ pub(super) fn cmd_status(cfg: &Config) -> Result<()> {
             "      （清单只列前 10 条；回访：`bsend followup`，明细：`bsend audit --days 7`）"
         );
     }
-
-    // 草稿按白名单拆分：未启用组只计数、不改覆盖记录，不算待发
-    let allow: std::collections::HashSet<String> =
-        cfg.coverage.auto_reseed_sites.iter().cloned().collect();
-    let (enabled_drafts, disabled_drafts) = split_drafts_by_allow(&report, &allow);
 
     println!("\n单站覆盖（按 qB 里是否已有该站 tracker 计算）：");
     let header = [
@@ -3351,7 +3412,50 @@ mod tests {
 
     #[test]
     fn status_with_empty_index_is_ok() {
-        assert!(cmd_status(&cli_test_config("status-empty")).is_ok());
+        assert!(cmd_status(&cli_test_config("status-empty"), false).is_ok());
+    }
+
+    #[test]
+    fn status_with_empty_index_json_is_ok() {
+        assert!(cmd_status(&cli_test_config("status-empty-json"), true).is_ok());
+    }
+
+    #[test]
+    fn status_json_uses_stable_status_keys_and_all_follow_up_buckets() {
+        assert_eq!(
+            status_key(CoverageStatus::Verifying),
+            "published_checking_seed"
+        );
+        assert_eq!(
+            status_key(CoverageStatus::PendingReview),
+            "published_awaiting_review"
+        );
+        assert_eq!(
+            status_key(CoverageStatus::ReviewRejected),
+            "published_review_rejected"
+        );
+        assert_eq!(status_key(CoverageStatus::OtherVersion), "other_version");
+
+        let mut follow = BTreeMap::new();
+        follow.insert(
+            CoverageStatus::PendingOffers,
+            vec!["「A」→ mock".to_string()],
+        );
+        // 以后新增待跟进状态时，合并逻辑不能丢掉它。
+        follow.insert(CoverageStatus::Failed, vec!["「B」→ mock".to_string()]);
+        let value = status_follow_json(&follow);
+        for key in [
+            "pending_offers",
+            "candidate_pending",
+            "published_awaiting_review",
+            "published_review_rejected",
+            "gone_from_site",
+        ] {
+            assert!(value[key].is_array(), "缺少待跟进分类 {key}: {value}");
+        }
+        assert_eq!(value["pending_offers"][0], "「A」→ mock");
+        assert_eq!(value["candidate_pending"].as_array().unwrap().len(), 0);
+        assert_eq!(value["failed"][0], "「B」→ mock");
     }
 
     #[test]
@@ -3498,7 +3602,7 @@ mod tests {
         let cli = Cli::try_parse_from(["bsend", "status"]).expect("status 可解析");
         assert_eq!(cli.config, PathBuf::from("boxsend.json"));
         assert!(!cli.cookiecloud);
-        assert!(matches!(cli.cmd, Cmd::Status));
+        assert!(matches!(cli.cmd, Cmd::Status { json: false }));
     }
 
     #[test]
@@ -3506,7 +3610,7 @@ mod tests {
         // 文档里的写法是 `bsend status --cookiecloud`；global 参数必须允许放在子命令后面。
         let cli = Cli::try_parse_from(["bsend", "status", "--cookiecloud"]).expect("global 参数");
         assert!(cli.cookiecloud);
-        assert!(matches!(cli.cmd, Cmd::Status));
+        assert!(matches!(cli.cmd, Cmd::Status { json: false }));
     }
 
     #[test]

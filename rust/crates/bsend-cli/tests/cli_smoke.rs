@@ -515,6 +515,30 @@ fn status_lists_candidate_pending_as_follow_up() {
     assert!(stdout.contains("候选待审"), "{stdout}");
     assert!(stdout.contains("候选已提交"), "{stdout}");
     assert!(stdout.contains("offers.php?id=8"), "{stdout}");
+
+    let json_out = bsend()
+        .args(["--config", config.to_str().unwrap(), "status", "--json"])
+        .output()
+        .expect("run bsend status --json");
+    let json_stdout = String::from_utf8_lossy(&json_out.stdout);
+    assert!(json_out.status.success(), "{:?}\n{json_stdout}", json_out);
+    let value: serde_json::Value =
+        serde_json::from_str(&json_stdout).expect("status --json 必须输出合法 JSON");
+    assert_eq!(value["contents"], 1);
+    assert_eq!(value["byStatus"]["candidate_pending"], 1);
+    assert_eq!(value["followUpTotal"], 1);
+    let follow_item = value["followUp"]["candidate_pending"][0]
+        .as_str()
+        .expect("待跟进条目必须是字符串");
+    assert!(follow_item.contains("Candidate.Test"), "{follow_item}");
+    assert!(follow_item.contains("offers.php?id=8"), "{follow_item}");
+    assert_eq!(value["pendingByStatus"], serde_json::json!({}));
+    assert_eq!(value["sites"][0]["siteId"], "mock");
+    assert_eq!(value["draftCountsBySite"]["mock"], 0);
+    assert_eq!(value["totals"]["contents"], 1);
+    assert!(value["enabledDrafts"].is_array());
+    assert!(value["disabledDrafts"].is_array());
+    assert!(value["waitSource"].is_array());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

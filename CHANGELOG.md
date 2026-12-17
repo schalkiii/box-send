@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feature — `bsend status --json` 输出机器可读的索引现状（2026-12-18）
+
+- `bsend status` 新增 `--json`，输出 camelCase JSON：`indexPath`、`contents`、`memberTorrents`、`goneContents`、`resolvedSources`、`byStatus`、`followUpTotal`、`followUp`、`postedUnresolved`、`postedUnresolvedItems`、`pendingByStatus`、`whitelistWithoutDrafts`、`draftCountsBySite`、`enabledDrafts`、`disabledDrafts`、`reseedDraftItems`、`totals`、`sites`、`waitSource`。
+- 覆盖状态键沿用索引里的 snake_case 名称（如 `published_awaiting_review`、`published_checking_seed`）；待跟进固定包含 `pending_offers`、`candidate_pending`、`published_awaiting_review`、`published_review_rejected`、`gone_from_site` 五类数组，空分类也保留空数组，方便脚本直接取值。
+- 原有的人读输出保持不变；空索引时 `--json` 仍输出合法 JSON，不提前退出。新增 CLI 解析、状态键与待跟进分类单测，以及带候选待审夹具的 `status --json` 端到端测试；Rust 全量测试 1079 条通过。
+
 ### Fix — hybrid 种子的 `.pad` 对齐文件支持重建分片（2026-12-17）
 
 - `torrent_rewrite::rewrite_for_target_with_piece_rebuild` 不再拒绝路径含 `.pad` 的文件清单项；`.pad` 不要求磁盘上真实存在，按清单长度用全零字节参与 v1 分片计算。
