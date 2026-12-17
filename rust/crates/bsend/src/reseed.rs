@@ -2634,7 +2634,7 @@ fn gate_error_message(
             "[challenge_gate] 站点被人机验证/区域时段拦截：请在前台真实浏览器打开 {form_url} 人工过一次验证（标签页必须在前台，不能最小化或切到后台）；纯 HTTP 复现不了验证结果，当前不自动发种。"
         )),
         UploadPageKind::SpaApi if site_id == "rousi" => Some(format!(
-            "[spa_api] 肉丝上传页是纯前端 SPA（{form_url}），转种流水线还没有接 JSON 接口；独立入口 `bsend upload-api --site rousi ...` 已可用（默认只检查，加 --apply 才发）。自动发种还缺：分类/facet 推断、简介截图 URL 落本地文件。"
+            "[spa_api] 肉丝上传页是纯前端 SPA（{form_url}），只读演练没有带配置，拿不到静态表单；实际转种和 preflight 在配置了 apiKeyStyle=peergo 时会走 JSON 接口（分类、facet 推断和截图落本地文件都在转种流水线里）。也可以单独运行 `bsend upload-api --site rousi ...`（默认只检查，加 --apply 才发）。"
         )),
         UploadPageKind::SpaApi => Some(format!(
             "[spa_api] 站点上传界面是纯前端 SPA/JSON API（{form_url}）：表单控件由网页 JS 渲染，纯 HTTP 拿不到字段名与提交接口；自动发种暂不支持。缺：上传表单控件定义、提交接口地址、浏览器会话鉴权。"

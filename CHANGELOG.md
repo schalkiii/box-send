@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 肉丝 SPA 只读演练提示不再误称转种流水线未接（2026-12-18）
+
+- `gate_error_message` 对肉丝 `SpaApi` 的提示改为说明只读演练未带配置所以拿不到静态表单，实际转种和 `preflight` 在配置 `apiKeyStyle=peergo` 后走 JSON 接口；单独入口 `bsend upload-api --site rousi ...` 仍可用。
+- 更新回归测试，断言不再出现“转种流水线还没有接”，并保留“不会声称自动发种已完成”的保护。
+
 ### Feature — `bsend status --json` 输出机器可读的索引现状（2026-12-18）
 
 - `bsend status` 新增 `--json`，输出 camelCase JSON：`indexPath`、`contents`、`memberTorrents`、`goneContents`、`resolvedSources`、`byStatus`、`followUpTotal`、`followUp`、`postedUnresolved`、`postedUnresolvedItems`、`pendingByStatus`、`whitelistWithoutDrafts`、`draftCountsBySite`、`enabledDrafts`、`disabledDrafts`、`reseedDraftItems`、`totals`、`sites`、`waitSource`。
