@@ -70,13 +70,19 @@ fn is_transient_rename_error(err: &std::io::Error) -> bool {
 
 #[cfg(windows)]
 fn rename_with_retry(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    // Windows 上同进程多线程同时替换同一目标也可能互相撞上共享冲突，先在进程内串行 rename。
+    static RENAME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let mut delay_ms = 5u64;
-    for attempt in 0..6 {
-        match std::fs::rename(from, to) {
+    for attempt in 0..10 {
+        let result = {
+            let _guard = lock_unpoisoned(&RENAME_LOCK);
+            std::fs::rename(from, to)
+        };
+        match result {
             Ok(()) => return Ok(()),
-            Err(e) if attempt < 5 && is_transient_rename_error(&e) => {
+            Err(e) if attempt < 9 && is_transient_rename_error(&e) => {
                 std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-                delay_ms *= 2;
+                delay_ms = (delay_ms * 2).min(200);
             }
             Err(e) => return Err(e),
         }
