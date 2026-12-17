@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Test — 补 imgbox 上传脚本行为测试（2026-12-17）
+
+- 新增 5 条行为测试覆盖 `scripts/imgbox-upload.py`：会话请求头和 CSRF 提取、图库 token 请求与响应校验、上传大小前置检查、多文件请求字段和句柄关闭、无文件/HTTP 失败处理、缺文件返回 2、命令行 JSON/人读输出和上传异常返回 1。
+- 至此 `scripts/` 下维护脚本均有行为测试；Python 全量测试 178 条通过。
+
 ### Test — 补浏览器收件箱检查脚本行为测试（2026-12-17）
 
 - `scripts/browser-inbox-check.py` 的主流程收进 `main()`，站点列表提为 `SITES` 常量，行为保持不变；直接运行时仍扫描原 12 个站并写 `BoxSend/evidence/browser-inbox-YYYYMMDD.json`。
