@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Test — 补浏览器收件箱检查脚本行为测试（2026-12-17）
+
+- `scripts/browser-inbox-check.py` 的主流程收进 `main()`，站点列表提为 `SITES` 常量，行为保持不变；直接运行时仍扫描原 12 个站并写 `BoxSend/evidence/browser-inbox-YYYYMMDD.json`。
+- 新增 3 条行为测试覆盖守护调用 JSON 载荷与 HTTP 异常、页面结果解析和顶层 `value` 兜底、坏 JSON/网络异常截断、站点遍历、JSON 落盘和关闭会话失败兜底；Python 全量测试 173 条通过。
+
 ### Fix — 站内消息扫描脚本移除未安装的 BeautifulSoup 并补行为测试（2026-12-17）
 
 - `scripts/scan-site-messages.py` 原来依赖本机 Python 没装的 `bs4`，直接运行会 `ModuleNotFoundError`；现在用标准库 `HTMLParser` 提取标题、消息链接和所在行文本，保留 `viewmessage` 链接最多 20 条、行文本截断 280 字、Cookie 精确/父域匹配和登录判定。

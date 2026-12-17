@@ -34,27 +34,35 @@ def check(site,base):
     print(json.dumps(out,ensure_ascii=False),flush=True)
     return out
 
-sites=[
- ('tey','https://pt.tey.cc'),
- ('sbpt','https://sbpt.link'),
- ('ptfans','https://ptfans.cc'),
- ('ptzone','https://ptzone.xyz'),
- ('cspt','https://cspt.top'),
- ('hdbao','https://hdbao.cc'),
- ('luckpt','https://pt.luckpt.de'),
- ('pthome','https://www.pthome.net'),
- ('ptsbao','https://ptsbao.club'),
- ('shuioudao','https://sewerpt.com'),
- ('tangpt','https://www.tangpt.top'),
- ('audiences','https://audiences.me'),
+SITES = [
+    ('tey', 'https://pt.tey.cc'),
+    ('sbpt', 'https://sbpt.link'),
+    ('ptfans', 'https://ptfans.cc'),
+    ('ptzone', 'https://ptzone.xyz'),
+    ('cspt', 'https://cspt.top'),
+    ('hdbao', 'https://hdbao.cc'),
+    ('luckpt', 'https://pt.luckpt.de'),
+    ('pthome', 'https://www.pthome.net'),
+    ('ptsbao', 'https://ptsbao.club'),
+    ('shuioudao', 'https://sewerpt.com'),
+    ('tangpt', 'https://www.tangpt.top'),
+    ('audiences', 'https://audiences.me'),
 ]
-res=[]
-for s,b in sites:
-    res.append(check(s,b))
-out_dir = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "evidence"
-out_dir.mkdir(parents=True, exist_ok=True)
-out_path = out_dir / f"browser-inbox-{time.strftime('%Y%m%d')}.json"
-with out_path.open("w", encoding="utf-8") as f:
-    json.dump(res, f, ensure_ascii=False, indent=1)
-with contextlib.suppress(requests.RequestException, ValueError):
-    call('close_session',{},30)
+
+
+def main():
+    res = []
+    for s, b in SITES:
+        res.append(check(s, b))
+    out_dir = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "evidence"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"browser-inbox-{time.strftime('%Y%m%d')}.json"
+    with out_path.open("w", encoding="utf-8") as f:
+        json.dump(res, f, ensure_ascii=False, indent=1)
+    with contextlib.suppress(requests.RequestException, ValueError):
+        call('close_session', {}, 30)
+    return out_path
+
+
+if __name__ == '__main__':
+    main()
