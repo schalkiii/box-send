@@ -497,6 +497,51 @@ fn category_rule_cname_skips_release_tag_bracket_for_series() {
 }
 
 #[test]
+fn tjupt_finalize_matches_shared_python_fixture() {
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../tests/fixtures/tjupt_finalize_cases.json"
+    ))
+    .expect("fixture json");
+    let form = r#"<form>
+<input type="text" name="small_descr">
+<textarea name="descr"></textarea>
+</form>"#;
+    for case in cases {
+        let name = case["name"].as_str().expect("name");
+        let info = ReleaseInfo {
+            name: name.into(),
+            subtitle: case["subtitle"].as_str().expect("subtitle").into(),
+            descr: case["descr"].as_str().expect("descr").into(),
+            mediainfo: case["mediainfo"].as_str().expect("mediainfo").into(),
+            ..Default::default()
+        };
+        let want_names: Vec<String> = case["main_names"]
+            .as_array()
+            .expect("main_names")
+            .iter()
+            .map(|name| name.as_str().expect("name string").to_string())
+            .collect();
+        assert_eq!(super::form::main_title_names(&info), want_names);
+        let (fields, _, _) = build_upload_fields_for_site(&info, form, &[], "tjupt");
+        let got_subtitle = fields
+            .iter()
+            .find(|(field, _)| field == "small_descr")
+            .map(|(_, value)| value.as_str())
+            .expect("small_descr");
+        let got_descr = fields
+            .iter()
+            .find(|(field, _)| field == "descr")
+            .map(|(_, value)| value.as_str())
+            .expect("descr");
+        assert_eq!(
+            got_subtitle,
+            case["want_subtitle"].as_str().expect("want_subtitle")
+        );
+        assert_eq!(got_descr, case["want_descr"].as_str().expect("want_descr"));
+    }
+}
+
+#[test]
 fn tjupt_candidate_puts_mediainfo_before_images_and_dedupes_subtitle() {
     // 北洋园 654512 管理评论：MediaInfo 要放在截图前面，副标题不要重复主标题已有的中英文名。
     let form = r#"<form>

@@ -4,10 +4,15 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import unittest
 from pathlib import Path
 
+REPO = Path(__file__).resolve().parents[2]
+TJUPT_SHARED_FIXTURE = (
+    REPO / "rust" / "crates" / "bsend" / "tests" / "fixtures" / "tjupt_finalize_cases.json"
+)
 SCRIPT = Path(__file__).resolve().parents[1] / "edit-seed.py"
 # edit-seed.py 是 Windows 维护脚本，导入时就会读 LOCALAPPDATA；Linux CI 没有这个变量。
 os.environ.setdefault("LOCALAPPDATA", str(Path.home()))
@@ -148,6 +153,20 @@ class EncodedParamsStripTest(unittest.TestCase):
 
 
 class MediaInfoEmbedTest(unittest.TestCase):
+    def test_matches_rust_shared_fixture(self):
+        cases = json.loads(TJUPT_SHARED_FIXTURE.read_text(encoding="utf-8"))
+        self.assertTrue(cases)
+        for case in cases:
+            with self.subTest(subtitle=case["subtitle"]):
+                self.assertEqual(
+                    edit_seed.subtitle_without_main_names(case["subtitle"], case["main_names"]),
+                    case["want_subtitle"],
+                )
+                self.assertEqual(
+                    edit_seed.embed_mediainfo(case["descr"], case["mediainfo"]),
+                    case["want_descr"],
+                )
+
     def test_replaces_old_blocks_and_puts_new_block_before_first_image(self):
         descr = (
             "[quote][b]MediaInfo[/b]\n[code]old[/code][/quote]\n"

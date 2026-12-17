@@ -7,7 +7,7 @@
 截至 2026-12-17：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1074 条通过（2026-12-17 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 179 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1075 条通过（2026-12-17 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 180 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 45 个（2026-12-17 用户确认加入 rousi；2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`，不再暂停；10571 等已有做种记录不变。
 
@@ -125,7 +125,6 @@
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
 - **异步回访有积压**：按 2026-12-17 17:28 的 `bsend doctor` 口径，待核验 100 条（`pendingTotal`，按 hash 去重、只算挂回 qB 能查 tracker 的）；覆盖记录里等审核或候选 102 个站点格子，其中 2 个还没挂回 qB；另有 11 个站上已找不到或审核没过的格子等人工决定（`reviewNeedsHumanItems`，每条带详情页链接）；qB 里 40,407 条种子；后台回访最近一次 `exit=0`，计划任务 `BoxSend Followup` 上次 17:08 结果 0、下次 23:08。HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
 - **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对请求没通试 3 次，间隔 15 秒；超时、连不上、连接被重置；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
-- **Rust 和 Python 有重复规则**：北洋园字段收尾在 `reseed.rs` 和 `edit-seed.py` 各有一套，存在契约漂移风险。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
 - **Swift/.NET 遗留包**：本机没有 Swift，`dotnet` 只有运行时没有 SDK；只做静态核对，真实链路未跑。
@@ -156,3 +155,4 @@
 - **上传成功、站点审核通过、qB 校验 100%、站点同伴表看到自己** 是四层证据，前一层不能替代后一层。
 - **改写种子可能泄露 passkey**：tracker 只能取目标站配置里的地址，日志要脱敏。
 - **并发改同一批发种逻辑会互相覆盖**：`reseed/` 和 `sites/nexusphp/` 同一时间只让一个执行者改；并行任务先按 `affected_files` 查交集，有交集就串行。
+- **北洋园收尾规则仍分两处实现**：Rust 与 `edit-seed.py` 的副标题去重、MediaInfo 嵌入由 `rust/crates/bsend/tests/fixtures/tjupt_finalize_cases.json` 共享样例锁定输出；改任一侧规则都要同时更新 fixture，不能只改一边。

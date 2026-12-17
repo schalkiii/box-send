@@ -28,10 +28,7 @@ import requests
 BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
 FIX_SCRIPT = Path(__file__).with_name("fix-bbcode-descr.py")
 DESCR_FIELDS = ("descr", "release_desc", "description", "content")
-MEDIAINFO_BLOCK = re.compile(r"\[mediainfo\].*?\[/mediainfo\]\s*", re.IGNORECASE | re.DOTALL)
-MEDIAINFO_QUOTE = re.compile(
-    r"\[quote\]\s*\[b\]MediaInfo\[/b\].*?\[/quote\]\s*", re.IGNORECASE | re.DOTALL
-)
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 TECH_WORDS = {
     "2160p", "1080p", "720p", "480p", "4k", "uhd", "web", "web-dl", "webrip",
     "bluray", "blu-ray", "bdrip", "hdtv", "x264", "x265", "h264", "h265",
@@ -193,34 +190,64 @@ def english_name_from_descr(descr: str) -> str | None:
     return None
 
 
+def _ascii_lower(value: str) -> str:
+    """与 Rust `to_ascii_lowercase` 一致：只折叠 ASCII 大小写。"""
+    return value.translate(_ASCII_LOWER)
+
+
 def subtitle_without_main_names(subtitle: str, names: list[str]) -> str:
     """副标题名称区去掉主标题已有的中英文名，保留别名和 `| 4K` 尾部。"""
-    if not names:
-        return subtitle
-    parts = re.split(r"[|｜]", subtitle, maxsplit=1)
-    head = parts[0]
-    tail = parts[1].strip() if len(parts) > 1 else None
+    match = re.search(r"[|｜]", subtitle)
+    head = subtitle[: match.start()] if match else subtitle
+    tail = subtitle[match.start() :] if match else ""
+    cleaned_names = [n.strip() for n in names if n.strip()]
     kept = []
     for part in re.split(r"[/／]", head):
         text = part.strip()
-        if text and not any(text.lower() == n.strip().lower() for n in names if n.strip()):
+        if text and not any(_ascii_lower(text) == _ascii_lower(name) for name in cleaned_names):
             kept.append(text)
+    if not kept:
+        return tail.lstrip("|｜").strip()
     out = " / ".join(kept)
-    if tail:
-        out = f"{out} | {tail}" if out else tail
-    return out
+    if not tail.strip():
+        return out
+    return f"{out} {tail.lstrip()}"
+
+
+def strip_tjupt_mediainfo(descr: str) -> str:
+    """按 bsend `strip_tjupt_mediainfo` 同一规则删旧 MediaInfo 块并去掉首尾空白。"""
+    out = descr
+    while True:
+        lower = _ascii_lower(out)
+        start = lower.find("[mediainfo]")
+        if start < 0:
+            break
+        close = lower.find("[/mediainfo]", start)
+        if close < 0:
+            break
+        out = out[:start] + out[close + len("[/mediainfo]") :]
+    while True:
+        lower = _ascii_lower(out)
+        start = lower.find("[quote][b]mediainfo[/b]")
+        if start < 0:
+            break
+        close = lower.find("[/quote]", start)
+        if close < 0:
+            break
+        out = out[:start] + out[close + len("[/quote]") :]
+    return out.strip()
 
 
 def embed_mediainfo(descr: str, mediainfo: str) -> str:
-    """先删旧 MediaInfo 块，再把 [mediainfo] 插到第一张图之前。"""
-    text = MEDIAINFO_BLOCK.sub("", descr)
-    text = MEDIAINFO_QUOTE.sub("", text)
-    media = f"[mediainfo]\n{mediainfo.strip()}\n[/mediainfo]\n\n"
-    positions = [p for p in (text.find("[img"), text.lower().find("<img")) if p >= 0]
+    """先删旧 MediaInfo 块，再按 bsend 同一格式插到第一张图之前。"""
+    text = strip_tjupt_mediainfo(descr)
+    block = f"[mediainfo]{mediainfo.strip()}[/mediainfo]"
+    lower = _ascii_lower(text)
+    positions = [p for p in (lower.find("[img"), lower.find("<img")) if p >= 0]
     if not positions:
-        return text.rstrip() + "\n\n" + media.rstrip() + "\n"
+        return text.rstrip() + "\n\n" + block
     at = min(positions)
-    return text[:at] + media + text[at:]
+    return text[:at].rstrip() + "\n\n" + block + "\n\n" + text[at:].lstrip()
 
 
 def strip_encoded_params_section(descr: str) -> str:

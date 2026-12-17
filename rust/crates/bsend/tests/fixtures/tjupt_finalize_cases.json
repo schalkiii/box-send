@@ -1,0 +1,38 @@
+[
+  {
+    "name": "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB",
+    "subtitle": "坠落 / 魔幻旅程 / 坠落天使 / The Fall | 4K | 类型: 剧情/喜剧/奇幻",
+    "main_names": ["坠落", "The Fall"],
+    "descr": "◎译　　名　坠落 / The Fall\n\n[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n[img]https://img3.pixhost.to/images/1/shot1.jpg[/img]",
+    "mediainfo": "General\nWidth : 3840 pixels",
+    "want_subtitle": "魔幻旅程 / 坠落天使 | 4K | 类型: 剧情/喜剧/奇幻",
+    "want_descr": "◎译　　名　坠落 / The Fall\n\n[mediainfo]General\nWidth : 3840 pixels[/mediainfo]\n\n[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n[img]https://img3.pixhost.to/images/1/shot1.jpg[/img]"
+  },
+  {
+    "name": "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB",
+    "subtitle": "坠落 / The Fall | 4K | 类型: 剧情",
+    "main_names": ["坠落", "The Fall"],
+    "descr": "剧情介绍\n<img src=\"https://img3.pixhost.to/shot.jpg\">",
+    "mediainfo": "General\nFormat : Matroska",
+    "want_subtitle": "4K | 类型: 剧情",
+    "want_descr": "剧情介绍\n\n[mediainfo]General\nFormat : Matroska[/mediainfo]\n\n<img src=\"https://img3.pixhost.to/shot.jpg\">"
+  },
+  {
+    "name": "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB",
+    "subtitle": "坠落 / 魔幻旅程 / The Fall ｜ 4K ｜ 类型: 剧情",
+    "main_names": ["坠落", "The Fall"],
+    "descr": "只有剧情",
+    "mediainfo": "General\nFormat : Matroska",
+    "want_subtitle": "魔幻旅程 ｜ 4K ｜ 类型: 剧情",
+    "want_descr": "只有剧情\n\n[mediainfo]General\nFormat : Matroska[/mediainfo]"
+  },
+  {
+    "name": "The.Fall.2006.2160p.WEB-DL.H265.AAC-HHWEB",
+    "subtitle": "The Fall | 4K",
+    "main_names": ["The Fall"],
+    "descr": "[quote][b]MediaInfo[/b]\n[code]old[/code][/quote]\n[mediainfo]old tag[/mediainfo]\n剧情\n<IMG src=\"https://img3.pixhost.to/shot.jpg\">",
+    "mediainfo": "General\nWidth : 1920 pixels",
+    "want_subtitle": "4K",
+    "want_descr": "剧情\n\n[mediainfo]General\nWidth : 1920 pixels[/mediainfo]\n\n<IMG src=\"https://img3.pixhost.to/shot.jpg\">"
+  }
+]

@@ -542,9 +542,10 @@ fn finalize_tjupt_fields(fields: &mut [Field], info: &ReleaseInfo) {
     };
     let base = strip_tjupt_mediainfo(descr);
     let block = format!("[mediainfo]{}[/mediainfo]", info.mediainfo.trim());
+    let lower = base.to_ascii_lowercase();
     let image_at = ["[img", "<img"]
         .iter()
-        .filter_map(|marker| base.find(marker))
+        .filter_map(|marker| lower.find(marker))
         .min();
     *descr = if let Some(pos) = image_at {
         format!(

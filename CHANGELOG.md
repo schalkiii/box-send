@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 北洋园收尾的 Rust/Python 两套实现对齐并共用样例（2026-12-17）
+
+- `scripts/edit-seed.py` 的 `subtitle_without_main_names` 和 `embed_mediainfo` 改为与 Rust `finalize_tjupt_fields` 同一套输出：保留原分隔符（包括全角 `｜`），旧 MediaInfo 块按同样规则删除，图片标记不区分大小写，MediaInfo 输出精确一致。
+- 新增共享样例 `rust/crates/bsend/tests/fixtures/tjupt_finalize_cases.json`，Rust 和 Python 测试读取同一份文件，防止北洋园副标题去重和 MediaInfo 位置规则再次漂移；Rust 全量测试 1075 条、Python 180 条通过。
+
 ### Fix — 维护脚本在 Linux CI 缺少 Windows 环境变量时也能导入（2026-12-17）
 
 - `scripts/clean-live-descr.py`、`scripts/fetch-descr.py`、`scripts/fix-bbcode-descr.py` 在模块导入阶段直接读取 `LOCALAPPDATA` 或 `TEMP`，Linux CI 的 Python 测试因此报 `KeyError`；现在缺少这些变量时回退到用户目录或系统临时目录，Windows 下路径保持原样。`clean-live-descr.py` 的输出目录改用已解析的 `BASE / "evidence"`。
