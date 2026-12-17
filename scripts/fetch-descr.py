@@ -32,9 +32,18 @@ def load_form_parser():
 
 
 def main() -> int:
+    if len(sys.argv) != 3:
+        print("用法：py -3 fetch-descr.py <site> <id>", file=sys.stderr)
+        return 2
     site, sid = sys.argv[1], sys.argv[2]
     cfg = json.loads((BASE / "boxsend.json").read_text(encoding="utf-8"))
-    base_url = next(s["url"].rstrip("/") for s in cfg["sourceSites"] if s["id"] == site)
+    base_url = next(
+        (s["url"].rstrip("/") for s in cfg["sourceSites"] if s["id"] == site),
+        None,
+    )
+    if base_url is None:
+        print(f"配置里找不到站点 {site}", file=sys.stderr)
+        return 1
     host = urlparse(base_url).hostname or ""
     cookies = json.loads((BASE / "cookies.json").read_text(encoding="utf-8"))
     h = host.lower()
@@ -43,6 +52,7 @@ def main() -> int:
         for key, arr in cookies.items()
         if h == key.lower().lstrip(".") or h.endswith("." + key.lower().lstrip("."))
         for c in arr
+        if isinstance(c, dict) and c.get("name") and c.get("value")
     ]
     s = requests.Session()
     s.headers.update({"User-Agent": "Mozilla/5.0"})
@@ -59,6 +69,7 @@ def main() -> int:
         print("没有 takeedit 表单")
         return 1
     fields = {k: (len(v) if isinstance(v, str) else v) for k, v in form.data.items()}
+    OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{site}-{sid}-fields.txt").write_text(
         "\n".join(f"{k}\t{v}" for k, v in fields.items()), encoding="utf-8"
     )
