@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fix — 站点发种统计脚本兼容新版 Ruff 的时间解析检查（2026-12-17）
+
+- `scripts/site-post-stats.py` 的 `unix_seconds` 仍把末尾 `Z` 规范成 `+00:00` 后再解析，避免丢失 Python 3.10 兼容性；改成显式判断后缀后，本机 Ruff 0.17.7 的 `FURB162` 不再报错，现有 UTC/带时区/无时区解析测试继续通过。
+
 ### Chore — 清理维护脚本不再使用的 BeautifulSoup 依赖（2026-12-17）
 
 - `scripts/scan-site-messages.py` 改用标准库 HTMLParser 后，`scripts/requirements.txt` 里不再需要 `beautifulsoup4`；依赖清单和 `doc/OPERATIONS.md` 同步只保留 `requests`。

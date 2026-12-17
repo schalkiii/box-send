@@ -49,7 +49,9 @@ def unix_seconds(value) -> int:
         return int(value)
     if isinstance(value, str):
         try:
-            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            # 兼容 Python 3.10：当时的 fromisoformat 还不认末尾 Z。
+            raw = value[:-1] + "+00:00" if value.endswith("Z") else value
+            dt = datetime.fromisoformat(raw)
         except ValueError:
             return 0
         if dt.tzinfo is None:
