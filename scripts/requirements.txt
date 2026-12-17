@@ -2,4 +2,3 @@
 # 主发种链路是 Rust；这里只列 scripts/ 下 Python 工具实际用到的包。
 # CI 用同一份清单装环境，避免“CI 能过、本机手工脚本缺包”。
 requests>=2.31,<3
-beautifulsoup4>=4.12,<5

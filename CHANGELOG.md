@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Chore — 清理维护脚本不再使用的 BeautifulSoup 依赖（2026-12-17）
+
+- `scripts/scan-site-messages.py` 改用标准库 HTMLParser 后，`scripts/requirements.txt` 里不再需要 `beautifulsoup4`；依赖清单和 `doc/OPERATIONS.md` 同步只保留 `requests`。
+
 ### Test — 补 imgbox 上传脚本行为测试（2026-12-17）
 
 - 新增 5 条行为测试覆盖 `scripts/imgbox-upload.py`：会话请求头和 CSRF 提取、图库 token 请求与响应校验、上传大小前置检查、多文件请求字段和句柄关闭、无文件/HTTP 失败处理、缺文件返回 2、命令行 JSON/人读输出和上传异常返回 1。
