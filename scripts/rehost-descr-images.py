@@ -14,6 +14,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from bsend_media import detect_image_type, ensure_upload_size, upload_pixhost_bytes
@@ -28,15 +29,30 @@ HTML = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', re.IGNORECASE)
 
 
 def images(text: str) -> list[str]:
-    found = [m.group(2) for m in BB.finditer(text)]
-    found += [m.group(2) for m in HTML.finditer(text)]
+    found: list[tuple[int, str]] = []
+    for m in BB.finditer(text):
+        found.append((m.start(), m.group(2)))
+    for m in HTML.finditer(text):
+        found.append((m.start(), m.group(2)))
+    found.sort(key=lambda item: item[0])
     seen, out = set(), []
-    for u in found:
-        u = u.strip()
-        if u.startswith("http") and u not in seen:
+    for _, raw in found:
+        u = raw.strip()
+        if u.lower().startswith(("http://", "https://")) and u not in seen:
             seen.add(u)
             out.append(u)
     return out
+
+
+def is_pixhost_url(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return any(
+        host == base or host.endswith("." + base)
+        for base in ("pixhost.to", "pixhost.cc")
+    )
 
 
 def fetch(url: str, referer: str) -> bytes:
@@ -66,7 +82,7 @@ def main() -> int:
     ap.add_argument("--referer", default="")
     args = ap.parse_args()
 
-    text = Path(args.descr_file).read_text(encoding="utf-8")
+    text = Path(args.descr_file).read_bytes().decode("utf-8")
     urls = images(text)
     if not urls:
         print("简介里没有图片")
@@ -74,7 +90,7 @@ def main() -> int:
 
     mapping: dict[str, str] = {}
     for i, url in enumerate(urls, 1):
-        if "pixhost.to/" in url or "pixhost.cc/" in url:
+        if is_pixhost_url(url):
             print(f"[{i}/{len(urls)}] 已是 pixhost，跳过 {url}")
             continue
         print(f"[{i}/{len(urls)}] 下载 {url}")
@@ -88,11 +104,7 @@ def main() -> int:
     out = text
     for old, new in mapping.items():
         out = out.replace(old, new)
-    left = [
-        u
-        for u in images(out)
-        if "pixhost.to/" not in u and "pixhost.cc/" not in u
-    ]
+    left = [u for u in images(out) if not is_pixhost_url(u)]
     out_path = Path(args.out_file)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(out, encoding="utf-8", newline="")
