@@ -34,6 +34,8 @@
 | `AUDIT-REPORT-2026-12-04-r8.md` | 12-04 r8 复审，r7 修复后无新问题，记录 golden 状态和候选外部等待 | 当前结论看 `../ROADMAP.md`、`../TESTING.md` |
 | `AUDIT-REPORT-2026-12-04-r9.md` | 12-04 r9 文档基线复核，历史存档旧测试数加“当时”，现役 894 条口径收口 | 当前基线看 `../TESTING.md` |
 | `AUDIT-REPORT-2026-12-08-r8.md` | 12-08 r8 审计，做种核验接口找回、404 落 gone、`needs_manual` 筛选和测试缺口，A1–A3/T1 | 已修项看 `../../CHANGELOG.md`；遗留看 `../ROADMAP.md` |
+| `AUDIT-REPORT-2026-12-08-r13.md` | 12-08 第 10–12 轮改动审计，肉丝 404 落 gone、缺 URL 格子进人工、北洋园 MediaInfo 收尾、判重放行条件 | 已修项看 `../../CHANGELOG.md`；遗留看 `../ROADMAP.md` |
+| `2026-12-12-pthome-duplicate-complete.md` | 12-12 pthome 判重漏掉「Complete」整包的现场、原因和修复记录 | 现行判重口径看 `../ARCHITECTURE.md` 和 `../../AGENTS.md` |
 | `AUDIT-REPORT-2026-12-16.md` | 12-16 全仓审计，青蛙 quote 兼容、Windows 原子写 rename 重试、文档白名单/候选/audiences 口径漂移 | 已修项看 `../../CHANGELOG.md`；剩余缺口看 `../ROADMAP.md`、`../TESTING.md` |
 | `AUDIT-REPORT-2026-12-16-r2.md` | 12-16 r2 复审，A1–A11 全部关闭，无新发现，仅剩既有覆盖缺口 B1 | 当前缺口看 `../TESTING.md` §6 |
 | `REVIEW-2026-12-16.md` | 12-16 修复后三轴审查（Standards / Spec / Interrogate），三轴均无未关闭发现 | 只作证据 |
@@ -62,6 +64,8 @@
 | `REVIEW-2026-12-17-r21.md` | 12-17 第 176 轮三轴审查，七维度复核 HEAD 8335d7a 并登记 A3/A4 文档漂移，待下一轮修复 | 只作证据 |
 | `REVIEW-2026-12-17-r22.md` | 12-17 第 177 轮三轴审查，修复 A3/A4 基线日期与 BeautifulSoup 依赖措辞，三轴无未关闭发现 | 只作证据 |
 | `REVIEW-2026-12-17-r23.md` | 12-17 第 178 轮三轴审查，fresh 全量门禁通过并修复 site-post-stats 的 Ruff FURB162，三轴无未关闭发现 | 只作证据 |
+| `REVIEW-2026-12-17-r24.md` | 12-17 第 179 轮三轴审查，Neat Freak 补齐归档索引并同步肉丝状态，三轴无未关闭发现 | 只作证据 |
+| `NEAT-FREAK-2026-12-17.md` | 12-17 交付前知识收尾，六面事实核对、归档索引补齐和项目记忆同步，未删除文件 | 只作证据 |
 | `SOFTWARE-IMPROVEMENT-2026-12-04-r9.md` | 12-04 r9 文档分支，现役基线与历史存档措辞对齐，不改代码 | 当前测试看 `../TESTING.md` |
 | `NEAT-FREAK-2026-12-04-r9.md` | 12-04 r9 洁癖收尾，文档/规则/工作区对账，未删除文件 | 只作证据 |
 | `NEAT-FREAK-2026-11-27.md` | 11-27 清场盘点和删除候选 | 清场已处理，只作证据 |
