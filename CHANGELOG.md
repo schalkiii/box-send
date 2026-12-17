@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 维护脚本在 Linux CI 缺少 Windows 环境变量时也能导入（2026-12-17）
+
+- `scripts/clean-live-descr.py`、`scripts/fetch-descr.py`、`scripts/fix-bbcode-descr.py` 在模块导入阶段直接读取 `LOCALAPPDATA` 或 `TEMP`，Linux CI 的 Python 测试因此报 `KeyError`；现在缺少这些变量时回退到用户目录或系统临时目录，Windows 下路径保持原样。`clean-live-descr.py` 的输出目录改用已解析的 `BASE / "evidence"`。
+- 新增 1 条回归测试，在清掉 `LOCALAPPDATA`、`TEMP`、`TMP` 的子进程里导入这三个脚本；Python 全量测试 179 条通过。
+
 ### Fix — 站点发种统计脚本兼容新版 Ruff 的时间解析检查（2026-12-17）
 
 - `scripts/site-post-stats.py` 的 `unix_seconds` 仍把末尾 `Z` 规范成 `+00:00` 后再解析，避免丢失 Python 3.10 兼容性；改成显式判断后缀后，本机 Ruff 0.17.7 的 `FURB162` 不再报错，现有 UTC/带时区/无时区解析测试继续通过。

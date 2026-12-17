@@ -26,7 +26,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
+BASE = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "BoxSend"
 DEBUG = BASE / "upload-debug" / "descr-fix"
 DESCR_FIELDS = ("descr", "release_desc", "description", "content")
 

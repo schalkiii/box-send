@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
+BASE = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "BoxSend"
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
@@ -151,7 +151,7 @@ def main() -> int:
         descr, t = strip_tech_block(descr)
     descr = re.sub(r"\n{3,}", "\n\n", descr).strip() + "\n"
 
-    out_dir = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "evidence"
+    out_dir = BASE / "evidence"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"clean-descr-{args.site}-{args.id}.txt"
     out.write_text(descr, encoding="utf-8")

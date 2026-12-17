@@ -12,15 +12,16 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
 
-BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
+BASE = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "BoxSend"
 REPO = Path(__file__).resolve().parent
 FIX_SCRIPT = REPO / "fix-bbcode-descr.py"
-OUT = Path(os.environ["TEMP"]) / "bsend-review"
+OUT = Path(os.environ.get("TEMP") or tempfile.gettempdir()) / "bsend-review"
 
 
 def load_form_parser():
