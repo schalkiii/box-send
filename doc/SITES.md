@@ -929,7 +929,7 @@ Alice 在 qB 里 progress=1、`stalledUP`；dragonhd tracker 仍是 `status=1, u
 | 慕雪阁 muxuege | [61295](https://pt.muxuege.org/details.php?id=61295)《广告狂人 S01-S07》 | 已发布，等审核/做种确认 | 源 1PTBA 5565，116.30GB / 107 文件；源种 4 MiB 分片、27,728 片，`.torrent` 504,190 字节，站点也接受；标题 `Mad Men S01-S07 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS`；目标 hash `b002ab4e…`；覆盖 `published_awaiting_review` |
 | 凤凰 fenghuang | [40235](https://pt.521.best/details.php?id=40235)《知否知否应是绿肥红瘦》 | 已确认做种 | 源 soulvoice 54682，128.40GB / 73 文件；4K 60fps WEB-DL H265；源种 8 MiB 分片、15,307 片，`.torrent` 316,482 字节；标题 `The Story Of Ming Lan 2018 4k 60fps WEB-DL H265 10bit AAC-HDSWEB`；站点改写标题/hash，pieces 和文件清单一致后挂回；覆盖 `reseeded` |
 | ITZMX itzmx | [13222](https://pt.itzmx.com/details.php?id=13222)《周星驰 1988-2017 合集》 | 已确认做种（辅种） | 源种 956,834 字节，站点 `.torrent` 上限 266,240 字节；按 16 MiB 重建 183.6GiB、11,754 片，最终 251,635 字节；标题不变；目标 hash `d9401b6d…`；首次自动挂回因“目标种分片与本地源种不一致”失败，补 `pull --force` 后按 pieces + 文件清单挂回，qB 校验 100%；覆盖 `assisted` |
-| 北洋园 tjupt | [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》 | 候选待审，已挂 qB 校验 100% | 源 cyanbug 109308；站点只允许候选；候选种子已下回并挂进 qB，`progress=1`、只挂 `tracker-public.tjupt.org`；覆盖 `candidate_pending`。本次候选路径写回时曾把 `verifyHash` 清空，代码已改为保留目标种 hash；这条旧记录仍为空，qB 里实际有目标种，下一轮回访按详情页重新核对 |
+| 北洋园 tjupt | [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》 | 站上已找不到（`gone_from_site`，2026-12-17 回访） | 源 cyanbug 109308；站点只允许候选；候选种子曾下回并挂进 qB（`progress=1`、只挂 `tracker-public.tjupt.org`）。2026-12-17 回访详情页写“没有该ID的种子”，覆盖已同步为站上已找不到；不再等待审核、不重投。 |
 
 **panda 补图**：`screenshot-overrides.json` 里 `m:6670376785b4a878` 原来只有 3 张 pixhost 图，panda 的 `image_floor` 是 4。用 `seed-images.py` 同一批图同时写入 `m:` 和 `h:0ff0…` 两个内容键，上传 4 张后审阅显示“简介图片：7 张”，预检通过并真发。这里没有手改清单，也没有关掉图片门禁。
 
