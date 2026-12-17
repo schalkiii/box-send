@@ -488,12 +488,7 @@ pub fn rewrite_for_target_with_piece_rebuild(
 
     let files = bencode::file_list(src).context("源种缺可解析的文件清单，无法重建分片")?;
     anyhow::ensure!(!files.is_empty(), "源种文件清单为空，无法重建分片");
-    if files
-        .iter()
-        .any(|(path, _)| path.split('/').any(|part| part == ".pad"))
-    {
-        bail!("源种含 .pad padding（多半是 hybrid 种子），不能按文件清单重建分片");
-    }
+    let pad_files = files.iter().filter(|(path, _)| is_pad_path(path)).count();
     let mut total_size = 0u64;
     for (_, length) in &files {
         let n =
@@ -511,9 +506,10 @@ pub fn rewrite_for_target_with_piece_rebuild(
     );
 
     log(&format!(
-        "源种分片规则超过站点上限，按 {} MiB 重建分片：{} 个文件，{} 字节，预计 {} 片（上限 {}）",
+        "源种分片规则超过站点上限，按 {} MiB 重建分片：{} 个文件（其中 {} 个 .pad 按全零补位），{} 字节，预计 {} 片（上限 {}）",
         piece_size / (1024 * 1024),
         files.len(),
+        pad_files,
         total_size,
         expected_pieces,
         max_piece_count
@@ -535,6 +531,10 @@ pub fn rewrite_for_target_with_piece_rebuild(
             pieces: &pieces,
         }),
     )
+}
+
+fn is_pad_path(relative: &str) -> bool {
+    relative.split('/').any(|part| part == ".pad")
 }
 
 fn safe_file_path(root: &Path, relative: &str) -> Result<PathBuf> {
@@ -566,38 +566,61 @@ fn hash_pieces_from_files(
     let mut done = 0u64;
     let mut last_log = 0u64;
     let mut buf = vec![0u8; 1024 * 1024];
+    let zeros = vec![0u8; 1024 * 1024];
 
     for (relative, length) in files {
-        let path = safe_file_path(root, relative)?;
         let expected_len = u64::try_from(*length).context("源种文件长度不是正数")?;
-        let meta = std::fs::metadata(&path)
-            .with_context(|| format!("读取源文件失败：{}", path.display()))?;
-        anyhow::ensure!(meta.is_file(), "源文件不是普通文件：{}", path.display());
-        anyhow::ensure!(
-            meta.len() == expected_len,
-            "源文件大小与种子清单不一致：{}（清单 {} 字节，实际 {} 字节）",
-            path.display(),
-            expected_len,
-            meta.len()
-        );
-        let mut reader = BufReader::with_capacity(
-            1024 * 1024,
-            File::open(&path).with_context(|| format!("打开源文件失败：{}", path.display()))?,
-        );
+        let pad = is_pad_path(relative);
+        let path = if pad {
+            None
+        } else {
+            let path = safe_file_path(root, relative)?;
+            let meta = std::fs::metadata(&path)
+                .with_context(|| format!("读取源文件失败：{}", path.display()))?;
+            anyhow::ensure!(meta.is_file(), "源文件不是普通文件：{}", path.display());
+            anyhow::ensure!(
+                meta.len() == expected_len,
+                "源文件大小与种子清单不一致：{}（清单 {} 字节，实际 {} 字节）",
+                path.display(),
+                expected_len,
+                meta.len()
+            );
+            Some(path)
+        };
+        // `.pad` 文件不落盘时按全零参与 v1 分片计算；不要因为磁盘上没有该文件而中止。
+        let mut reader = if let Some(path) = path.as_deref() {
+            Some(BufReader::with_capacity(
+                1024 * 1024,
+                File::open(path).with_context(|| format!("打开源文件失败：{}", path.display()))?,
+            ))
+        } else {
+            None
+        };
         let mut remaining = expected_len;
         while remaining > 0 {
             let room = piece_size - in_piece;
             let want = remaining.min(room).min(buf.len() as u64) as usize;
-            let n = reader
-                .read(&mut buf[..want])
-                .with_context(|| format!("读取源文件失败：{}", path.display()))?;
+            let n = if let Some(reader) = reader.as_mut() {
+                reader.read(&mut buf[..want]).with_context(|| {
+                    format!(
+                        "读取源文件失败：{}",
+                        path.as_deref().unwrap_or(Path::new("")).display()
+                    )
+                })?
+            } else {
+                want
+            };
             anyhow::ensure!(
                 n > 0,
                 "源文件提前结束：{}（还差 {} 字节）",
-                path.display(),
+                path.as_deref().unwrap_or(Path::new("")).display(),
                 remaining
             );
-            hasher.update(&buf[..n]);
+            if reader.is_some() {
+                hasher.update(&buf[..n]);
+            } else {
+                hasher.update(&zeros[..n]);
+            }
             in_piece += n as u64;
             remaining -= n as u64;
             done += n as u64;
@@ -777,6 +800,48 @@ mod tests {
         out
     }
 
+    fn add_file_entry(info: &mut Vec<u8>, segments: &[&str], length: i64) {
+        info.push(b'd');
+        t_str(info, "length");
+        t_int(info, length);
+        t_str(info, "path");
+        info.push(b'l');
+        for segment in segments {
+            t_str(info, segment);
+        }
+        info.push(b'e');
+        info.push(b'e');
+    }
+
+    /// hybrid 源种带 `.pad` 对齐文件；真实文件只有 a/b/c，磁盘上没有 `.pad` 目录。
+    fn hybrid_pad_torrent() -> Vec<u8> {
+        let mut info = Vec::new();
+        t_str(&mut info, "files");
+        info.push(b'l');
+        add_file_entry(&mut info, &["a.bin"], 100);
+        add_file_entry(&mut info, &[".pad", "16200"], 16200);
+        add_file_entry(&mut info, &["b.bin"], 100);
+        add_file_entry(&mut info, &["c.bin"], 100);
+        info.push(b'e');
+        t_str(&mut info, "name");
+        t_str(&mut info, "Pack");
+        t_str(&mut info, "piece length");
+        t_int(&mut info, 16 * 1024);
+        t_str(&mut info, "pieces");
+        t_str(&mut info, &"p".repeat(40));
+
+        let mut out = Vec::new();
+        out.push(b'd');
+        t_str(&mut out, "announce");
+        t_str(&mut out, "https://src.example/announce?passkey=AAA");
+        t_str(&mut out, "info");
+        out.push(b'd');
+        out.extend_from_slice(&info);
+        out.push(b'e');
+        out.push(b'e');
+        out
+    }
+
     fn temp_tree(files: &[(&str, &[u8])]) -> PathBuf {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -931,6 +996,42 @@ mod tests {
             bencode::file_list(&src),
             "重建分片不能改文件清单"
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rebuild_hashes_pad_files_as_zeros() {
+        assert!(is_pad_path(".pad/16200"));
+        assert!(is_pad_path("Pack/.pad/16200"));
+        assert!(!is_pad_path("Pack/pad.bin"));
+        let root = temp_tree(&[
+            ("Pack/a.bin", &[b'A'; 100]),
+            ("Pack/b.bin", &[b'B'; 100]),
+            ("Pack/c.bin", &[b'C'; 100]),
+        ]);
+        let src = hybrid_pad_torrent();
+        let mut log = |_: &str| {};
+        let out = rewrite_for_target_with_piece_rebuild(
+            &src,
+            "https://tgt.example/announce?passkey=ZZZ",
+            &source_tag_for_site("lajidui"),
+            &root,
+            16 * 1024,
+            10,
+            &mut log,
+        )
+        .expect("含 .pad 的 hybrid 源种也应按全零补位重建分片");
+        let mut expected_data = Vec::new();
+        expected_data.extend_from_slice(&[b'A'; 100]);
+        expected_data.resize(100 + 16200, 0);
+        expected_data.extend_from_slice(&[b'B'; 100]);
+        expected_data.extend_from_slice(&[b'C'; 100]);
+        let mut expected = Vec::new();
+        for chunk in expected_data.chunks(16 * 1024) {
+            expected.extend_from_slice(&Sha1::digest(chunk));
+        }
+        assert_eq!(bencode::pieces(&out.data).unwrap(), expected);
+        assert_eq!(bencode::file_list(&out.data), bencode::file_list(&src));
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — hybrid 种子的 `.pad` 对齐文件支持重建分片（2026-12-17）
+
+- `torrent_rewrite::rewrite_for_target_with_piece_rebuild` 不再拒绝路径含 `.pad` 的文件清单项；`.pad` 不要求磁盘上真实存在，按清单长度用全零字节参与 v1 分片计算。
+- 新增 `rebuild_hashes_pad_files_as_zeros` 单测，覆盖 `.pad` 归类、跨文件边界 pieces 和源文件清单不变；Rust 全量测试 1076 条通过。
+
 ### Fix — 北洋园收尾的 Rust/Python 两套实现对齐并共用样例（2026-12-17）
 
 - `scripts/edit-seed.py` 的 `subtitle_without_main_names` 和 `embed_mediainfo` 改为与 Rust `finalize_tjupt_fields` 同一套输出：保留原分隔符（包括全角 `｜`），旧 MediaInfo 块按同样规则删除，图片标记不区分大小写，MediaInfo 输出精确一致。
