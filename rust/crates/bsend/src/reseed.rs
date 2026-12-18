@@ -55,9 +55,9 @@ mod upload_preview;
 
 use audit::*;
 pub use audit::{
-    analyze_prepared, drill_release, drill_upload_form, drill_upload_form_with_rules,
-    evaluate_publish_gates, evaluate_publish_gates_at, pre_audit_supported, run_pre_audit,
-    AuditDetail, AuditVerdict, FormDrill,
+    analyze_prepared, drill_release, drill_upload_form, drill_upload_form_with_config,
+    drill_upload_form_with_rules, evaluate_publish_gates, evaluate_publish_gates_at,
+    pre_audit_supported, run_pre_audit, AuditDetail, AuditVerdict, FormDrill,
 };
 use form::*;
 pub use form::{
@@ -76,7 +76,7 @@ pub use post::{
 pub use tags::TagDecision;
 use title::{norm_post_title, strip_site_title_badges};
 use upload::*;
-pub use upload::{prepare_upload, submit_upload, upload_release};
+pub use upload::{prepare_upload, prepare_upload_with_config, submit_upload, upload_release};
 
 /// 源页声明的转载权限。源站“禁转”是种子级许可，不是目标站合集规则；
 /// 两者分开判定，避免把“禁转合集”当成普通合集直接放行。

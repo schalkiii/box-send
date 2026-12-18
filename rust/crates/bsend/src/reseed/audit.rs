@@ -128,8 +128,31 @@ pub fn drill_upload_form_with_rules(
     target: &NexusPhp,
     rules: &crate::gates::SiteRules,
 ) -> FormDrill {
+    drill_upload_form_inner(None, target, rules)
+}
+
+/// 带配置的逐站演练：给 `apiKeyStyle=peergo` 的 SPA 站（如肉丝）走只读 JSON
+/// 准备路径，拉会话/权限/分类/facet 来构造字段，仍然不提交种子。
+/// 其他站与不带配置的静态表单演练完全一致。
+pub fn drill_upload_form_with_config(
+    cfg: &Config,
+    target: &NexusPhp,
+    rules: &crate::gates::SiteRules,
+) -> FormDrill {
+    drill_upload_form_inner(Some(cfg), target, rules)
+}
+
+fn drill_upload_form_inner(
+    cfg: Option<&Config>,
+    target: &NexusPhp,
+    rules: &crate::gates::SiteRules,
+) -> FormDrill {
     let info = drill_release();
-    match prepare_upload(target, &info) {
+    let prepared = match cfg {
+        Some(cfg) => prepare_upload_with_config(cfg, target, &info),
+        None => prepare_upload(target, &info),
+    };
+    match prepared {
         Ok(mut prep) => {
             prepare_category_fields(target, &mut prep, &info, rules);
             apply_site_rules(&mut prep, rules, None);

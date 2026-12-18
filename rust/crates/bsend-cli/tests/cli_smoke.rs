@@ -4,6 +4,8 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn bsend() -> Command {
@@ -51,6 +53,81 @@ fn serve_upload_page(body: &'static str) -> (String, std::thread::JoinHandle<()>
         }
     });
     (base, worker)
+}
+
+/// 肉丝 SPA 演练用的只读接口桩：上传页是 SPA 外壳，会话/权限/分类/facet 都回最小合法 JSON。
+fn serve_rousi_spa() -> (String, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock rousi spa");
+    listener.set_nonblocking(true).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_worker = Arc::clone(&stop);
+    let worker = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !stop_worker.load(Ordering::Relaxed) && Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buf[..n]);
+                    let mut request_line = request.lines().next().unwrap_or("").split_whitespace();
+                    let method = request_line.next().unwrap_or("");
+                    let path = request_line.next().unwrap_or("/");
+                    let (status, content_type, body) = if method != "GET" {
+                        (
+                            "405 Method Not Allowed",
+                            "text/plain; charset=utf-8",
+                            "read-only",
+                        )
+                    } else {
+                        let (content_type, body) = match path {
+                            "/upload.php" => (
+                                "text/html; charset=utf-8",
+                                r#"<html><head>
+<link rel="modulepreload" href="/assets/v2/root-DfDCmhtg.js" />
+<script>window.__reactRouterContext={"ssr":false,"isSpaMode":true};</script>
+</head><body><main aria-label="加载中">skeleton</main></body></html>"#,
+                            ),
+                            "/api/v1/session" => (
+                                "application/json",
+                                r#"{"csrf_token":"drill-csrf","user":{"username":"drill","email_verified":true}}"#,
+                            ),
+                            "/api/v1/me/capabilities" => (
+                                "application/json",
+                                r#"{"items":[{"action":"torrent.submit"}]}"#,
+                            ),
+                            "/api/v1/categories" => (
+                                "application/json",
+                                r#"{"items":[{"id":"movies","name":"电影"}]}"#,
+                            ),
+                            "/api/v1/categories/movies/facets" => {
+                                ("application/json", r#"{"items":[]}"#)
+                            }
+                            _ => ("text/plain; charset=utf-8", "not found"),
+                        };
+                        ("200 OK", content_type, body)
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(response.as_bytes()).unwrap();
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() >= deadline {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return,
+            }
+        }
+    });
+    (base, stop, worker)
 }
 
 /// 空 qB：登录、版本、种子列表都给最小合法回包，用来跑 scan/plan/run/prime。
@@ -641,6 +718,107 @@ fn gatecheck_runs_full_cli_against_a_fake_upload_page() {
     let saved = std::fs::read_to_string(dir.join("gatecheck.json")).unwrap();
     assert!(saved.contains(r#""site": "mock""#), "{saved}");
     assert!(saved.contains(r#""G1 发布入口""#), "{saved}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn formcheck_and_gatecheck_drill_rousi_spa_with_config() {
+    let (base, stop, worker) = serve_rousi_spa();
+    let dir = temp_path("rousi-spa-drill");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("boxsend.json");
+    let config_text = serde_json::json!({
+        "dataDir": dir.to_string_lossy(),
+        "downloader": {"url": "http://127.0.0.1:1"},
+        "sourceSites": [{
+            "id": "rousi",
+            "name": "肉丝",
+            "url": format!("{base}/"),
+            "framework": "NexusPHP",
+            "enabled": true,
+            "overrides": {"apiKeyStyle": "peergo", "usesAPIKey": true}
+        }],
+        "assist": {"siteIDs": ["rousi"]}
+    });
+    std::fs::write(&config, config_text.to_string()).unwrap();
+
+    let form = bsend()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "formcheck",
+            "--sites",
+            "rousi",
+        ])
+        .output()
+        .expect("run bsend formcheck");
+    let form_stdout = String::from_utf8_lossy(&form.stdout);
+    assert!(form.status.success(), "{:?}\n{form_stdout}", form);
+    assert!(form_stdout.contains("肉丝接口账号：drill"), "{form_stdout}");
+    assert!(!form_stdout.contains("[spa_api]"), "{form_stdout}");
+    assert!(!form_stdout.contains("只读演练没有带配置"), "{form_stdout}");
+    let form_saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("formcheck.json")).unwrap())
+            .unwrap();
+    let form_row = &form_saved["results"][0];
+    assert_eq!(form_row["site"], "rousi");
+    assert!(form_row["error"].is_null(), "{form_saved}");
+    assert!(
+        form_row["fields"].as_u64().unwrap_or(0) >= 6,
+        "{form_saved}"
+    );
+    assert_eq!(
+        form_row["action"],
+        format!("{base}/api/v1/torrents"),
+        "{form_saved}"
+    );
+
+    let gate = bsend()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "gatecheck",
+            "--sites",
+            "rousi",
+            "--json",
+        ])
+        .output()
+        .expect("run bsend gatecheck");
+    let gate_stdout = String::from_utf8_lossy(&gate.stdout);
+    assert!(gate.status.success(), "{:?}\n{gate_stdout}", gate);
+    let rows: serde_json::Value =
+        serde_json::from_str(&gate_stdout[gate_stdout.find("[\n").unwrap()..]).unwrap();
+    let row = &rows[0];
+    assert_eq!(row["site"], "rousi");
+    assert_ne!(row["verdict"], "error", "{gate_stdout}");
+    let fields = row["fields"].as_array().unwrap();
+    assert!(
+        fields
+            .iter()
+            .any(|pair| pair[0] == "type" && pair[1] == "电影"),
+        "{gate_stdout}"
+    );
+    assert!(
+        fields
+            .iter()
+            .any(|pair| pair[0] == "descr" && pair[1].as_str().unwrap_or("").contains("演练样本")),
+        "{gate_stdout}"
+    );
+    assert!(
+        !row["note"].as_str().unwrap_or("").contains("[spa_api]"),
+        "{gate_stdout}"
+    );
+    assert!(
+        !row["note"]
+            .as_str()
+            .unwrap_or("")
+            .contains("只读演练没有带配置"),
+        "{gate_stdout}"
+    );
+
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
 

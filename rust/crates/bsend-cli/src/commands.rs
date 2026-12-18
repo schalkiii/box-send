@@ -1871,7 +1871,7 @@ pub(super) fn cmd_formcheck(cfg: &Config, sites: Option<Vec<String>>) -> Result<
     let mut facts: Vec<serde_json::Value> = Vec::new();
     for a in &adapters {
         let site_rules = cfg.coverage.rules_for(&a.site_id);
-        let d = bsend::reseed::drill_upload_form_with_rules(a, &site_rules);
+        let d = bsend::reseed::drill_upload_form_with_config(cfg, a, &site_rules);
         let core = d.core_gaps();
         let soft = d.soft_gaps();
         let icon = if d.error.is_some() {
@@ -2862,7 +2862,7 @@ pub(super) fn cmd_autopost(
 }
 
 /// 全站发布检查演练：用演练样本逐站构造上传字段 → 官方预审（有则调，不上传种子）→ 发布检查矩阵。
-/// 全程只 GET 上传页 / POST 官方预审接口，绝不调用 takeupload.php。
+/// 全程只 GET 上传页 / SPA 只读接口、必要时 POST 官方预审接口，绝不调用 takeupload.php 或发种接口。
 #[derive(Debug, serde::Serialize)]
 pub(super) struct GatecheckRow {
     site: String,
@@ -2928,7 +2928,7 @@ pub(super) fn cmd_gatecheck(cfg: &Config, sites: Option<Vec<String>>, as_json: b
     );
     for a in &adapters {
         let site_rules = cfg.coverage.rules_for(&a.site_id);
-        let mut prep = match bsend::reseed::prepare_upload(a, &info) {
+        let mut prep = match bsend::reseed::prepare_upload_with_config(cfg, a, &info) {
             Ok(mut p) => {
                 bsend::reseed::prepare_category_fields(a, &mut p, &info, &site_rules);
                 p

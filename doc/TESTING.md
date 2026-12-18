@@ -87,9 +87,9 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-18 核对）**：本机 `cargo test --workspace` 共 **1079 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
+**当前基线（2026-12-18 核对）**：本机 `cargo test --workspace` 共 **1080 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
 （核心库 924、`coverage_e2e` 60、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
-CLI 49、`cli_smoke` 19、GUI 22）；Python **180 条**；`cargo fmt --all -- --check` 和
+CLI 49、`cli_smoke` 20、GUI 22）；Python **180 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
@@ -116,6 +116,7 @@ CLI 49、`cli_smoke` 19、GUI 22）；Python **180 条**；`cargo fmt --all -- -
 - **自定义下拉**：`ui-dropdown` 的 hidden input + `data-value` 能解析并回填；解析范围只在上传表单块内，导航栏的筛选下拉不会被算成提交字段。
 - **青蛙退审规则**：BDInfo 原盘的音频下拉按标题关键字选（`DTS-HD MA` → 10），标题认不出才回退 `Other`；`AVC` 不再被 `is_bluray_disk` 当成重编码排除，带 BDInfo 的 `Blu-ray AVC` 会勾「原生原盘」，Remux/x264/x265 仍排除；青蛙/novahd 的剧集标题补 `S01` 和年份，并按 `S01` 在年份前排序，满足站点“选了剧集类别标题必须含 S**E**”的检查。重交后详情页还留着旧退审横幅时，回访先剥掉“审核不通过，原因：”等固定前缀，再允许两边按前缀匹配，站点用 `<br>`/`<b>` 截断也能保持“等审核”，不会过了 24 小时又打回；太短的泛化文案不参与前缀匹配。三条规则各有独立回归测试。
 - **gatecheck 共享门禁**：CLI 直接复用 `evaluate_publish_gates`，新增回归测试证明候选区页面在 `gatecheck` 结果里同样出现 `G1 发布入口`，不会再出现“演练看不到、真发才拦”。
+- **肉丝 SPA 只读演练**：`formcheck` / `gatecheck` 通过 `drill_upload_form_with_config` / `prepare_upload_with_config` 给 `apiKeyStyle=peergo` 站点走只读接口准备路径；`cli_smoke` 用只接受 GET 的本地桩同时跑两条命令，断言 `formcheck.json` 提交地址与字段数、`gatecheck --json` 的 `type=电影` 与演练简介，并断言不再出现 `[spa_api]` 或“只读演练没有带配置”。
 - **脚本卫生**：截图清单原子写、上传缓存按天清理且锁串行、仓库卫生测试直接查 Git 索引里的 100755 可执行位。
 
 - **北洋园收尾**：`finalize_tjupt_fields` 的 MediaInfo 前置、旧块清理、副标题去重和数字片名都有回归；`tjupt_gate_sees_finalized_subtitle_and_mediainfo` 证明门禁看最终 `small_descr`/`descr`，不是源页旧值；`edit-seed.py` 的副标题去重、英文名推导、MediaInfo 嵌入和动态 `cname`/`ename`/`district` 读取有 19 条纯函数测试，`chinese_name_from_subtitle` 也已同步“跳过 `--` 前缀和版本方括号”的规则。Rust `tjupt_finalize_matches_shared_python_fixture` 和 Python `MediaInfoEmbedTest.test_matches_rust_shared_fixture` 共读 `rust/crates/bsend/tests/fixtures/tjupt_finalize_cases.json`，锁定副标题保留全角分隔符、大小写图片标签和 MediaInfo 精确输出。**北洋园明确拒发页**：`<h2>错误！</h2>` 后写“系统检测到以下禁止发布的内容…规则编号：N”时由 `site_error_page_detail` 识别为 `站点拒绝：…`；`h2_error_page_is_site_rejection_not_unknown` 证明它不再落“未识别/未确认”，也不会进入 `posted_unresolved` 的站内核对路径。**候选链路三处回归**：`tjupt_keeps_mediainfo_block_even_when_form_has_technical_info` 证明上传页有 `technical_info` 独立栏时不会把简介里的 `[mediainfo]` 剪成只剩图片；`first_image_pos_is_absolute_when_multiple_images_exist` 证明多图时第二张图的相对偏移不会冒充第一张图位置；`category_rule_cname_skips_release_tag_bracket_for_series` 证明 `国产剧--伪装者[无台标完整版 全41集1080P]` 落 `cname=伪装者`，不把版本说明当片名。2026-12-09《伪装者》候选 [656010](https://www.tjupt.org/details.php?id=656010) 用这三条通过预检。
@@ -148,7 +149,7 @@ CLI 49、`cli_smoke` 19、GUI 22）；Python **180 条**；`cargo fmt --all -- -
 ## 6. 当前缺口
 
 - `qbittorrent.rs`：全量列表已走 `all_torrents()` 分页，50,001 条假服务端用例覆盖；多条「校验中」格子的收尾由 `e2e_collect_verifying_checks_each_hash_tracker_status` 覆盖，3 条不同 hash 各自查 qB 并分别验证 `tracker 已回包 / 还没回包 / 报错` 的备注与请求次数。4 万条规模下不做全量 tracker 查询，只在收尾和做种核验时按 hash 查。
-- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 49 + `cli_smoke.rs` 19 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置、`preflight` 缺配置五条退出路径，以及本地假上传页跑完整 `gatecheck --json`（真实配置加载、构造字段、落 `gatecheck.json`）、`audit` 候选统计输出、`sites` 的 JSON/Markdown/人读三种输出、`stats` 的候选排除、`cookies` 的过期/鉴权/缺失站点、`report` 的空索引提示和单条内容报表/JSON；真实站点网络命令仍缺。
+- `bsend-cli`：`cmd_status`、`cmd_report`、`cmd_audit`、`cmd_autopost`、`cmd_pull`、`cmd_inbox`、`cmd_followup` 的命令处理已拆到 `commands.rs`；CLI 单测 49 + `cli_smoke.rs` 20 条。集成冒烟覆盖版本号、缺配置、坏配置、`stats` 缺配置、`preflight` 缺配置五条退出路径，以及本地假上传页跑完整 `gatecheck --json`（真实配置加载、构造字段、落 `gatecheck.json`）、本地只读接口桩跑完整 `formcheck`/`gatecheck` 肉丝 SPA 演练、`audit` 候选统计输出、`sites` 的 JSON/Markdown/人读三种输出、`stats` 的候选排除、`cookies` 的过期/鉴权/缺失站点、`report` 的空索引提示和单条内容报表/JSON；真实站点网络命令仍缺。
 - `bsend-gui`：状态文案、审核配色、配置路径、审阅凭据、结果映射、坏索引快照和 Cookie 文件保护已有 22 条纯状态/文件测试；真实窗口渲染与按钮可用性仍没有自动化。
 - `kimi.rs`：`fetch_search_html` 已覆盖“整页列表被当结果页”“验证码页”“后台标签页”“导航超时但结果页已打开”四种回包；`cargo test -p bsend kimi` 9 条通过。仍缺 `prepare_search_page` 在空会话里新建标签页的真实浏览器回放，不能把假服务测试当成浏览器流程已全覆盖。
 - `coverage_e2e.rs`：审核状态链路已覆盖上传被拦截、候选入口、回访的“未审 / 审核不通过 / 站上已找不到”，以及审核通过后下载站点种子并挂回 qB；仍缺的是其他业务分支，不是审核状态本身。

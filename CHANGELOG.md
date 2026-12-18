@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feature — formcheck/gatecheck 对肉丝 SPA 走带配置的只读演练（2026-12-18）
+
+- `bsend formcheck` 与 `bsend gatecheck` 改用带配置的演练入口：`apiKeyStyle=peergo` 的站点（如肉丝）先读 SPA 会话、`torrent.submit` 权限、分类与 facet，再构造字段并跑门禁；只 GET 只读接口，绝不提交种子。其他静态表单站行为不变。
+- 新增 `reseed::drill_upload_form_with_config` 并公开 `reseed::prepare_upload_with_config` 供 CLI 调用；原来不带配置的 `drill_upload_form` / `drill_upload_form_with_rules` 保持兼容。
+- 新增 `cli_smoke` 端到端测试 `formcheck_and_gatecheck_drill_rousi_spa_with_config`：本地接口桩只接受 GET，校验 `formcheck.json` 的接口提交地址与字段数、`gatecheck --json` 的 `type=电影` 和演练简介，并断言 `[spa_api]` 与“只读演练没有带配置”不再出现。Rust 全量测试 1080 条通过。
+
 ### Fix — 肉丝 SPA 只读演练提示不再误称转种流水线未接（2026-12-18）
 
 - `gate_error_message` 对肉丝 `SpaApi` 的提示改为说明只读演练未带配置所以拿不到静态表单，实际转种和 `preflight` 在配置 `apiKeyStyle=peergo` 后走 JSON 接口；单独入口 `bsend upload-api --site rousi ...` 仍可用。
