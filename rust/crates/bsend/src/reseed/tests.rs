@@ -5611,7 +5611,7 @@ fn gate_messages_name_the_blocker_not_missing_form() {
     assert!(
         spa.contains("[spa_api]")
             && spa.contains("upload-api")
-            && spa.contains("只读演练没有带配置")
+            && spa.contains("当前演练没有配置 apiKeyStyle=peergo")
     );
 
     let perm = gate_error_message(
@@ -5674,7 +5674,7 @@ fn rousi_spa_message_distinguishes_static_drill_from_supported_pipeline() {
     )
     .unwrap();
     assert!(rousi.starts_with("[spa_api]"));
-    assert!(rousi.contains("只读演练没有带配置"));
+    assert!(rousi.contains("当前演练没有配置 apiKeyStyle=peergo"));
     assert!(rousi.contains("apiKeyStyle=peergo"));
     assert!(rousi.contains("JSON 接口"));
     assert!(rousi.contains("upload-api"));

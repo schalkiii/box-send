@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fix — 未配置 peergo 的肉丝 SPA 演练明确提示并补请求边界测试（2026-12-18）
+
+- `gate_error_message` 对肉丝 SPA 的阻塞提示改为“当前演练没有配置 apiKeyStyle=peergo”，不再把传了配置但 `apiKeyStyle` 不是 `peergo` 的情况说成没带配置。
+- `cli_smoke` 的本地接口桩改为记录每次请求的方法和路径；现有带配置演练用例新增断言：没有任何 POST，且请求覆盖 `/api/v1/session`、`/api/v1/me/capabilities`、`/api/v1/categories`、`/api/v1/categories/movies/facets` 与 `/upload.php`。
+- 新增 `rousi_spa_without_peergo_stays_blocked_without_api_requests`：分别覆盖未配置 `overrides`、只配 `usesAPIKey`、配了其他 `apiKeyStyle`，断言 `formcheck` / `gatecheck` 仍返回 `[spa_api]` 阻塞，且每个命令只各发一次 `GET /upload.php`，不请求任何 SPA 接口。
+
 ### Feature — formcheck/gatecheck 对肉丝 SPA 走带配置的只读演练（2026-12-18）
 
 - `bsend formcheck` 与 `bsend gatecheck` 改用带配置的演练入口：`apiKeyStyle=peergo` 的站点（如肉丝）先读 SPA 会话、`torrent.submit` 权限、分类与 facet，再构造字段并跑门禁；只 GET 只读接口，绝不提交种子。其他静态表单站行为不变。

@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn bsend() -> Command {
@@ -56,12 +56,22 @@ fn serve_upload_page(body: &'static str) -> (String, std::thread::JoinHandle<()>
 }
 
 /// 肉丝 SPA 演练用的只读接口桩：上传页是 SPA 外壳，会话/权限/分类/facet 都回最小合法 JSON。
-fn serve_rousi_spa() -> (String, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+/// 返回的请求日志按顺序记录 `方法 路径`，供测试确认没有打到不该走的接口。
+type SpaRequests = Arc<Mutex<Vec<String>>>;
+
+fn serve_rousi_spa() -> (
+    String,
+    Arc<AtomicBool>,
+    SpaRequests,
+    std::thread::JoinHandle<()>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock rousi spa");
     listener.set_nonblocking(true).unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let stop = Arc::new(AtomicBool::new(false));
     let stop_worker = Arc::clone(&stop);
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let requests_worker = Arc::clone(&requests);
     let worker = std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(60);
         while !stop_worker.load(Ordering::Relaxed) && Instant::now() < deadline {
@@ -77,6 +87,10 @@ fn serve_rousi_spa() -> (String, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                     let mut request_line = request.lines().next().unwrap_or("").split_whitespace();
                     let method = request_line.next().unwrap_or("");
                     let path = request_line.next().unwrap_or("/");
+                    requests_worker
+                        .lock()
+                        .unwrap()
+                        .push(format!("{method} {path}"));
                     let (status, content_type, body) = if method != "GET" {
                         (
                             "405 Method Not Allowed",
@@ -127,7 +141,7 @@ fn serve_rousi_spa() -> (String, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
             }
         }
     });
-    (base, stop, worker)
+    (base, stop, requests, worker)
 }
 
 /// 空 qB：登录、版本、种子列表都给最小合法回包，用来跑 scan/plan/run/prime。
@@ -723,7 +737,7 @@ fn gatecheck_runs_full_cli_against_a_fake_upload_page() {
 
 #[test]
 fn formcheck_and_gatecheck_drill_rousi_spa_with_config() {
-    let (base, stop, worker) = serve_rousi_spa();
+    let (base, stop, requests, worker) = serve_rousi_spa();
     let dir = temp_path("rousi-spa-drill");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -757,7 +771,10 @@ fn formcheck_and_gatecheck_drill_rousi_spa_with_config() {
     assert!(form.status.success(), "{:?}\n{form_stdout}", form);
     assert!(form_stdout.contains("肉丝接口账号：drill"), "{form_stdout}");
     assert!(!form_stdout.contains("[spa_api]"), "{form_stdout}");
-    assert!(!form_stdout.contains("只读演练没有带配置"), "{form_stdout}");
+    assert!(
+        !form_stdout.contains("当前演练没有配置 apiKeyStyle=peergo"),
+        "{form_stdout}"
+    );
     let form_saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("formcheck.json")).unwrap())
             .unwrap();
@@ -813,9 +830,142 @@ fn formcheck_and_gatecheck_drill_rousi_spa_with_config() {
         !row["note"]
             .as_str()
             .unwrap_or("")
-            .contains("只读演练没有带配置"),
+            .contains("当前演练没有配置 apiKeyStyle=peergo"),
         "{gate_stdout}"
     );
+    let seen = requests.lock().unwrap().clone();
+    assert!(seen.iter().all(|r| !r.starts_with("POST ")), "{seen:?}");
+    for expected in [
+        "GET /upload.php",
+        "GET /api/v1/session",
+        "GET /api/v1/me/capabilities",
+        "GET /api/v1/categories",
+        "GET /api/v1/categories/movies/facets",
+    ] {
+        assert!(
+            seen.iter().any(|r| r == expected),
+            "missing {expected}: {seen:?}"
+        );
+    }
+
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rousi_spa_without_peergo_stays_blocked_without_api_requests() {
+    let (base, stop, requests, worker) = serve_rousi_spa();
+    let dir = temp_path("rousi-spa-no-peergo");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("boxsend.json");
+    let cases = [
+        ("missing", None),
+        (
+            "uses-key-only",
+            Some(serde_json::json!({"usesAPIKey": true})),
+        ),
+        (
+            "other-style",
+            Some(serde_json::json!({"apiKeyStyle": "legacy", "usesAPIKey": true})),
+        ),
+    ];
+    for (name, overrides) in cases {
+        requests.lock().unwrap().clear();
+        let mut site = serde_json::json!({
+            "id": "rousi",
+            "name": "肉丝",
+            "url": format!("{base}/"),
+            "framework": "NexusPHP",
+            "enabled": true
+        });
+        if let Some(overrides) = overrides {
+            site["overrides"] = overrides;
+        }
+        let config_text = serde_json::json!({
+            "dataDir": dir.to_string_lossy(),
+            "downloader": {"url": "http://127.0.0.1:1"},
+            "sourceSites": [site],
+            "assist": {"siteIDs": ["rousi"]}
+        });
+        std::fs::write(&config, config_text.to_string()).unwrap();
+
+        let form = bsend()
+            .args([
+                "--config",
+                config.to_str().unwrap(),
+                "formcheck",
+                "--sites",
+                "rousi",
+            ])
+            .output()
+            .expect("run bsend formcheck");
+        let form_stdout = String::from_utf8_lossy(&form.stdout);
+        assert!(form.status.success(), "{name}: {:?}\n{form_stdout}", form);
+        assert!(form_stdout.contains("[spa_api]"), "{name}: {form_stdout}");
+        assert!(
+            form_stdout.contains("当前演练没有配置 apiKeyStyle=peergo"),
+            "{name}: {form_stdout}"
+        );
+        let form_saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("formcheck.json")).unwrap())
+                .unwrap();
+        let form_row = &form_saved["results"][0];
+        assert_eq!(form_row["site"], "rousi", "{name}: {form_saved}");
+        assert_eq!(form_row["verdict"], "fail", "{name}: {form_saved}");
+        assert_eq!(form_row["errorKind"], "spa_api", "{name}: {form_saved}");
+        assert_eq!(form_row["fields"], 0, "{name}: {form_saved}");
+        assert!(
+            form_row["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("[spa_api]"),
+            "{name}: {form_saved}"
+        );
+
+        let gate = bsend()
+            .args([
+                "--config",
+                config.to_str().unwrap(),
+                "gatecheck",
+                "--sites",
+                "rousi",
+                "--json",
+            ])
+            .output()
+            .expect("run bsend gatecheck");
+        let gate_stdout = String::from_utf8_lossy(&gate.stdout);
+        assert!(gate.status.success(), "{name}: {:?}\n{gate_stdout}", gate);
+        let rows: serde_json::Value =
+            serde_json::from_str(&gate_stdout[gate_stdout.find("[\n").unwrap()..]).unwrap();
+        let row = &rows[0];
+        assert_eq!(row["site"], "rousi", "{name}: {gate_stdout}");
+        assert_eq!(row["verdict"], "error", "{name}: {gate_stdout}");
+        assert!(
+            row["note"].as_str().unwrap_or("").contains("[spa_api]"),
+            "{name}: {gate_stdout}"
+        );
+        assert!(
+            row["note"]
+                .as_str()
+                .unwrap_or("")
+                .contains("当前演练没有配置 apiKeyStyle=peergo"),
+            "{name}: {gate_stdout}"
+        );
+        assert_eq!(
+            row["fields"].as_array().map(Vec::len),
+            Some(0),
+            "{name}: {gate_stdout}"
+        );
+
+        let seen = requests.lock().unwrap().clone();
+        assert_eq!(seen.len(), 2, "{name}: {seen:?}");
+        assert!(
+            seen.iter().all(|r| r == "GET /upload.php"),
+            "{name}: unexpected requests {seen:?}"
+        );
+    }
 
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
