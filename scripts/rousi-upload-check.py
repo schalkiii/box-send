@@ -201,6 +201,13 @@ def api_get(session: requests.Session, path: str) -> Any:
     return response.json()
 
 
+def api_items(payload: Any) -> list[Any]:
+    if isinstance(payload, dict):
+        items = payload.get("items", [])
+        return items if isinstance(items, list) else []
+    return payload if isinstance(payload, list) else []
+
+
 def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     warnings: list[str] = []
     session = requests.Session()
@@ -219,7 +226,7 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
         raise RuntimeError("会话没有返回 csrf_token；登录态可能已失效")
     user = session_info.get("user") or {}
 
-    capabilities = api_get(session, "/api/v1/me/capabilities").get("items", [])
+    capabilities = api_items(api_get(session, "/api/v1/me/capabilities"))
     actions = {item.get("action") for item in capabilities if isinstance(item, dict)}
     can_submit = "torrent.submit" in actions
     if not can_submit:
@@ -227,21 +234,11 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     if not user.get("email_verified", False):
         warnings.append("当前账号邮箱未验证")
 
-    categories_payload = api_get(session, "/api/v1/categories")
-    categories = (
-        categories_payload.get("items", [])
-        if isinstance(categories_payload, dict)
-        else categories_payload
-    )
+    categories = api_items(api_get(session, "/api/v1/categories"))
     category_ids = {item.get("id") for item in categories if isinstance(item, dict)}
     if args.category not in category_ids:
         raise RuntimeError(f"分类 {args.category!r} 不在肉丝分类里：{sorted(category_ids)}")
-    facets_payload = api_get(session, f"/api/v1/categories/{args.category}/facets")
-    facets = (
-        facets_payload.get("items", [])
-        if isinstance(facets_payload, dict)
-        else facets_payload
-    )
+    facets = api_items(api_get(session, f"/api/v1/categories/{args.category}/facets"))
     required_facets = [
         item.get("id") for item in facets if isinstance(item, dict) and item.get("required")
     ]

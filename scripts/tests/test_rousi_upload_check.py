@@ -221,7 +221,7 @@ class BuildPlanTests(unittest.TestCase):
                     "csrf_token": "top-secret-csrf",
                     "user": {"username": "drill", "email_verified": False},
                 },
-                f"{base}/api/v1/me/capabilities": {"items": []},
+                f"{base}/api/v1/me/capabilities": [],
                 f"{base}/api/v1/categories": [{"id": "movies", "name": "电影"}],
                 f"{base}/api/v1/categories/movies/facets": [
                     {"id": "source", "required": True}

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Code quality — 肉丝上传接口只读检查统一 `api_items` 解析（2026-12-18）
+
+- `scripts/rousi-upload-check.py` 新增 `api_items`，`capabilities`、`categories`、`facets` 三处回包都统一兼容 `{"items": [...]}` 与裸列表，和 Rust `sites/peergo.rs` 的 `items()` 行为一致；原先缺权限分支的裸列表回包会抛 `AttributeError`。
+
 ### Fix — 肉丝上传接口只读检查脚本正确读取 items 包装并补规划测试（2026-12-18）
 
 - `scripts/rousi-upload-check.py` 的 `build_plan` 原来把 `/api/v1/categories` 和分类 `facets` 回包当成裸列表遍历；接口实际返回 `{"items": [...]}`，会导致分类集合为空、直接报“分类不在肉丝分类里”。现在与 Rust 的 PeerGo 客户端一致，先取 `items`，兼容旧的裸列表回包。
