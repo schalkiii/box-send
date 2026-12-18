@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import struct
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "rousi-upload-check.py"
 SPEC = importlib.util.spec_from_file_location("rousi_upload_check", MODULE_PATH)
@@ -119,6 +122,133 @@ class TextFieldTests(unittest.TestCase):
 
     def test_normal_value_passes(self):
         self.assertEqual(MODULE.check_text_field("title", "演示", 4 * 1024 * 1024), [])
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.payload
+
+
+class FakeSession:
+    """只实现 requests.Session 在本脚本里会用到的方法，并记录请求地址。"""
+
+    def __init__(self, responses):
+        self.headers = {}
+        self.cookies = {}
+        self.responses = responses
+        self.gets = []
+
+    def get(self, url, timeout=None):
+        self.gets.append(url)
+        payload = self.responses[url]
+        if isinstance(payload, Exception):
+            raise payload
+        return FakeResponse(payload)
+
+
+def plan_args(**overrides):
+    values = {
+        "category": "movies",
+        "torrent": "",
+        "screenshot": [],
+        "title": "演练标题",
+        "subtitle": "演练副标题",
+        "description_file": "",
+        "media_info_file": "",
+        "facet": [],
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+class BuildPlanTests(unittest.TestCase):
+    def run_plan(self, responses, args=None):
+        base = MODULE.BASE_URL
+        full = {
+            f"{base}/api/v1/session": {
+                "csrf_token": "top-secret-csrf",
+                "user": {"username": "drill", "email_verified": True},
+            },
+            f"{base}/api/v1/me/capabilities": {
+                "items": [{"action": "torrent.submit"}]
+            },
+            f"{base}/api/v1/categories": {
+                "items": [{"id": "movies", "name": "电影"}]
+            },
+            f"{base}/api/v1/categories/movies/facets": {"items": []},
+        }
+        full.update(responses)
+        session = FakeSession(full)
+        with mock.patch.object(MODULE.requests, "Session", return_value=session), mock.patch.object(
+            MODULE, "load_cookies", return_value={"session": "secret-cookie"}
+        ):
+            result = MODULE.build_plan(args or plan_args())
+        return result, session
+
+    def test_preview_never_prints_csrf_or_posts(self):
+        (plan, warnings), session = self.run_plan(
+            {
+                f"{MODULE.BASE_URL}/api/v1/categories/movies/facets": {
+                    "items": [{"id": "genre", "required": True}]
+                }
+            },
+            plan_args(facet=["genre=action"]),
+        )
+        self.assertFalse(plan["post"])
+        self.assertTrue(plan["session"]["csrf_present"])
+        self.assertEqual(plan["session"]["user"], "drill")
+        self.assertEqual(plan["fields"]["facet_selections"], '{"genre": ["action"]}')
+        self.assertNotIn("top-secret-csrf", json.dumps(plan, ensure_ascii=False))
+        self.assertTrue(all(url.startswith(MODULE.BASE_URL + "/api/v1/") for url in session.gets))
+        self.assertNotIn(
+            f"{MODULE.BASE_URL}/api/v1/categories/movies/facets",
+            session.gets[:3],
+        )
+        self.assertIn("还没有选择 .torrent", " ".join(warnings))
+        self.assertIn("至少需要 1 张截图", " ".join(warnings))
+
+    def test_missing_capability_email_verification_and_required_facet_warn(self):
+        base = MODULE.BASE_URL
+        (plan, warnings), _ = self.run_plan(
+            {
+                f"{base}/api/v1/session": {
+                    "csrf_token": "top-secret-csrf",
+                    "user": {"username": "drill", "email_verified": False},
+                },
+                f"{base}/api/v1/me/capabilities": {"items": []},
+                f"{base}/api/v1/categories": [{"id": "movies", "name": "电影"}],
+                f"{base}/api/v1/categories/movies/facets": [
+                    {"id": "source", "required": True}
+                ],
+            }
+        )
+        text = " ".join(warnings)
+        self.assertIn("没有 torrent.submit 权限", text)
+        self.assertIn("邮箱未验证", text)
+        self.assertIn("必填分类字段还没选：source", text)
+        self.assertFalse(plan["capabilities"]["torrent.submit"])
+        self.assertEqual(plan["required_facets"], ["source"])
+
+    def test_missing_csrf_and_unknown_category_fail_before_using_bad_data(self):
+        with self.assertRaisesRegex(RuntimeError, "csrf_token"):
+            self.run_plan(
+                {
+                    f"{MODULE.BASE_URL}/api/v1/session": {
+                        "user": {"username": "drill"}
+                    }
+                }
+            )
+        with self.assertRaisesRegex(RuntimeError, "不在肉丝分类里"):
+            self.run_plan(
+                {},
+                plan_args(category="unknown"),
+            )
 
 
 if __name__ == "__main__":

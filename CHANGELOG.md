@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 肉丝上传接口只读检查脚本正确读取 items 包装并补规划测试（2026-12-18）
+
+- `scripts/rousi-upload-check.py` 的 `build_plan` 原来把 `/api/v1/categories` 和分类 `facets` 回包当成裸列表遍历；接口实际返回 `{"items": [...]}`，会导致分类集合为空、直接报“分类不在肉丝分类里”。现在与 Rust 的 PeerGo 客户端一致，先取 `items`，兼容旧的裸列表回包。
+- `scripts/tests/test_rousi_upload_check.py` 新增 `BuildPlanTests`：用本地假 Session 验证正常预览只发 GET、`post=false`、输出不含 CSRF 令牌且载荷带上 `facet_selections`；缺 `torrent.submit` 权限、邮箱未验证、必填分类字段未选都会告警；缺 `csrf_token` 和未知分类直接报错。Python 维护脚本测试从 180 条增至 183 条。
+
 ### Fix — 未配置 peergo 的肉丝 SPA 演练明确提示并补请求边界测试（2026-12-18）
 
 - `gate_error_message` 对肉丝 SPA 的阻塞提示改为“当前演练没有配置 apiKeyStyle=peergo”，不再把传了配置但 `apiKeyStyle` 不是 `peergo` 的情况说成没带配置。

@@ -227,11 +227,21 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     if not user.get("email_verified", False):
         warnings.append("当前账号邮箱未验证")
 
-    categories = api_get(session, "/api/v1/categories")
+    categories_payload = api_get(session, "/api/v1/categories")
+    categories = (
+        categories_payload.get("items", [])
+        if isinstance(categories_payload, dict)
+        else categories_payload
+    )
     category_ids = {item.get("id") for item in categories if isinstance(item, dict)}
     if args.category not in category_ids:
         raise RuntimeError(f"分类 {args.category!r} 不在肉丝分类里：{sorted(category_ids)}")
-    facets = api_get(session, f"/api/v1/categories/{args.category}/facets")
+    facets_payload = api_get(session, f"/api/v1/categories/{args.category}/facets")
+    facets = (
+        facets_payload.get("items", [])
+        if isinstance(facets_payload, dict)
+        else facets_payload
+    )
     required_facets = [
         item.get("id") for item in facets if isinstance(item, dict) and item.get("required")
     ]
