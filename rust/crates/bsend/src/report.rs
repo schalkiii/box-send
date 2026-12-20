@@ -187,6 +187,45 @@ impl CoverageReport {
                 .then_with(|| a.0.cmp(b.0))
         });
 
+        // Two qB torrents with the same file manifest can land on different keys
+        // (`m:digest` for the first, `h:<hash>` for a later duplicate). Their coverage
+        // cells are stored separately, but a target site already covered by either
+        // copy means the content is not a gap. Treat same-manifest entries as one
+        // group when deciding whether a site still needs a draft.
+        let mut same_manifest: HashMap<&str, Vec<&String>> = HashMap::new();
+        for (key, entry) in &index.contents {
+            if !entry.manifest_digest.is_empty() {
+                same_manifest
+                    .entry(entry.manifest_digest.as_str())
+                    .or_default()
+                    .push(key);
+            }
+        }
+        let draft_blocked = |status: CoverageStatus| {
+            if status == CoverageStatus::PendingOffers && include_pending_offers {
+                return false;
+            }
+            matches!(
+                status,
+                CoverageStatus::PendingOffers
+                    | CoverageStatus::Seeding
+                    | CoverageStatus::Assisted
+                    | CoverageStatus::Reseeded
+                    | CoverageStatus::Skipped
+                    | CoverageStatus::Rejected
+                    | CoverageStatus::SameHashSkip
+                    | CoverageStatus::Verifying
+                    // 目标站已有同片其他版本：再排一次只会重复撞版本
+                    | CoverageStatus::OtherVersion
+                    // 候选已提交：等站点审核，不能再排普通草稿或候选
+                    | CoverageStatus::CandidatePending
+                    // 等站点审核 / 审核没过 / 站上已找不到：种子在站上（或曾经在），
+                    // 再排一次就是重复上传；等回访收尾，由人决定要不要重发。
+                    | CoverageStatus::PendingReview
+                    | CoverageStatus::ReviewRejected
+                    | CoverageStatus::GoneFromSite
+            )
+        };
         let mut drafts = Vec::new();
         let mut per_site: HashMap<String, usize> = HashMap::new();
         for (key, entry) in candidates {
@@ -196,7 +235,24 @@ impl CoverageReport {
                 continue;
             };
             let src_site = src.site_id.as_str();
-            let hosts = live_hosts.get(key).map(|v| v.as_slice()).unwrap_or(&[]);
+            let members: Vec<&String> = same_manifest
+                .get(entry.manifest_digest.as_str())
+                .cloned()
+                .unwrap_or_else(|| vec![key]);
+            let mut hosts: Vec<&str> = Vec::new();
+            let mut covered_on: HashSet<&str> = HashSet::new();
+            for member in members {
+                if let Some(h) = live_hosts.get(member) {
+                    hosts.extend(h.iter().map(String::as_str));
+                }
+                if let Some(me) = index.contents.get(member) {
+                    for (site_id, cell) in &me.coverage {
+                        if draft_blocked(cell.status) {
+                            covered_on.insert(site_id.as_str());
+                        }
+                    }
+                }
+            }
             for site in sites {
                 if !allowed.contains(&site.id) || site.id == src_site {
                     continue;
@@ -204,32 +260,8 @@ impl CoverageReport {
                 if hosts.iter().any(|h| site.matches_tracker(h)) {
                     continue;
                 }
-                if let Some(cell) = entry.coverage.get(&site.id) {
-                    if cell.status == CoverageStatus::PendingOffers && !include_pending_offers {
-                        continue;
-                    }
-                    if matches!(
-                        cell.status,
-                        CoverageStatus::Seeding
-                            | CoverageStatus::Assisted
-                            | CoverageStatus::Reseeded
-                            | CoverageStatus::Skipped
-                            | CoverageStatus::Rejected
-                            | CoverageStatus::SameHashSkip
-                            | CoverageStatus::Verifying
-                            // 目标站已有同片其他版本：再排一次只会重复撞版本
-                            | CoverageStatus::OtherVersion
-                            // 站点要人走候选入口：普通发种不再排（避免重复撞规则），
-                            // 但显式候选模式（include_pending_offers）允许选中提交候选
-                            | CoverageStatus::CandidatePending
-                            // 等站点审核 / 审核没过 / 站上已找不到：种子在站上（或曾经在），
-                            // 再排一次就是重复上传；等回访收尾，由人决定要不要重发。
-                            | CoverageStatus::PendingReview
-                            | CoverageStatus::ReviewRejected
-                            | CoverageStatus::GoneFromSite
-                    ) {
-                        continue;
-                    }
+                if covered_on.contains(site.id.as_str()) {
+                    continue;
                 }
                 let used = per_site.entry(site.id.clone()).or_insert(0);
                 let limit = per_site_limit.get(&site.id).copied().unwrap_or(usize::MAX);
@@ -1149,6 +1181,78 @@ mod tests {
             "b 已在做种，只应保留 a 的缺口"
         );
         assert_eq!(r.drafts[0].target_site, "a");
+    }
+
+    #[test]
+    fn qb_gap_drafts_skip_sites_covered_on_same_manifest_twin() {
+        let mut idx = ContentIndex::in_memory();
+        let entry = |name: &str, digest: &str, source: bool| crate::index::ContentEntry {
+            name: name.into(),
+            total_size: 100,
+            file_count: 1,
+            manifest_digest: digest.into(),
+            torrents: BTreeMap::new(),
+            tracker_hosts: vec![],
+            first_seen: 0,
+            gone_since: None,
+            coverage: BTreeMap::new(),
+            source: source.then(|| crate::index::SourceRecord {
+                site_id: "src".into(),
+                detail_url: "https://src.example/details.php?id=1".into(),
+                resolved_at: 1,
+                miss_at: None,
+            }),
+            forbid_reseed: false,
+        };
+        idx.contents
+            .insert("m:d".into(), entry("Show.1080p", "d", true));
+        let mut twin = entry("Show.1080p", "d", false);
+        twin.coverage.insert(
+            "a".into(),
+            crate::index::SiteCoverage {
+                status: CoverageStatus::Reseeded,
+                at: 1,
+                url: Some("https://a.example/details.php?id=1".into()),
+                note: None,
+                verify_hash: None,
+                last_seed_check: None,
+                last_review_check: None,
+                review_fixed_at: None,
+                review_fixed_reason: None,
+            },
+        );
+        idx.contents.insert("h:twin".into(), twin);
+        let sites = vec![
+            site("a", "甲"),
+            site("b", "乙"),
+            site("c", "丙"),
+            site("src", "源"),
+        ];
+        let allowed: HashSet<String> = ["a", "b", "c", "src"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let live = vec![LocalTorrent {
+            hash: "twin".into(),
+            hash_v2: None,
+            name: "Show.1080p".into(),
+            save_path: "/data".into(),
+            category: None,
+            tags: vec![],
+            total_size: 100,
+            progress: 1.0,
+            tracker_hosts: vec!["b.example".into()],
+            added_on: 0,
+        }];
+        let mut r = CoverageReport::build(&idx, &sites, 10, 1, "x");
+        let limits = HashMap::new();
+        assert_eq!(
+            r.derive_qb_gap_drafts(&idx, &sites, &allowed, &live, &limits),
+            1,
+            "a 已由同清单条目发布、b 的 tracker 已在同清单条目里，只剩 c 是缺口"
+        );
+        assert_eq!(r.drafts[0].target_site, "c");
+        assert_eq!(r.drafts[0].content_key, "m:d");
     }
 
     #[test]

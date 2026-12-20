@@ -124,6 +124,7 @@
 
 ## 3. 代码和工程待处理
 
+- **同一清单拆成两个内容键时会重复排草稿**：2026-12-20 查清《伪装者》同时落在 `m:6670376785b4a878`（LongPT 51992）和 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`（gtk 57036），两键的 `manifestDigest` 相同但覆盖记录分开存，旧逻辑只查当前键导致已发过的站又出草稿。`report.rs` 的 `rebuild_qb_gap_drafts` 已按 `manifest_digest` 汇总同清单兄弟条目的 tracker 和覆盖状态，并加单测 `qb_gap_drafts_skip_sites_covered_on_same_manifest_twin`；本轮提交后由 CI 编译校验，确认通过后再重编 release 替换旧二进制。
 - **站点候选填表按站接入**：青蛙 `offers.php` 候选（2026-12-20）和北洋园 `isoffer=1`、`waitcheck`（audiences 等）已有受控候选路径；其他 NexusPHP 站如果也回 `torrent_too_large` 要求走 `offers.php`，还没有通用字段映射，需要逐站接入并用 `--candidate --yes` 验证。GUI 仍只展示候选状态。
 - **发布窗口已代码级拦截，账号权限仍要人工看**：gtk、LongPT、樱花统一按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口`，窗口外真发、预检和候选提交都阻断；账号等级、站点临时公告和窗口规则变更仍要 preflight 人工核对。
 - **v2-only 已补 `file tree` 解析，hybrid `.pad` 重建按规则收口**：v2-only 现在能读出文件清单和总大小，不再只靠名字；v2-only 没有 v1 `pieces`，分片比对仍会转人工。hybrid 的 `.pad` 对齐文件在重建分片时按清单长度用全零补位，不再直接拒绝；2026-12-18 用户明确不再安排 116GB 级整条回放自检，改用单测覆盖 `.pad` 规则，加真实 8 MiB 重建被站点接受作为链路证据。

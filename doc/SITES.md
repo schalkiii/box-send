@@ -1125,11 +1125,20 @@ LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.o
 | 樱花 yinghua | [129134](https://pt.yinghuapt.top/details.php?id=129134)《迷失 S01-S06 Lost》 | 已发布，做种待确认 | 源 carpt 1328，108.31 GB、134 个文件；源种 27,728 片超过樱花 24,576 片上限，按 8 MiB 重建为 13,864 片（297,354 字节）后一次提交成功。构造 hash `b00905322d389c6985d6a2d2d758f61258f5a7da`，站点改写目标 hash `981957b36f0a047e9f7f162733abf136f2f15ed6`；pieces 和文件清单一致后挂回 qB，校验 100%；页面作者 Schalkiii，108.31 GB，TV Series / Encode / Other / 1080p / Other，标签「英字、完结、杜比、中字」；页面无“未审”标记，当前 0 做种者 / 1 下载者，覆盖 `published_checking_seed` |
 | gtk | 草稿 #1《广告狂人》 | 不提交 | 站内已有 [4183](https://pt.gtkpw.xyz/details.php?id=4183)，此前核对分片和文件清单对不上，按判重阻断、不重投 |
 | LongPT | 草稿 #1《伪装者》 | 不提交 | 本地旧记录命中 [51992](https://longpt.org/details.php?id=51992)，不重投 |
-| 樱花 yinghua | 草稿《知否》4K 60fps H.265 | 不提交 | 上传页没有 4K 档和 H.265 档，被 `G2 质量档` 门禁拦住 |
+| 樱花 yinghua | 草稿《知否》4K 60fps H.265 | 当时不提交 | 上传页没有 4K 档和 H.265 档，被 `G2 质量档` 门禁拦住；后按用户指示以 1080p + Other 在 2.49 补发 [129137](https://pt.yinghuapt.top/details.php?id=129137) |
 
 **qB 5.3.0 中途断开与重跑**：第一次提交樱花《迷失》在 108.3 GiB 分片重建完成后、向 qB 查询时连接被拒（`tcp connect error 10061`）；检查发现 qB 5.3.0 进程已退出，只剩 4.6.7 在 9092 端口，40415 条种子从 9091 消失。20:45 重新启动 qB 5.3.0，约 20:56 WebUI 恢复并加载到 40,416 条种子；第一次提交前后核对站内没有该种、日志停在重建之后，确认没有产生上传 POST，随后重跑一次成功，没有重复提交。重启后 qB 正在给约 4 万条种子补 announce，应用里排队约 20.9 万条，三条新种的 tracker 都还是 `status=1`，不能写成已确认做种；等下一轮 `bsend followup` 核对 tracker 回包和站点同伴表。
 
 **v2 核对**：本轮抽查站点下载的目标种（gtk 57036、樱花 129113）都是纯 v1：`info` 里只有 `piece length` 和 `pieces`，没有 `meta version`、`file tree`、`piece layers`。程序上传和重建分片只写 v1 字段，目前生产没有用 v2；混合种/纯 v2 源种的重写还没做专门拦截，当前这批源种都是 v1，没有触发。
+
+### 2.49 2026-12-20 深夜窗口续测：知否真发、同清单去重修复、再发三条
+
+- **樱花《知否》真发**：[129137](https://pt.yinghuapt.top/details.php?id=129137)。配置 `assist.reseedRules.yinghua.selectPicks` 补 `standard_sel=1`（1080p），与原有 `codec_sel=5`、`team_sel=5` 一起按“1080p + Other”处理；标题仍保留源标题 `The Story Of Ming Lan 2018 4k 60fps WEB-DL H265 10bit AAC-HDSWEB`，119.58 GB、73 个文件，TV Series / Encode / Other / 1080p / Other，页面无“未审”，qB 校验 100%、tracker 仍排在 `status=1`，覆盖 `published_checking_seed`；覆盖键 `m:264adaf72166e0d3`，目标 hash `5affd39dfc843b9f6cf66de4e989d004d5fd8cfe`。
+- **gtk 再发《弥留之国的爱丽丝 S01》**：[57043](https://pt.gtkpw.xyz/details.php?id=57043)。源 hdfans 19025，2160p NF WEB-DL H.265 DDP5.1；审阅 14 字段、4 张图，TV Series / WEB-DL / H.265 / 2160p / Other，标签「中字」。构造 hash `cf1395acd60764094cea6d827e53cdc97e842c98`，站点改写目标 hash `ec2732e9300085a5e13c557a47175347966d4661`，pieces 与文件清单一致后挂回 qB，校验 100%、tracker 待回包，覆盖 `published_checking_seed`。
+- **LongPT 再发《土拨鼠之日》**：[52521](https://longpt.org/details.php?id=52521)。源 hdfans 29682，4K HDR10 mUHD-FRDS；审阅 20 字段、1 张海报（源图 3 张失效被剪），电影 / Encode / H.265 / 4K / TrueHD，标签「国语、中字、HDR、高码、高分、杜比」。构造 hash `c41ca042f9062dfdfce64e9917e2efb11e8f9ca6`，站点改写目标 hash `6b215395959e56febad794b088cbd1a745df6a08`，pieces 与文件清单一致后挂回 qB，校验 100%、tracker 待回包；页面仍标“未审”，覆盖 `published_awaiting_review`。
+- **判重核对（人话）**：gtk [4183](https://pt.gtkpw.xyz/details.php?id=4183)《广告狂人》标题看起来同样是 S01-S07 1080p Blu-ray x265 AC3 FRDS，但站点总大小 105.15 GB、101 个文件，本机 95.10 GiB、107 个文件，差约 10.05 GiB，**不是同一份文件**，不能辅种、也不能重复发。LongPT 草稿 #2《绿里奇迹》源页 1ptba 60441 实际是 1080p CMCT 版本，而本机索引是 4K mUHD-FRDS 30.9 GB/2 个文件，源页与本地版本完全对不上，未提交。
+- **“以前发过了还出现草稿”的根因与修复**：《伪装者》同一文件清单落在两个内容键：`m:6670376785b4a878`（LongPT 51992 已发）和 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`（gtk 57036 已发），两个键的 `manifestDigest` 都是 `6670376785b4a878`，各自保存覆盖记录，旧逻辑只查当前键，所以会重复排另一个站的草稿。`report.rs` 的 `rebuild_qb_gap_drafts` 已改为按 `manifest_digest` 汇总同清单兄弟条目的 tracker 和覆盖状态，任一兄弟已覆盖/已有 tracker 就不再排该站草稿；新增单测 `qb_gap_drafts_skip_sites_covered_on_same_manifest_twin`。
+- **临时执行说明**：本机 `Z:\rust_target` 盘上旧 release 读取极慢，且新 release 尚未编出；本轮真发临时用本机复制的旧 release + `dailyLimit=50` 的临时配置枚举草稿，实际仍逐条审阅后人工提交，未改生产配置里的每站额度。新修复和文档随本轮提交后由 CI 跑测试验证。
 
 ### 2.10 2026-12-08 樱花换域复站
 
