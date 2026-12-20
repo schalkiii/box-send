@@ -488,18 +488,12 @@ pub fn preflight_reseed_candidate(
 /// IMDb 命中同片后，再用目标条目的总大小区分“同一份文件”和“同片其他版本”。
 /// 返回 `None` 表示页面大小读不出，调用方必须按保守口径阻断。
 fn imdb_hit_size_differs(
-    expected_size: i64,
+    expected_size: Option<i64>,
     page: &crate::sites::nexusphp::TorrentPage,
 ) -> Option<bool> {
-    if expected_size <= 0 {
-        return None;
-    }
+    let expected = expected_size.filter(|size| *size > 0)?;
     page.size_bytes.map(|actual| {
-        !crate::sites::nexusphp::sizes_close_with_slack(
-            actual,
-            expected_size,
-            page.size_slack_bytes,
-        )
+        !crate::sites::nexusphp::sizes_close_with_slack(actual, expected, page.size_slack_bytes)
     })
 }
 
@@ -538,17 +532,16 @@ fn check_target_duplicate(
                 Ok(page) => match imdb_hit_size_differs(carry.page.size_bytes, &page) {
                     Some(true) => {
                         let actual = page.size_bytes.unwrap_or_default();
+                        let expected = carry.page.size_bytes.unwrap_or_default();
                         log(&format!(
-                            "目标站 IMDb 命中同名条目，但总大小不同（目标站 {actual} 字节，本地 {} 字节），按其他版本继续：{title} {detail_url}",
-                            carry.page.size_bytes
+                            "目标站 IMDb 命中同名条目，但总大小不同（目标站 {actual} 字节，本地 {expected} 字节），按其他版本继续：{title} {detail_url}"
                         ));
                         imdb_other_versions.push(TargetDuplicateHit {
                             detail_url,
                             title,
                             via: "imdb",
                             note: Some(format!(
-                                "总大小不同（目标站 {actual} 字节，本地 {} 字节），不是同一份文件",
-                                carry.page.size_bytes
+                                "总大小不同（目标站 {actual} 字节，本地 {expected} 字节），不是同一份文件"
                             )),
                         });
                     }
@@ -1882,19 +1875,23 @@ mod tests {
         let local_size = 102_108_950_642_i64;
         // gtk 4183 总大小 112,904,575,823 字节，比本地大 10 GB 多：是另一份文件。
         assert_eq!(
-            imdb_hit_size_differs(local_size, &page(Some(112_904_575_823))),
+            imdb_hit_size_differs(Some(local_size), &page(Some(112_904_575_823))),
             Some(true)
         );
         assert_eq!(
-            imdb_hit_size_differs(local_size, &page(Some(local_size))),
+            imdb_hit_size_differs(Some(local_size), &page(Some(local_size))),
             Some(false),
             "总大小在显示精度内一致时仍按可能重复阻断"
         );
         assert_eq!(
-            imdb_hit_size_differs(local_size, &page(None)),
+            imdb_hit_size_differs(Some(local_size), &page(None)),
             None,
             "详情页大小读不出时不能猜成其他版本"
         );
-        assert_eq!(imdb_hit_size_differs(0, &page(Some(local_size))), None);
+        assert_eq!(
+            imdb_hit_size_differs(Some(0), &page(Some(local_size))),
+            None
+        );
+        assert_eq!(imdb_hit_size_differs(None, &page(Some(local_size))), None);
     }
 }
