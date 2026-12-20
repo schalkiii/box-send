@@ -1114,6 +1114,23 @@ LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.o
 
 **肉丝三条 409 复核**：三条都已重试，仍全部 409：Coraline（11:13，request_id `f3f922f4-4eb9-4ba6-8d41-74e90aa2fa34`）、Poirot（下午，`6fc335dd-0832-491d-950c-fccb6cd7ff0d`）、Kim Sohee（下午，`4c815878-7fd4-4273-84b0-b568c86cbc12`）。不带 CookieCloud 时本机 `rousi.pro` cookie 已于 2026-12-13 21:41 过期，`/api/v1/session` 回 204 空正文，程序报“会话接口返回不是 JSON”，不把这种情况当成 409；带 `--cookiecloud` 后能正常登录并拿到 409。公开搜索和当前账号提交列表仍找不到对应条目，继续 `manual_check_pending`。
 
+### 2.48 2026-12-20 晚间窗口续测：三站各新发一条，qB 重启后 tracker 排队
+
+2026-12-20 周日晚间仍在 `周六 12:00–周日 23:59` 窗口内，gtk、LongPT、樱花各真发一条，剩余草稿因判重或站点缺 4K/H.265 档位不提交。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| gtk | [57036](https://pt.gtkpw.xyz/details.php?id=57036)《伪装者 The Disguiser》 | 已发布，做种待确认 | 源 cyanbug 109308；草稿审阅 15 字段、7 张图，标签「国语、中字」；站内只有旧录制版 [12614](https://pt.gtkpw.xyz/details.php?id=12614)（1080i HDTV AVC DD5.1-QHstudIo），不同版本，判定可发。构造 hash `3fd93fde9cbf1ae9183419b212415d95d514ed1b`，站点改写了标题和 `info` 元信息，目标 hash `981e38457d7b85538ccc4d10806899dd92dbbe6a`；pieces 和文件清单一致后挂回 qB，校验 100%；页面作者 Schalkiiii，82.83 GB，TV Series / HDTV / H.264 / 1080p / Other，标签「国语、中字」；覆盖 `published_checking_seed` |
+| LongPT | [52516](https://longpt.org/details.php?id=52516)《侠女 A Touch of Zen》 | 已发布，等站点审核 | 源 ptba 9321；草稿审阅 19 字段、4 张图（首图海报），标签「英字、国语、中字、高码、高分」，电影 / Blu-ray Remux / H.264 / 1080p / LPCM；站内只有 [45145](https://longpt.org/details.php?id=45145) 2160p UHD HEVC 和 [7423](https://longpt.org/details.php?id=7423) 2160p WEB-DL，1080p 版本可发。构造 hash `dd7daa2e48922c91601ea57ad6353bf3fd2f0dc9`，站点改写目标 hash `7b000aa18db4d8018650c98d4a59c068d54f88e9`；pieces 和文件清单一致后挂回 qB，校验 100%；页面作者 Schalkiii，29.09 GB，仍标“未审”，覆盖 `published_awaiting_review` |
+| 樱花 yinghua | [129134](https://pt.yinghuapt.top/details.php?id=129134)《迷失 S01-S06 Lost》 | 已发布，做种待确认 | 源 carpt 1328，108.31 GB、134 个文件；源种 27,728 片超过樱花 24,576 片上限，按 8 MiB 重建为 13,864 片（297,354 字节）后一次提交成功。构造 hash `b00905322d389c6985d6a2d2d758f61258f5a7da`，站点改写目标 hash `981957b36f0a047e9f7f162733abf136f2f15ed6`；pieces 和文件清单一致后挂回 qB，校验 100%；页面作者 Schalkiii，108.31 GB，TV Series / Encode / Other / 1080p / Other，标签「英字、完结、杜比、中字」；页面无“未审”标记，当前 0 做种者 / 1 下载者，覆盖 `published_checking_seed` |
+| gtk | 草稿 #1《广告狂人》 | 不提交 | 站内已有 [4183](https://pt.gtkpw.xyz/details.php?id=4183)，此前核对分片和文件清单对不上，按判重阻断、不重投 |
+| LongPT | 草稿 #1《伪装者》 | 不提交 | 本地旧记录命中 [51992](https://longpt.org/details.php?id=51992)，不重投 |
+| 樱花 yinghua | 草稿《知否》4K 60fps H.265 | 不提交 | 上传页没有 4K 档和 H.265 档，被 `G2 质量档` 门禁拦住 |
+
+**qB 5.3.0 中途断开与重跑**：第一次提交樱花《迷失》在 108.3 GiB 分片重建完成后、向 qB 查询时连接被拒（`tcp connect error 10061`）；检查发现 qB 5.3.0 进程已退出，只剩 4.6.7 在 9092 端口，40415 条种子从 9091 消失。20:45 重新启动 qB 5.3.0，约 20:56 WebUI 恢复并加载到 40,416 条种子；第一次提交前后核对站内没有该种、日志停在重建之后，确认没有产生上传 POST，随后重跑一次成功，没有重复提交。重启后 qB 正在给约 4 万条种子补 announce，应用里排队约 20.9 万条，三条新种的 tracker 都还是 `status=1`，不能写成已确认做种；等下一轮 `bsend followup` 核对 tracker 回包和站点同伴表。
+
+**v2 核对**：本轮抽查站点下载的目标种（gtk 57036、樱花 129113）都是纯 v1：`info` 里只有 `piece length` 和 `pieces`，没有 `meta version`、`file tree`、`piece layers`。程序上传和重建分片只写 v1 字段，目前生产没有用 v2；混合种/纯 v2 源种的重写还没做专门拦截，当前这批源种都是 v1，没有触发。
+
 ### 2.10 2026-12-08 樱花换域复站
 
 旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。

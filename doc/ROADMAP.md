@@ -74,8 +74,11 @@
 - LongPT [52449](https://longpt.org/details.php?id=52449)《下一个素熙》：2026-12-20 窗口内新发，源 carpt 48561，目标 hash `21c36020…`；5 张图、标签「高码、高分」，挂回 qB 校验 100%。当日上午被站内自动审核退审：消息 [80948](https://longpt.org/messages.php?action=viewmessage&id=80948) 写“标题检测媒介为【Encode】，选择媒介为【Blu-ray】”；已用 `scripts/edit-seed.py` 把 `medium_sel[4]` 改成 Encode（7）并保存成功。下午回访确认页面不再有审核标记、审核已结束，但站点同伴表暂未看到当前账号，覆盖 `published_checking_seed`（已挂回、待站点确认做种）。代码已补规则：LongPT 标题含 `Blu-ray/BluRay` 且含 `AVC/HEVC/x264/x265`、又不含 Remux/DIY/原盘时自动选 Encode。
 - LongPT [52451](https://longpt.org/details.php?id=52451)《女权之声 / Suffragette》：2026-12-20 窗口内新发，源 UBits 202105；人工核对发现初始预检缺站规要求的海报，补豆瓣海报后最终 4 张图；站内 [5459](https://longpt.org/details.php?id=5459) 是 4K WEB-DL 其他版本，按“不按画质判重”继续提交；目标 hash `a03443cd…`，下午回访确认审核已结束、站点同伴表看到当前账号在做种，覆盖已升 `reseeded`。
 - LongPT [52476](https://longpt.org/details.php?id=52476)《Murder by Death 1976》：《怪宴》草稿 2026-12-20 下午窗口内再发一条，源 UBits 31668；4 张图（首图竖版海报），标签 DIY/中字/高码/高分；站点改写目标 hash `c7267609…`，pieces 和文件清单一致后挂回 qB，校验 100%。下午回访确认审核已结束，tracker 暂未回包，覆盖 `published_checking_seed`。
+- gtk [57036](https://pt.gtkpw.xyz/details.php?id=57036)《伪装者 The Disguiser》：2026-12-20 晚窗口新发，源 cyanbug 109308，82.83 GB，TV Series / HDTV / H.264 / 1080p / Other，标签「国语、中字」；站点改写目标 hash `981e3845…`，pieces 和文件清单一致后挂回 qB，校验 100%，覆盖 `published_checking_seed`（qB 重启后 tracker 回报排队）。
+- LongPT [52516](https://longpt.org/details.php?id=52516)《侠女 A Touch of Zen》：2026-12-20 晚窗口新发，源 ptba 9321，29.09 GB，Blu-ray Remux / H.264 / 1080p / LPCM，4 张图，标签「英字、国语、中字、高码、高分」；目标 hash `7b000aa1…`，已挂回 qB 校验 100%，页面仍标“未审”，覆盖 `published_awaiting_review`。
+- 樱花 [129134](https://pt.yinghuapt.top/details.php?id=129134)《迷失 S01-S06 Lost》：2026-12-20 晚窗口新发，源 carpt 1328，108.31 GB；源种 27,728 片超过 24,576 片上限，按 8 MiB 重建为 13,864 片后一次提交成功；目标 hash `981957b3…`，已挂回 qB 校验 100%，覆盖 `published_checking_seed`（qB 重启后 tracker 回报排队）。
 
-站点细节和当轮现场见 `SITES.md` 2.37、2.46 和 2.47。
+站点细节和当轮现场见 `SITES.md` 2.37、2.46、2.47 和 2.48。
 
 ### 2.8 2026-12-15 凌晨回访批次（20 审 + 20 做种）
 
@@ -130,7 +133,7 @@
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
 - **大合集重分片已有自动升档，樱花实测通过**：樱花 24,576 片上限下，274 GiB 级合集按 8 MiB 重建会生成 35,080 片超限；2026-12-20 新增 `rebuild_piece_size_for_piece_limit`，按站点默认分片档位翻倍到不超片数上限（本例 8 MiB→16 MiB、17,540 片）。已真发 [129113](https://pt.yinghuapt.top/details.php?id=129113)，站点接受 16 MiB 分片并立即发布。其他站如果没有配置 `piece_limit_for_site` 或站点实际拒绝更大分片，仍需按站实测后再启用。
-- **异步回访有积压**：按 2026-12-20 18:50 `bsend doctor --json` 口径（当前 release），待核验 117 条（`pendingTotal`，含已挂回 qB 的待审格与等确认格）、覆盖记录里等审核或候选 101 个站点格子（`reviewWaiting`），其中 0 个还没挂回 qB（`reviewWithoutSeed`；青蛙候选提交本来就不上传种子，已不再算漏挂）；站上已找不到或审核没过等人工决定的格子 0 条（`reviewNeedsHuman`，11 条历史格子已写明“人工已确认不重发”）；qB 里 40,415 条种子。后台回访最近一次 `exit=0`；HTTP 500/502/522、tracker 未回包和站点限流仍会留下待复核项。
+- **异步回访有积压**：按 2026-12-20 22:05 `bsend doctor --json` 口径（当前 release），待核验 120 条（`pendingTotal`，含已挂回 qB 的待审格与等确认格）、覆盖记录里等审核或候选 102 个站点格子（`reviewWaiting`），其中 0 个还没挂回 qB（`reviewWithoutSeed`；青蛙候选提交本来就不上传种子，已不再算漏挂）；站上已找不到或审核没过等人工决定的格子 0 条（`reviewNeedsHuman`，11 条历史格子已写明“人工已确认不重发”）；qB 里 40,418 条种子，另有 7 条种子被 qB 报文件读取句柄无效（体检已列出）。后台回访最近一次 `exit=0`；qB 5.3.0 晚间重启后 tracker 回报队列约 20.9 万条，新挂回种子的 tracker 回包和做种确认要等队列消化后复核；HTTP 500/502/522、tracker 未回包和站点限流仍会留下待复核项。
 - **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对请求没通试 3 次，间隔 15 秒；超时、连不上、连接被重置；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
