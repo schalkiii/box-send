@@ -2862,6 +2862,110 @@ fn e2e_same_hash_skips_without_touching_existing_torrent() {
         "同 hash 跳过必须如实记录未辅到 qB：{action_log}"
     );
 }
+
+/// 同 hash 且原种只挂目标站 tracker、progress=1，但 tracker 还没回包：不能记成
+/// 「同 hash 跳过」或“已做种”，应是做种待确认并保留 verifyHash 供下一轮复核。
+#[test]
+fn e2e_same_hash_target_only_unconfirmed_marks_verifying() {
+    let dir = temp_dir("same-hash-target-unconfirmed");
+    let t = Arc::new(torrent_bytes("Pack", FILES));
+    let hash = bencode::info_hash_v1(&t).unwrap();
+    let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
+    let qb = qb_server_for_reseed_with_progress(
+        hash.clone(),
+        t.as_ref().clone(),
+        hash.clone(),
+        true,
+        1.0,
+        "stalledUP",
+        1,
+        captured.clone(),
+    );
+    let src = reseed_site_server(t.clone());
+    let tgt = reseed_site_server(t.clone());
+    let mut cfg = test_config(qb.port, src.port, tgt.port, &dir);
+    cfg.coverage.reseed_publish_enabled = true;
+
+    let key = "m:samehashunconfirmed000";
+    let src_url = format!("http://127.0.0.1:{}/details.php?id=1002", src.port);
+    let mut index = ContentIndex::load(&cfg.coverage_state_path());
+    index.contents.insert(
+        key.to_string(),
+        ContentEntry {
+            name: NAME.into(),
+            total_size: 105,
+            file_count: FILES.len(),
+            manifest_digest: "0".repeat(16),
+            torrents: std::collections::BTreeMap::from([(
+                hash.clone(),
+                TorrentMeta {
+                    save_path: "/data".into(),
+                    category: None,
+                    last_seen: 0,
+                    tracker_hosts: Vec::new(),
+                    hash_v2: None,
+                    added_on: 0,
+                },
+            )]),
+            tracker_hosts: Vec::new(),
+            first_seen: 0,
+            gone_since: None,
+            coverage: std::collections::BTreeMap::from([(
+                "hdsky".to_string(),
+                SiteCoverage {
+                    status: CoverageStatus::ReseedDraft,
+                    at: 0,
+                    url: None,
+                    note: None,
+                    verify_hash: None,
+                    last_seed_check: None,
+                    last_review_check: None,
+                    review_fixed_at: None,
+                    review_fixed_reason: None,
+                },
+            )]),
+            source: Some(SourceRecord {
+                site_id: "pter".into(),
+                detail_url: src_url.clone(),
+                resolved_at: 0,
+                miss_at: None,
+            }),
+            forbid_reseed: false,
+        },
+    );
+    index.save().unwrap();
+
+    let qb_client = QBittorrent::new(&cfg.downloader.url, "admin", "pass").unwrap();
+    let req = ReseedRequest {
+        content_key: key.into(),
+        source_site: "pter".into(),
+        source_url: src_url,
+        target_site: "hdsky".into(),
+        name: NAME.into(),
+    };
+    let mut logs = Vec::new();
+    let outcome = run_reseed(
+        &cfg,
+        &qb_client,
+        &req,
+        &mut index,
+        &mut |l| logs.push(l.to_string()),
+        None,
+    )
+    .unwrap();
+    match outcome {
+        ReseedOutcome::Duplicate(d) => assert_eq!(d.status, CoverageStatus::Verifying, "{d:?}"),
+        other => panic!("同 hash 目标站 tracker 未回包应是 Verifying，实际 {other:?}"),
+    }
+    let cell = &index.contents[key].coverage["hdsky"];
+    assert_eq!(cell.status, CoverageStatus::Verifying, "{cell:?}");
+    assert_eq!(cell.verify_hash.as_deref(), Some(hash.as_str()));
+    assert!(captured.lock().unwrap().is_empty(), "不能发 torrents/add");
+    assert!(
+        logs.iter().any(|l| l.contains("tracker 还没回包")),
+        "{logs:?}"
+    );
+}
 /// 回包后再能检索到条目——引擎要定位、下载目标种并挂到本地数据上，而不是只记待确认。
 fn reseed_site_server_upload_existed(torrent: Arc<Vec<u8>>) -> MockServer {
     let uploaded = Arc::new(AtomicBool::new(false));

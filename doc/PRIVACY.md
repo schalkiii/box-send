@@ -1,15 +1,15 @@
 # 隐私与凭据
 
-这份文档只记现在还需要处理的凭据和隐私风险，以及复核命令。结论按“可能仍有效”处理，直到站点完成轮换。
+这份文档记录公开仓库的凭据和隐私风险，以及复核命令。**2026-12-20 用户明确决定：不清理 GitHub 旧对象，也不在站点轮换 haidan、hdsky、pter 的 passkey。** 以下作为已知风险保留，不再作为待办反复追问。
 
-## 1. 需要用户处理
+## 1. 已知并接受的风险
 
 **haidan、hdsky、pter 三个站点的真实 passkey 曾出现在公开 GitHub 历史里。** 2026-12-12 已用 `git filter-repo` 改写本仓库的提交、分支和标签，并强制推送；当前树、可达历史和 `Tests/BoxSendTests/Fixtures/` 里只剩占位值。改写前的完整仓库备份在 `%TEMP%\box-send-pre-rewrite-20261212.bundle`，只作恢复用，不再上传。
 
-仍需按顺序处理：
+现状：
 
-1. **必须做**：在 haidan、hdsky、pter 三个站点逐个轮换 passkey；轮换后更新本机 `%LOCALAPPDATA%\BoxSend\boxsend.json` 或 qB 里的 tracker 地址。历史改写不能替代轮换，旧值应视为已经泄漏。
-2. **GitHub 旧对象**：强制推送只改引用；GitHub 仍可能通过旧提交 SHA 直接访问旧对象。需要彻底清掉时，向 GitHub Support 提交“移除仓库历史中的敏感数据”请求，或删除并重建仓库。后两种动作会动到 issue、release、star 和协作者，必须先得到用户明确确认，不能顺手做。
+1. **站点 passkey 未轮换**：三个站点的旧值按已泄漏处理；用户已决定不轮换，本机 `%LOCALAPPDATA%\BoxSend\boxsend.json` 和 qB tracker 保持现状。
+2. **GitHub 旧对象未清理**：强制推送只改引用，旧提交 `75d82287ea5ec616aced9562b75564a4938234a1` 仍可按 SHA 直接访问（2026-12-20 复核 HTTP 200）；普通搜索看不到，但旧对象没有清理。用户已决定不向 GitHub Support 提交移除请求、不重建仓库。
 3. **以后**：新增测试夹具先脱敏；`fixture_secrets` 测试会拦住 `Tests/BoxSendTests/Fixtures/` 里所有非占位 `passkey=`，包括二进制 `.torrent`。
 
 ## 2. 其他隐私面
@@ -40,6 +40,6 @@ curl.exe -s -o NUL -w "%{http_code}`n" https://api.github.com/repos/schalkiii/bo
 
 ## 4. 不做什么
 
-- 不代替用户在站点轮换 passkey。
-- 不在没有用户明确确认时删除/重建公开仓库，或向 GitHub Support 提交会改变仓库归属和历史的请求。
+- 不代替用户在站点轮换 passkey；用户 2026-12-20 已明确决定不轮换 haidan/hdsky/pter。
+- 不清理 GitHub 旧对象，也不在没有用户明确确认时删除/重建公开仓库或向 GitHub Support 提交会改变仓库归属和历史的请求；用户 2026-12-20 已明确决定保留旧对象。
 - 不把真实页面原样提交成夹具；需要页面样本时先替换 passkey、用户名和用户 ID。

@@ -301,9 +301,20 @@ fn doctor_review_status(status: CoverageStatus) -> bool {
     )
 }
 
+/// 等审核的正式种子如果没挂回 qB 才算缺口：审核通过后还要人去补挂。
+/// 候选（如青蛙 offers）提交时本来就不上传种子，也不挂 qB，不能当成“漏挂”。
+fn doctor_review_without_seed(status: CoverageStatus, has_verify_hash: bool) -> bool {
+    status == CoverageStatus::PendingReview && !has_verify_hash
+}
+
 /// 审核没过、站上已找不到：不再等站点，但还要人决定改种、重发或清 qB 残留。
 /// 这部分不进 `reviewWaiting`，否则会把“等审核”和“已出结论”混成一个数字。
-fn doctor_review_needs_human(status: CoverageStatus) -> bool {
+/// 备注里写明“人工已确认不重发”的格子已经有人处理结论，保留原状态记录，
+/// 但不再反复算作等人工。
+fn doctor_review_needs_human(status: CoverageStatus, note: &str) -> bool {
+    if note.contains("人工已确认不重发") {
+        return false;
+    }
     matches!(
         status,
         CoverageStatus::ReviewRejected | CoverageStatus::GoneFromSite
@@ -472,7 +483,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                     cell.status,
                     cell.url.clone().unwrap_or_default(),
                 ));
-                if cell.verify_hash.is_none() {
+                if doctor_review_without_seed(cell.status, cell.verify_hash.is_some()) {
                     review_without_hash += 1;
                     review_without_seed_items.push((
                         e.name.clone(),
@@ -482,7 +493,7 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
                     ));
                 }
             }
-            if doctor_review_needs_human(cell.status) {
+            if doctor_review_needs_human(cell.status, cell.note.as_deref().unwrap_or("")) {
                 review_needs_human += 1;
                 review_needs_human_items.push((
                     e.name.clone(),
@@ -3230,11 +3241,33 @@ mod tests {
             !doctor_review_status(CoverageStatus::ReviewRejected),
             "审核没过是结论，不再算等审核"
         );
-        assert!(doctor_review_needs_human(CoverageStatus::ReviewRejected));
-        assert!(doctor_review_needs_human(CoverageStatus::GoneFromSite));
+        assert!(doctor_review_needs_human(
+            CoverageStatus::ReviewRejected,
+            ""
+        ));
+        assert!(doctor_review_needs_human(CoverageStatus::GoneFromSite, ""));
         assert!(
-            !doctor_review_needs_human(CoverageStatus::PendingReview),
+            !doctor_review_needs_human(
+                CoverageStatus::GoneFromSite,
+                "站上已找不到\n人工已确认不重发（站规禁发合集）"
+            ),
+            "人工已确认不重发的格子不再反复算等人工"
+        );
+        assert!(
+            !doctor_review_needs_human(CoverageStatus::PendingReview, ""),
             "等审核不能算进已出结论的人工项"
+        );
+        assert!(
+            doctor_review_without_seed(CoverageStatus::PendingReview, false),
+            "正式种子待审却没挂回 qB 才是漏挂"
+        );
+        assert!(!doctor_review_without_seed(
+            CoverageStatus::PendingReview,
+            true
+        ));
+        assert!(
+            !doctor_review_without_seed(CoverageStatus::CandidatePending, false),
+            "候选提交时本来就不上传种子，不能当成漏挂 qB"
         );
     }
 

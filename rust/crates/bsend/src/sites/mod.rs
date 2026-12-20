@@ -97,6 +97,9 @@ pub fn extra_announce_hosts(site_id: &str) -> &'static [&'static str] {
         // 页面在 qingwapt.com，qB 里的 tracker 是 tracker.qingwapt.org；
         // 不补别名会把已在做种的青蛙种子当成缺口，重复走发种。
         "qingwa" => &["tracker.qingwapt.org", "qingwapt.org"],
+        // 网页在 www.hxpt.org；站点种子自带主 tracker.hxpt.org 和备用 tracker.hxpt.top，
+        // 两个都认，否则挂回时会把本站种子当成“非目标站 tracker”拒绝。
+        "haoxue" => &["tracker.hxpt.org", "tracker.hxpt.top"],
         // 页面在 www.tjupt.org，announce 只在 IPv6 tracker 子域；HTTPS 握手失败，HTTP 可用。
         "tjupt" => &["pttracker6.tjupt.org", "pttracker.tjupt.org"],
         _ => &[],
@@ -1316,6 +1319,8 @@ mod tests {
         assert!(extra_announce_hosts("agsvpt").contains(&"tracker.agsvpt.cn"));
         assert!(extra_announce_hosts("cspt").contains(&"tracker.cspt.cc"));
         assert!(extra_announce_hosts("tey").contains(&"tracker.tey.cc"));
+        assert!(extra_announce_hosts("haoxue").contains(&"tracker.hxpt.org"));
+        assert!(extra_announce_hosts("haoxue").contains(&"tracker.hxpt.top"));
         assert!(extra_announce_hosts("hdsky").is_empty());
     }
 

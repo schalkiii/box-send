@@ -9,7 +9,7 @@ PT 站自动发种/跨站辅种工具：读 qB 里的内容组和 tracker，找�
 ```powershell
 Set-Location rust
 cargo fmt --all -- --check                           # 提交前必跑；CI 第一条就是它，格式不对直接红
-cargo test --workspace                              # 全量门禁：1092 条（2026-12-20 核对）；提交前必跑（数量以 doc/TESTING.md 为准）
+cargo test --workspace                              # 全量门禁：1094 条（2026-12-20 核对）；提交前必跑（数量以 doc/TESTING.md 为准）
 cargo clippy --workspace --all-targets -- -D warnings  # 全量门禁：提交前必跑
 cargo test -p bsend                                  # 单测 + e2e（快速回路）
 cargo test -p bsend --lib reseed::tests::exist_marker # 跑单条用例
@@ -112,5 +112,5 @@ Rust 2021；crate：`bsend`（引擎）、`bsend-cli`、`bsend-gui`。错误用 
 - **`existed` 可能是候选区条目，不是已发布种子（2026-12-03）**：pthome 285413 的“该种子已存在”实际是 `offers.php` 候选，不是正式种子；遇到 `existed` 先查 `offers.php?search=` 和 `details.php?id=`，候选也要下载目标种、核对 pieces 后挂回 qB，不能停在 `manual_check_pending`。pthome 候选规则：没发布过的用户先走候选，成功 5 个后可直接发布，候选 72 小时未通过会删，发布候选后要立即做种。
 - **上传页明写只能进候选区时，发布门禁默认拦；只有显式 `--candidate` 才走受控候选提交（2026-12-04）**：`analyze_form` 同时看表单内和整页，出现“进入候选区/候选区等待审核/不支持直接发布”及其繁体/简繁混排写法时记 `candidate_only`，`gatecheck` 和普通真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 直接 Block。`bsend reseed --candidate` 必须同时带 `--yes`，并且只允许 `candidate_only=true` 的页面；普通页即使有 `waitcheck` 也不能强制降级。候选模式只在上传页确有 `waitcheck` 复选框时提交，已有 `waitcheck=0` 也强制改成 `1`；提交成功落 `candidate_pending`，不下载、不挂 qB、不占正式发种额度。候选回包跳 `details.php` 时还要看详情表 `rowhead` 是否写“候选种子”，不能只看 URL；没有候选证据就按“候选提交结果未确认”落候选待审，不能掉进正式发布分支。候选只能算候选待审，不能当正式发布。要验证候选流程优先走受控入口，不再让程序在普通模式里硬发。
 - **上传页带只读预览时，正式 POST 前先让站点自己检查（2026-12-04）**：页面含 `upload-preview.js` 或 `.upload-preview-trigger` 时，`reseed/upload_preview.rs` 会把同一份字段和种子文件 POST 到 `upload_preview.php`（按钮 `data-preview-endpoint` 可覆盖），读 JSON `{ok, checks, file}`。预览在 `ok=true` 下明确 `level=error` 或明说“会进入候选区等待审核”就在正式提交前停，不能把候选回包当正式发种；预览服务自己没跑通（网络、非 JSON、HTTP 非 2xx 或 `ok=false`）只记警告，不挡发布。预览是只读端点，不算一次正式上传，也不能拿来替代 `existed` 判重。**audiences 的 MediaInfo 必须放 `[mediainfo]` 标签**，通用内嵌用的 `[code]` 会被预览端点判“必须放入 [Mediainfo] 代码内”；该站由 `rewrite_audiences_mediainfo_tag` 单独改写，其他站保持 `[code]`。
-- **夹具里的 passkey 只能是占位值**：`Tests/BoxSendTests/Fixtures/` 下所有 `passkey=` 必须是 `0123456789abcdef0123456789abcdef` 或旧占位 `deadbeefdeadbeefdeadbeefdeadbeef`；`cargo test -p bsend --test fixture_secrets` 会读二进制 `.torrent` 一起拦。2026-12-12 已用 `git filter-repo` 改写公开历史的 haidan、hdsky、pter 凭据并强制推送，但 GitHub 仍可能按旧 SHA 保留对象；三个站的 passkey 仍必须在站点侧轮换，GitHub 旧对象清理要用户明确确认后走 GitHub Support 或重建仓库。详见 `doc/PRIVACY.md`。
+- **夹具里的 passkey 只能是占位值**：`Tests/BoxSendTests/Fixtures/` 下所有 `passkey=` 必须是 `0123456789abcdef0123456789abcdef` 或旧占位 `deadbeefdeadbeefdeadbeefdeadbeef`；`cargo test -p bsend --test fixture_secrets` 会读二进制 `.torrent` 一起拦。2026-12-12 已用 `git filter-repo` 改写公开历史的 haidan、hdsky、pter 凭据并强制推送；2026-12-20 用户明确决定不清理 GitHub 旧对象，也不在站点侧轮换这三个站的 passkey，不要再把这两项当待办追问。详见 `doc/PRIVACY.md`。
 - 详细规则见 `doc/ARCHITECTURE.md`；运行数据与巡检见 `doc/OPERATIONS.md`；站点清单见 `doc/SITES.md`；未完成项见 `doc/ROADMAP.md`；凭据风险见 `doc/PRIVACY.md`。按日期的审计、测试和收尾报告统一放 `doc/archive/`，只作当时证据；结论以现役文档和当前代码/运行态为准。

@@ -43,7 +43,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | luckpt | 缺口待修 | 站点自带发布检查 95/100 | — | 豆瓣防盗链已修（补 `Referer` 后 418 变 200）；`img.pterclub.com` 在本机 TLS 连不上，截图数量不足 |
 | qingwa | 无主流缺口 | 665/667 条有记录，约 99.7% | — | 没覆盖的是成人合集（被内容黑名单拦）和多片合集，不是适配器故障 |
 | haitang | 类目不符 | 没有发布 | — | 只有曲艺、有声书类目；已移出白名单，规则留档 |
-| haoxue | 需要重做 | 单页应用 | — | Next.js/Flux 单页应用，引擎静态表单走不了，已移出白名单；2026-11-27 走站点接口实发 23943，见 2.8 |
+| haoxue | 需要重做 | 单页应用 | — | Next.js/Flux 单页应用，引擎静态表单走不了，已移出白名单；2026-11-27 走站点接口实发 [23943](https://www.hxpt.org/torrent/23943)，见 2.8；2026-12-20 确认 qB 已有同 hash 种子（校验 100%、只挂本站 tracker、tracker 未回包），同 hash 待确认状态已从误写的 `same_hash_skip` 修正为 `published_checking_seed` |
 
 扩容候选里，city13、novahd、xingyunge、cyanbug 这 4 个站已经实测发布并挂回成功；hdvideo（78856）、qilin（479362）站上已经发布，2026-11-23 已全部补挂到 qB 并校验 100%；hdbao、tey、oshen、ptfans、itzmx、railgun、lemonhd 也在 2026-11-23 首次实发（见 2.1、2.2）；agsvpt 2026-11-27 已启用并进白名单（见 2.5 与 `SITE-DEBUG.md` 6.19）；panda 的 141276 后来被系统删除，2026-11-27 新实发 141840，见 2.8；qingwa、ubits 不是“无缺口”，最新 qB 口径分别是 402/3,388、656/3,388，缺口 2,986、2,732；其余没测或类目不符。证据见 `SITE-DEBUG.md`。
 
@@ -216,7 +216,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | ubits | ≥3 张可达截图 + 1 张海报；有豆瓣条目时简介必须带 `[ptgen]`；`source_sel` 地区、`team_sel=Other` 必填；图床黑名单 | 详情页海报由 `[ptgen]https://movie.douban.com/subject/<id>/[/ptgen]` 渲染，不是 `<img>`；程序会把简介整理成“转载/制作声明 + ptgen + 截图”。2026-12-06 383138《天才瑞普利》只放 3 张截图被退“缺海报图，帮你改了，后续可以参考这个格式”，管理员改后的编辑页就是 `[quote] + [ptgen] + 3 张 pixhost 截图`；2026-12-13 回访详情页已回 HTTP 404，覆盖记录改为 `gone_from_site`，qB 里那条还挂着该站 tracker，由人决定删不删，不重发、不私信。imgbox 会被直接拒，改用 pixhost；按 pieces + 文件清单核对（白名单仅日志）。2026-11-28 复核 379266 页面已显示 `(通过)`，站内信 1604294 明确“被站点管理员审核通过”，旧“页面仍标不通过”作废；同伴表有上传 98.80 GB |
 | xingyunge | 默认 | tracker 域名别名已补；按 qB 覆盖真值核对，不凭页面域名猜 |
 | panda | 主标题禁中文；简介按六段顺序装配；≥4 张可达图；链接 + MediaInfo | 站规简介按【转载出处】【制作说明】【海报】【简介】【info】【截图】六段排列；2026-11-27 闭环跑通。2026-11-29 复核 141840：详情页标题旁绿色 `title="通过"`、1 做种者、18 下载者，页面可见五段（【制作说明】未显示），覆盖 `reseeded`；收件箱里“通过后又拒绝但原因为空”的消息不再作为当前状态，见 2.12 |
-| gtk | `team_sel` 兜底 Other=5；发布窗口按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口` 硬拦；`multiPicks.tags` 里的「国语」「中字」不再直接写字段，标签改由逐项判据决定 | 配了 `overrides.proxy` 和共享 tracker `t.myaltbox.com` 的 `announceURL`；波洛合集站内已有 [7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)，判重按换序词元容忍命中；广告狂人站内已有 [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)；2026-12-13 和 2026-12-20 窗口内两条都未提交 |
+| gtk | `team_sel` 兜底 Other=5；发布窗口按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口` 硬拦；`multiPicks.tags` 里的「国语」「中字」不再直接写字段，标签改由逐项判据决定 | 配了 `overrides.proxy` 和共享 tracker `t.myaltbox.com` 的 `announceURL`；波洛合集站内已有 [7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)，判重按换序词元容忍命中，2026-12-20 已用 `bsend pull` 挂回 qB 校验 100%，覆盖 `published_checking_seed` 等 tracker/同伴表确认；广告狂人站内已有 [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)，站内 pieces 与本地 101 个文件对不上，拒绝挂回、判重仍阻断；2026-12-13 和 2026-12-20 窗口内两条都未提交 |
 | muxuege | `team_sel` 兜底 Other=52；普通 AAC 取 6；年代档抽不到年份留空 | 源简介只剩 1 张豆瓣海报时，用抽帧脚本补 pixhost 截图满足门禁 |
 | fenghuang | `team_sel` 只有 other=1；无地区、无音频码下拉 | 详情页编号从站点下载种子的评论字段取到 |
 
@@ -1131,6 +1131,8 @@ LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.o
 站规 [rules.php](https://pt.yinghuapt.top/rules.php) 明确「不要把本站的种子文件上传到其他 Tracker」。因此配置里给这个站加了 `overrides.sourceDisabled=true`：它仍能当目标站发布、审阅、挂回，也照常参与目标站覆盖扫描；但作为别的目标站的源站候选时会被跳过，避免把樱花种子转到别的站。`assist.autoReseedSites` 没有加它，等发布窗口再手动发。
 
 2026-12-13 周日 00:40 左右的发布窗口内，樱花首次真发《周星驰作品合集》[126721](https://pt.yinghuapt.top/details.php?id=126721)：源 hdfans 127，183 GiB、102 个文件；源种 47,014 片被站点回 `Too many pieces`，补 `piece_limit_for_site("yinghua") = 24,576` 后按 8 MiB 重建为 23,507 片、486,700 字节，一次提交成功。站点改写了 `info.name` 和目标 hash（构造 `0e5e4e95…`、目标 `1a969223…`），pieces 和文件清单一致后挂回 qB；qB 校验 100%，回访确认 tracker 已回包、站点同伴表看到当前账号在做种，覆盖记 `reseeded`。上传表单没有 4K、没有 H.265，这条 1080p x265 的 `codec_sel` 落 `Other=5`，实测站点接受这个兜底。
+
+2026-12-20 周日 18:17 窗口内再发 274.06 GiB 的《大侦探波洛 S01-S13 合集》[129113](https://pt.yinghuapt.top/details.php?id=129113)：8 MiB 会生成 35,080 片超过 24,576 上限，程序自动升到 16 MiB 重建为 17,540 片（371,622 字节）一次提交成功；无需 `--force`，站点改写标题和 `info` 元信息后按 pieces + 文件清单核对挂回 qB。站点下载的目标种实测 `piece length = 16,777,216`，证明樱花接受 16 MiB 分片；qB 校验 100%，tracker 尚未回包，覆盖 `published_checking_seed`，等下一轮做种核验。同窗口《知否》4K 仍因上传页没有 4K / H.265 档位被门禁拦下，未提交。
 
 > 这张表由配置和 `formcheck.json` 生成，不是实时状态。`bsend sites --md` 和 `scripts/site-matrix.ps1` 都可以重新生成；手改只改“备注”列。
 

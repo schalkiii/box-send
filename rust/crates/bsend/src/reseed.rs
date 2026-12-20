@@ -2739,6 +2739,9 @@ impl ReseedOutcome {
             ReseedOutcome::PostedVerifying(_) => "posted_verifying",
             ReseedOutcome::Duplicate(d) => match d.status {
                 CoverageStatus::Assisted | CoverageStatus::Seeding => "skipped_duplicate",
+                // 站内已有同分片、qB 里同 hash 种子也只挂目标站，只是 tracker 还没回包：
+                // 算已挂回、待站点确认，不能记成失败或普通重复跳过。
+                CoverageStatus::Verifying => "existed_pending",
                 CoverageStatus::OtherVersion => "other_version",
                 CoverageStatus::SameHashSkip => "same_hash_skipped",
                 // 站点要人走候选入口：既不是失败（不进失败冷却），也不是“已结束”，
@@ -2767,8 +2770,7 @@ impl ReseedOutcome {
                 | CoverageStatus::Failed
                 | CoverageStatus::ReseedDraft
                 | CoverageStatus::Skipped
-                | CoverageStatus::Reseeded
-                | CoverageStatus::Verifying => "failed",
+                | CoverageStatus::Reseeded => "failed",
             },
         }
     }
@@ -4068,6 +4070,12 @@ fn run_reseed_inner(
                                     "目标站已有同分片「{title}」，下载器里已有同 hash 种子且只挂目标站 tracker，正在做种"
                                 ),
                             ),
+                            CoverageStatus::Verifying => (
+                                CoverageStatus::Verifying,
+                                format!(
+                                    "目标站已有同分片「{title}」，下载器里已有同 hash 种子且只挂目标站 tracker；tracker 还没回包，已挂回、待站点确认做种"
+                                ),
+                            ),
                             CoverageStatus::SameHashSkip => (
                                 CoverageStatus::SameHashSkip,
                                 format!(
@@ -4408,7 +4416,16 @@ fn run_reseed_inner(
             )
         };
         let save_path = Path::new(&matched_member.1);
-        let rebuild_size = torrent_rewrite::rebuild_piece_size_for_site(&tgt.site_id);
+        let base_rebuild_size = torrent_rewrite::rebuild_piece_size_for_site(&tgt.site_id);
+        let rebuild_size = if piece_count_limit.is_some() {
+            torrent_rewrite::rebuild_piece_size_for_piece_limit(
+                &src_data,
+                max_pieces,
+                base_rebuild_size,
+            )?
+        } else {
+            base_rebuild_size
+        };
         log(&format!(
             "{}；不追加第二次 POST，按 {} MiB 重建后一次提交",
             why,
@@ -4714,6 +4731,10 @@ fn run_reseed_inner(
                                 CoverageStatus::Seeding,
                                 "上传回包 existed：下载器里已有同 hash 种子且只挂目标站 tracker，正在做种"
                                     .to_string(),
+                            ),
+                            CoverageStatus::Verifying => (
+                                CoverageStatus::Verifying,
+                                "上传回包 existed：下载器里已有同 hash 种子且只挂目标站 tracker；tracker 还没回包，已挂回、待站点确认做种".to_string(),
                             ),
                             CoverageStatus::SameHashSkip => (
                                 CoverageStatus::SameHashSkip,
@@ -5337,25 +5358,43 @@ fn prior_confirmed_status(index: &ContentIndex, key: &str, site: &str) -> Option
 /// 只认「progress ≥ 0.999、tracker 非空且每条都属于目标站、至少一条 status=2」；
 /// 读不到 tracker、还没下完或 tracker 没回包时按否处理，交给调用方落
 /// `same_hash_skip`，不把本地校验完成当成站点已看见做种。
-fn same_hash_on_target(cfg: &Config, qb: &QBittorrent, hash: &str, target_site: &str) -> bool {
+enum SameHashTargetState {
+    /// 原种挂着别站 tracker、没有 tracker，或本地还没校验完；不能当成已挂回目标站。
+    Foreign,
+    /// 原种只挂目标站 tracker 且 progress=1，但 tracker 还没回包；算“做种待确认”。
+    TargetUnconfirmed,
+    /// 原种只挂目标站 tracker、progress=1，tracker 已确认做种。
+    TargetConfirmed,
+}
+
+fn same_hash_target_state(
+    cfg: &Config,
+    qb: &QBittorrent,
+    hash: &str,
+    target_site: &str,
+) -> SameHashTargetState {
     let Some(site) = cfg.sites.iter().find(|s| s.id == target_site) else {
-        return false;
+        return SameHashTargetState::Foreign;
     };
     let Ok(Some((progress, _))) = qb.torrent_progress(hash) else {
-        return false;
+        return SameHashTargetState::Foreign;
     };
     if progress < 0.999 {
-        return false;
+        return SameHashTargetState::Foreign;
     }
     let Ok(infos) = qb.tracker_info(hash) else {
-        return false;
+        return SameHashTargetState::Foreign;
     };
     let urls: Vec<String> = infos.iter().map(|t| t.url.clone()).collect();
     if ensure_trackers_on_site(site, &urls).is_err() {
-        return false;
+        return SameHashTargetState::Foreign;
     }
     // progress=1 只是本地校验完；tracker status=2 才是站点已回包。
-    crate::qbittorrent::tracker_confirms_seeding(&infos)
+    if crate::qbittorrent::tracker_confirms_seeding(&infos) {
+        SameHashTargetState::TargetConfirmed
+    } else {
+        SameHashTargetState::TargetUnconfirmed
+    }
 }
 
 /// 把目标站 `.torrent` 推进下载器并校验：发布成功、或目标站已有同分片条目
@@ -5445,21 +5484,39 @@ fn push_target_torrent(
             ));
             return Ok(prior);
         }
-        if same_hash_on_target(cfg, qb, &target_hash, &req.target_site) {
-            let note =
-                "下载器里已有同 info hash 种子，且只挂目标站 tracker；已在该站做种，不重复添加";
-            write_cell(
-                index,
-                &req.content_key,
-                &req.target_site,
-                CoverageStatus::Seeding,
-                Some(detail_url.to_string()),
-                note,
-            );
-            set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
-            index.save()?;
-            log(note);
-            return Ok(CoverageStatus::Seeding);
+        match same_hash_target_state(cfg, qb, &target_hash, &req.target_site) {
+            SameHashTargetState::TargetConfirmed => {
+                let note =
+                    "下载器里已有同 info hash 种子，且只挂目标站 tracker；已在该站做种，不重复添加";
+                write_cell(
+                    index,
+                    &req.content_key,
+                    &req.target_site,
+                    CoverageStatus::Seeding,
+                    Some(detail_url.to_string()),
+                    note,
+                );
+                set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
+                index.save()?;
+                log(note);
+                return Ok(CoverageStatus::Seeding);
+            }
+            SameHashTargetState::TargetUnconfirmed => {
+                let note = "下载器里已有同 info hash 种子，只挂目标站 tracker 且校验到 100%；tracker 还没回包，已挂回、待站点确认做种，下一轮复核";
+                write_cell(
+                    index,
+                    &req.content_key,
+                    &req.target_site,
+                    CoverageStatus::Verifying,
+                    Some(detail_url.to_string()),
+                    note,
+                );
+                set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
+                index.save()?;
+                log(note);
+                return Ok(CoverageStatus::Verifying);
+            }
+            SameHashTargetState::Foreign => {}
         }
         let note = "目标种与下载器已有种子 info hash 相同，但不是“只挂目标站 tracker 且 progress=1”；按策略不改动原种子，跳过该站";
         write_cell(
@@ -5527,21 +5584,39 @@ fn push_target_torrent(
             ));
             return Ok(prior);
         }
-        if same_hash_on_target(cfg, qb, &target_hash, &req.target_site) {
-            let note =
-                "下载器里已有同 info hash 种子，且只挂目标站 tracker；已在该站做种，不重复添加";
-            write_cell(
-                index,
-                &req.content_key,
-                &req.target_site,
-                CoverageStatus::Seeding,
-                Some(detail_url.to_string()),
-                note,
-            );
-            set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
-            index.save()?;
-            log(note);
-            return Ok(CoverageStatus::Seeding);
+        match same_hash_target_state(cfg, qb, &target_hash, &req.target_site) {
+            SameHashTargetState::TargetConfirmed => {
+                let note =
+                    "下载器里已有同 info hash 种子，且只挂目标站 tracker；已在该站做种，不重复添加";
+                write_cell(
+                    index,
+                    &req.content_key,
+                    &req.target_site,
+                    CoverageStatus::Seeding,
+                    Some(detail_url.to_string()),
+                    note,
+                );
+                set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
+                index.save()?;
+                log(note);
+                return Ok(CoverageStatus::Seeding);
+            }
+            SameHashTargetState::TargetUnconfirmed => {
+                let note = "下载器里已有同 info hash 种子，只挂目标站 tracker 且校验到 100%；tracker 还没回包，已挂回、待站点确认做种，下一轮复核";
+                write_cell(
+                    index,
+                    &req.content_key,
+                    &req.target_site,
+                    CoverageStatus::Verifying,
+                    Some(detail_url.to_string()),
+                    note,
+                );
+                set_verify_hash(index, &req.content_key, &req.target_site, &target_hash);
+                index.save()?;
+                log(note);
+                return Ok(CoverageStatus::Verifying);
+            }
+            SameHashTargetState::Foreign => {}
         }
         let note = "目标种与下载器已有种子 info hash 相同，但不是“只挂目标站 tracker 且 progress=1”；按策略不改动原种子，跳过该站";
         write_cell(

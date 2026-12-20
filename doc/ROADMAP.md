@@ -7,7 +7,7 @@
 截至 2026-12-20：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1092 条通过（2026-12-20 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 184 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1094 条通过（2026-12-20 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 184 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 45 个（2026-12-17 用户确认加入 rousi；2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`，不再暂停；10571 等已有做种记录不变。
 
@@ -24,7 +24,7 @@
 - Coraline、Kim Sohee、Poirot 都返回 `409 torrent_already_exists`，站点说法是“相同 swarm 或相同原始对象已存在”。
 - 公开搜索和当前账号 `/me/torrent-submissions` 都没有，目标站没有生成详情页；覆盖统一 `manual_check_pending`，不伪造详情页。
 - 2026-12-20 三条都再试过：Coraline 11:13 仍回 409（request_id `f3f922f4-4eb9-4ba6-8d41-74e90aa2fa34`）；用 CookieCloud 刷新登录态后，Poirot 回 409（request_id `6fc335dd-0832-491d-950c-fccb6cd7ff0d`），Kim Sohee 回 409（request_id `4c815878-7fd4-4273-84b0-b568c86cbc12`）。不刷新 cookie 时本机 `rousi.pro` cookie 已过期，`/api/v1/session` 返回 204 空正文，程序会明确报“会话接口返回不是 JSON”，不会误当 409。
-- 下一步：人工在站点提交列表、候选区或待审队列确认归属；当前接口看不到对应条目，程序侧不再重投，确认不是已有条目后再单独决定是否另开新对象提交。
+- 下一步：人工在站点提交列表、候选区或待审队列确认归属；当前接口看不到对应条目，程序侧不再重投，确认不是已有条目后再单独决定是否另开新对象提交。这里“确认归属”就是本人登录肉丝，在提交记录、候选区或待审队列里核对这条 409 挡住的对象是不是自己的（或站上其实已存在同对象），因为公开搜索和账号提交接口都查不到它。
 
 ### 2.3 lajidui 86634：等审核、tracker 未确认
 
@@ -55,9 +55,9 @@
   - 现在 `gatecheck` 和普通真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 会直接拦住候选区页面，简体和繁体/简繁混排都认；`reseed --candidate --yes` 是唯一受控候选入口，会检查 `waitcheck` 并按候选落账。
   - 站点自带 `upload_preview.php` 只读预览已经接进真实提交路径；2026-12-04 用 Poirot 草稿真实回放，预览只返回“会进入候选区等待审核”。同一天已用 `--candidate --yes` 真提交一次，候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，覆盖 `candidate_pending`。候选审核通过后由 `bsend followup` 走同一条收尾路径挂回 qB；没有批准前不改自动发种白名单。
   - 责任边界：GUI 只展示候选状态和结果，不提供候选提交按钮；真实候选提交必须走 CLI 的 `reseed --candidate --yes`，因为这一步需要显式确认、且候选回包容易被误当正式发布。GUI 若以后要做候选提交，必须先让审阅门禁按候选模式出报告，再复用同一份字段提交，不能绕过 `G1 发布入口`。
-- `haoxue`：Next.js/Flux 单页应用，静态上传页拿不到；2026-11-27 走站点接口真发 23943，审核回访已能读“审核中”。是否长期维护浏览器/接口流程仍待决定。
-- `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布；2026-12-13 和 2026-12-20 窗口内两条草稿都因站内已有同条目（[4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1) 等）没有提交。
-- 樱花（2026-12-20 窗口复查）：波洛合集 274.06 GiB，按 8 MiB 重建要 35,080 片，超过站点实测 24,576 片上限，程序本地直接拒绝（16 MiB 会降到 17,540 片，但站点是否接受未实测）；《知否》4K 被 G2 质量档拦住（表单没有 4K 选项）。随后首页/上传页/搜索/收件箱连续返回 Cloudflare 502/530，本轮无法继续提交，等站点恢复后再复核《伪装者》旧草稿。
+- `haoxue`：Next.js/Flux 单页应用，静态上传页拿不到；2026-11-27 走站点接口真发 [23943](https://www.hxpt.org/torrent/23943)，审核回访已能读“审核中”。2026-12-20 复核：详情页返回 200、无静态审核文字；qB 里本来就有站点种子（info hash `85edbcb1…`），本地校验 100%、只挂本站两个 tracker，tracker 尚未回包。此前 `bsend pull` 把“同 hash 且只挂目标站但 tracker 未确认”误写成 `same_hash_skip`，现已改为 `published_checking_seed`（做种待确认）并保留 verifyHash，下一轮由回访继续确认做种。
+- `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布。2026-12-20 窗口内两条判重草稿处理结果：波洛合集（[7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)）与本地分片一致，已用 `bsend pull` 把站上已有种子下回来挂进 qB，校验 100%，覆盖改为 `published_checking_seed`（等 tracker 回包和站点同伴表确认做种）；《广告狂人 S01-S07》（[4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)）站内文件的 pieces 与本地 101 个文件对不上，程序拒绝挂回，判重仍会阻断这条，不重发。
+- 樱花（2026-12-20 晚窗口复查，站点已恢复）：上传页下拉实测只有分辨率 1080p / 1080i / 720p / SD，编码只有 H.264 / VC-1 / Xvid / MPEG-2 / Other，**没有 4K 和 H.265 选项**；《知否》4K 被 G2 质量档硬拦是正确的，不能谎选 1080p 提交。波洛合集 274.06 GiB 在窗口内真发 [129113](https://pt.yinghuapt.top/details.php?id=129113)：程序按站点 24,576 片上限自动从 8 MiB 升到 16 MiB 重建分片，提交 17,540 片（371,622 字节）一次通过，站点改写标题/元信息后的目标种实测 `piece length=16,777,216`；已挂回 qB 校验 100%，tracker 尚未回包，覆盖 `published_checking_seed`，等下一轮回访确认做种。
 - `hdbao` 多条详情页 HTTP 500、`oshen` 详情页 HTTP 500、`ptzone` 知否详情页 HTTP 500：保持原格子，等下轮，不写成“站上没有”。2026-12-15 做种核验再试，hdbao 四条（[54402](https://hdbao.cc/details.php?id=54402)、[54403](https://hdbao.cc/details.php?id=54403)、[54656](https://hdbao.cc/details.php?id=54656)、[54876](https://hdbao.cc/details.php?id=54876)）和 oshen 三条（[57208](http://www.oshen.win/details.php?id=57208)、[57273](http://www.oshen.win/details.php?id=57273)、[57274](http://www.oshen.win/details.php?id=57274)）仍是 HTTP 500，按“打不开不算结论”保留原状态。
 
 ### 2.7 低发种站续测：状态已刷新（2026-12-20）
@@ -129,8 +129,8 @@
 - **收件箱默认只读列表页**：`inbox` 只按标题/行文字分类，默认不读正文，也不把“审核通过/删种”对回覆盖记录；旧消息会一直列出，不能当当前状态。需要看拒绝原因时加 `--bodies N`，只打开审核不通过、删种、警告、下载受限这几类消息的正文，抽一行纯文本摘要；加 `--unread` 先筛掉已读再列、再读；仍然不回信、不点“标记已读”。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
-- **大合集重分片仍有站点上限缺口**：樱花 24,576 片上限下，274 GiB 级合集按当前 8 MiB 重建档会生成 35,080 片，程序本地直接拒绝；16 MiB 会降到 17,540 片，但站点是否接受 16 MiB 分片未实测，是否增加按站分片档位或明确放弃单条待定。
-- **异步回访有积压**：按 2026-12-20 下午 `bsend doctor --json` 口径（当前 release），待核验 115 条（`pendingTotal`）、覆盖记录里等审核或候选 102 个站点格子（`reviewWaiting`），其中 2 个还没挂回 qB（`reviewWithoutSeed`）；另有 11 个站上已找不到或审核没过的格子等人工决定（`reviewNeedsHuman`）；qB 里 40,412 条种子。05:08 手工后台回访 `exit=0`（05:25:32 完成）；11:08 计划任务 `exit=1`，日志写已有长任务持有 `bsend-state.lock`（pid=81296），未执行；下次 17:08。HTTP 500/502/522、tracker 未回包和站点限流仍会留下待复核或人工项。
+- **大合集重分片已有自动升档，樱花实测通过**：樱花 24,576 片上限下，274 GiB 级合集按 8 MiB 重建会生成 35,080 片超限；2026-12-20 新增 `rebuild_piece_size_for_piece_limit`，按站点默认分片档位翻倍到不超片数上限（本例 8 MiB→16 MiB、17,540 片）。已真发 [129113](https://pt.yinghuapt.top/details.php?id=129113)，站点接受 16 MiB 分片并立即发布。其他站如果没有配置 `piece_limit_for_site` 或站点实际拒绝更大分片，仍需按站实测后再启用。
+- **异步回访有积压**：按 2026-12-20 18:50 `bsend doctor --json` 口径（当前 release），待核验 117 条（`pendingTotal`，含已挂回 qB 的待审格与等确认格）、覆盖记录里等审核或候选 101 个站点格子（`reviewWaiting`），其中 0 个还没挂回 qB（`reviewWithoutSeed`；青蛙候选提交本来就不上传种子，已不再算漏挂）；站上已找不到或审核没过等人工决定的格子 0 条（`reviewNeedsHuman`，11 条历史格子已写明“人工已确认不重发”）；qB 里 40,415 条种子。后台回访最近一次 `exit=0`；HTTP 500/502/522、tracker 未回包和站点限流仍会留下待复核项。
 - **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对请求没通试 3 次，间隔 15 秒；超时、连不上、连接被重置；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
@@ -142,10 +142,10 @@
 
 **公开 Git 历史已完成改写并强制推送。** haidan、hdsky、pter 三个站的真实 passkey 在 2026-12-12 用 `git filter-repo` 从提交、分支和标签里替换成占位值；当前树和本地可达历史已无真实值，`fixture_secrets` 测试会拦住新增夹具里的非占位 `passkey=`。
 
-仍有两件事没解决：
+**用户已在 2026-12-20 明确决定不处理以下两项，均按已接受风险保留，不再当作待办追问：**
 
-1. GitHub 强制推送只改引用，旧提交 SHA 仍可能直接访问旧对象；2026-12-20 复核旧提交 `75d82287ea5ec616aced9562b75564a4938234a1` 的网页和 API 地址仍返回 HTTP 200，知道 SHA 的人仍能打开（普通搜索看不到不等于已删除）。要彻底清掉需向 GitHub Support 提交敏感数据移除请求，或删除/重建仓库，必须先得到用户明确确认。
-2. haidan、hdsky、pter 三个站的 passkey 必须在站点侧轮换，并更新本机 `%LOCALAPPDATA%\BoxSend\boxsend.json` / qB tracker；历史改写不能替代轮换。
+1. GitHub 强制推送只改引用，旧提交 `75d82287ea5ec616aced9562b75564a4938234a1` 仍能按 SHA 打开（2026-12-20 复核 HTTP 200）；普通搜索看不到，但旧对象没有清理。
+2. haidan、hdsky、pter 三个站的历史 passkey 没有在站点侧轮换，本机配置和 qB tracker 保持现状。
 
 `Tests/BoxSendTests/Fixtures/` 下仍有含 `userdetails.php?id=` 的第三方页面快照，能看到其他站点的用户名、用户 ID 和勋章；后续新增夹具先替换用户名和用户 ID。详见 `PRIVACY.md`。
 

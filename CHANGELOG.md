@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Feature/Fix — 大合集自动升 16 MiB 分片实测通过、同 hash 待确认落账修正（2026-12-20）
+
+- 大合集分片：`torrent_rewrite.rs` 新增 `rebuild_piece_size_for_piece_limit`，按站点每片上限从默认分片档位翻倍直到不超上限；`reseed.rs` 在 `piece_limit_for_site` 命中时按实际档位重建并记录 MiB。樱花 24,576 片上限下 274.06 GiB 波洛合集由 8 MiB（35,080 片）自动改 16 MiB（17,540 片），窗口内真发 [129113](https://pt.yinghuapt.top/details.php?id=129113) 一次通过，站点目标种实测 `piece length=16,777,216`，已挂回 qB 校验 100%，覆盖 `published_checking_seed` 等回访确认做种。新增单测 `piece_size_bumps_when_preferred_over_piece_limit`。
+- 同 hash 挂回：`reseed.rs` 新增 `same_hash_target_state` 区分“只挂别站/未校验完”“只挂目标站但 tracker 未回包”“tracker 已确认做种”。只挂目标站、校验 100% 但 tracker 未回包时不再记成 `same_hash_skip`，改为 `Verifying`（`published_checking_seed`）并保留 `verifyHash`，审计记 `existed_pending`；haoxue 23943 重新 `pull` 已从误写的同 hash 跳过恢复为做种待确认。新增 e2e 用例 `e2e_same_hash_target_only_unconfirmed_marks_verifying`。
+- 体检口径：`doctor_review_without_seed` 只把未挂回 qB 的待审正式种子算缺口，候选（如青蛙 offers）提交时本来就不上传种子，不再被报成漏挂；`doctor_review_needs_human` 识别备注“人工已确认不重发”，11 个历史 `gone_from_site` 人工项关闭后 `reviewNeedsHuman=0`；2026-12-20 18:50 用新 release 复核 `pendingTotal=117`、`reviewWaiting=101`、`reviewWithoutSeed=0`、`reviewNeedsHuman=0`，qB 40,415 条种子。
+- 文档：记录用户决定——GitHub 公开历史旧对象不清理、haidan/hdsky/pter 三个站 passkey 不换，按已接受风险保留，不再当作待办。
+
 ### Feature/Fix — 青蛙候选提交补链接回查、LongPT 蓝光重编码媒介规则（2026-12-20）
 
 - 青蛙 `offers.php` 候选提交已实测创建 Poirot 候选 [1119](https://qingwapt.com/offers.php?id=1119&off_details=1)（状态 `[待定]`、0 票、覆盖 `candidate_pending`，未挂 qB）；提交只交标题、海报、简介，不上传 `.torrent`。

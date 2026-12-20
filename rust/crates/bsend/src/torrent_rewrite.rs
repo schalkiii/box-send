@@ -160,6 +160,45 @@ pub fn piece_size_for_torrent_size_limit(
     Ok(piece_size.max(doubled))
 }
 
+/// 按片数上限反推重建分片大小：从站点默认档位起，放不下就逐档翻倍。
+///
+/// 只有站点没有公开单片上限、但片数上限已实测时才走这条；例如樱花 274 GiB 合集
+/// 按 8 MiB 需要 35,080 片，超过 24,576 片上限，翻到 16 MiB 后 17,540 片才放得下。
+/// 不猜未知上限，也不改变正常片数种子的分片。
+pub fn rebuild_piece_size_for_piece_limit(
+    src: &[u8],
+    max_piece_count: usize,
+    preferred_piece_size: u64,
+) -> Result<u64> {
+    anyhow::ensure!(max_piece_count > 0, "站点片数上限不能为 0");
+    anyhow::ensure!(
+        preferred_piece_size >= 16 * 1024 && preferred_piece_size.is_power_of_two(),
+        "重建分片大小必须是 16 KiB 以上的 2 的幂：{preferred_piece_size}"
+    );
+    let files = bencode::file_list(src).context("源种缺可解析的文件清单，无法计算分片大小")?;
+    let total_size = if !files.is_empty() {
+        let mut total = 0u64;
+        for (_, length) in files {
+            let n =
+                u64::try_from(length).with_context(|| format!("源种文件长度不是正数：{length}"))?;
+            total = total.checked_add(n).context("源种总大小溢出")?;
+        }
+        total
+    } else {
+        let n = bencode::info_int(src, "length").context("源种缺 length，无法计算总大小")?;
+        u64::try_from(n).context("源种 length 不是正数")?
+    };
+    anyhow::ensure!(total_size > 0, "源种总大小为 0，无法计算分片大小");
+
+    let mut piece_size = preferred_piece_size;
+    while total_size.div_ceil(piece_size) > max_piece_count as u64 {
+        piece_size = piece_size
+            .checked_mul(2)
+            .context("按片数上限翻倍计算分片大小时溢出")?;
+    }
+    Ok(piece_size)
+}
+
 /// 改写结果。
 #[derive(Debug)]
 pub struct RewrittenTorrent {
@@ -964,6 +1003,20 @@ mod tests {
         assert!(piece_size > 16 * 1024, "{piece_size}");
         assert_eq!(torrent_size_limit_for_site("itzmx"), Some(266_240));
         assert_eq!(torrent_size_limit_for_site("tey"), None);
+    }
+
+    #[test]
+    fn piece_size_bumps_when_preferred_over_piece_limit() {
+        // 樱花波洛 274 GiB / 8 MiB 源种：35,080 片超过 24,576 片上限；
+        // 按 16 MiB 落到 17,540 片。
+        let src = many_piece_torrent(35_080, (8 * 1024 * 1024) as i64);
+        let chosen = rebuild_piece_size_for_piece_limit(&src, 24_576, REBUILD_PIECE_SIZE).unwrap();
+        assert_eq!(chosen, 16 * 1024 * 1024);
+        // 183 GiB / 8 MiB 源种：47,000 片 * 4 MiB = 183.6 GiB，
+        // 按 8 MiB 是 23,500 片，仍留在 8 MiB 档，不能被无条件放大。
+        let src = many_piece_torrent(47_000, (4 * 1024 * 1024) as i64);
+        let chosen = rebuild_piece_size_for_piece_limit(&src, 24_576, REBUILD_PIECE_SIZE).unwrap();
+        assert_eq!(chosen, REBUILD_PIECE_SIZE);
     }
 
     #[test]
