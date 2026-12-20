@@ -485,6 +485,24 @@ pub fn preflight_reseed_candidate(
     })
 }
 
+/// IMDb 命中同片后，再用目标条目的总大小区分“同一份文件”和“同片其他版本”。
+/// 返回 `None` 表示页面大小读不出，调用方必须按保守口径阻断。
+fn imdb_hit_size_differs(
+    expected_size: i64,
+    page: &crate::sites::nexusphp::TorrentPage,
+) -> Option<bool> {
+    if expected_size <= 0 {
+        return None;
+    }
+    page.size_bytes.map(|actual| {
+        !crate::sites::nexusphp::sizes_close_with_slack(
+            actual,
+            expected_size,
+            page.size_slack_bytes,
+        )
+    })
+}
+
 fn check_target_duplicate(
     req: &ReseedRequest,
     review: &ReviewReport,
@@ -501,19 +519,79 @@ fn check_target_duplicate(
     let tgt = &carry.tgt;
     let imdb = review.info.imdb.as_deref();
     log("目标站判重：先看 IMDb/片名…");
+    let mut imdb_other_versions: Vec<TargetDuplicateHit> = Vec::new();
     match target_has_imdb(tgt, imdb, &review.info.name, throttle, log) {
         Ok(Some((detail_url, title))) => {
-            log(&format!("目标站判重命中（IMDb）：{title} {detail_url}"));
-            return TargetDuplicateScan {
-                checked: true,
-                hit: Some(TargetDuplicateHit {
-                    detail_url,
-                    title,
-                    via: "imdb",
-                    note: None,
-                }),
-                ..TargetDuplicateScan::default()
-            };
+            // IMDb 区按条目/片名命中，只能说明是同片；是否同一份文件还要看总大小。
+            // 同名不同总大小就是不同版本（例如 gtk 的 105.15 GB 与本地 95.10 GiB），
+            // 不能被 IMDb 命中直接拦成“站内已有”，否则允许其他版本的规则形同虚设。
+            if let Some(t) = throttle {
+                if !t.acquire(&tgt.site_id, BudgetKind::Search) {
+                    return TargetDuplicateScan {
+                        checked: false,
+                        error: Some("目标站检索预算用完".into()),
+                        ..TargetDuplicateScan::default()
+                    };
+                }
+            }
+            match tgt.fetch_torrent_page(&detail_url) {
+                Ok(page) => match imdb_hit_size_differs(carry.page.size_bytes, &page) {
+                    Some(true) => {
+                        let actual = page.size_bytes.unwrap_or_default();
+                        log(&format!(
+                            "目标站 IMDb 命中同名条目，但总大小不同（目标站 {actual} 字节，本地 {} 字节），按其他版本继续：{title} {detail_url}",
+                            carry.page.size_bytes
+                        ));
+                        imdb_other_versions.push(TargetDuplicateHit {
+                            detail_url,
+                            title,
+                            via: "imdb",
+                            note: Some(format!(
+                                "总大小不同（目标站 {actual} 字节，本地 {} 字节），不是同一份文件",
+                                carry.page.size_bytes
+                            )),
+                        });
+                    }
+                    Some(false) => {
+                        log(&format!("目标站判重命中（IMDb）：{title} {detail_url}"));
+                        return TargetDuplicateScan {
+                            checked: true,
+                            hit: Some(TargetDuplicateHit {
+                                detail_url,
+                                title,
+                                via: "imdb",
+                                note: None,
+                            }),
+                            ..TargetDuplicateScan::default()
+                        };
+                    }
+                    None => {
+                        // 详情页大小读不出来时不能猜成“不同版本”，保持原来的阻断口径。
+                        log(&format!(
+                            "目标站判重命中（IMDb，详情页大小读不出，按可能重复处理）：{title} {detail_url}"
+                        ));
+                        return TargetDuplicateScan {
+                            checked: true,
+                            hit: Some(TargetDuplicateHit {
+                                detail_url,
+                                title,
+                                via: "imdb",
+                                note: Some("详情页总大小读不出，未确认是否同一份文件".into()),
+                            }),
+                            ..TargetDuplicateScan::default()
+                        };
+                    }
+                },
+                Err(e) => {
+                    let error = format!("IMDb 命中详情页读取失败：{e:#}");
+                    log(&format!("目标站判重失败（IMDb）：{error}"));
+                    return TargetDuplicateScan {
+                        checked: false,
+                        error: Some(error),
+                        ..TargetDuplicateScan::default()
+                    };
+                }
+            }
         }
         Ok(None) => {}
         Err(e) => {
@@ -599,24 +677,24 @@ fn check_target_duplicate(
         &mut gate,
     );
     let local = ReleaseTraits::from_release(&review.info);
-    let mut versions: Vec<TargetDuplicateHit> = other
-        .versions
-        .iter()
-        .map(|hit| {
-            let candidate = ReleaseTraits::from_title(&hit.title);
-            let note = match compare_release(&local, &candidate) {
-                SameRelease::Same => Some("制作组/视频/音频与源一致".to_string()),
-                SameRelease::Different(reason) => Some(reason),
-                SameRelease::Unknown(reason) => Some(format!("信息不足：{reason}")),
-            };
-            TargetDuplicateHit {
-                detail_url: hit.detail_url.clone(),
-                title: hit.title.clone(),
-                via: "name",
-                note,
-            }
-        })
-        .collect();
+    let mut versions: Vec<TargetDuplicateHit> = imdb_other_versions;
+    for hit in &other.versions {
+        if versions.iter().any(|v| v.detail_url == hit.detail_url) {
+            continue;
+        }
+        let candidate = ReleaseTraits::from_title(&hit.title);
+        let note = match compare_release(&local, &candidate) {
+            SameRelease::Same => Some("制作组/视频/音频与源一致".to_string()),
+            SameRelease::Different(reason) => Some(reason),
+            SameRelease::Unknown(reason) => Some(format!("信息不足：{reason}")),
+        };
+        versions.push(TargetDuplicateHit {
+            detail_url: hit.detail_url.clone(),
+            title: hit.title.clone(),
+            via: "name",
+            note,
+        });
+    }
     // 大小只认 0.01 个显示单位内的；即便大小相同，也要制作组、视频、音频
     // 都一致才判重复。制作组不同（如 Psaro vs Fury@HDSky）就是另一个版本。
     let mut duplicate: Option<TargetDuplicateHit> = None;
@@ -1787,5 +1865,36 @@ mod tests {
         assert!(report.blockers().is_empty());
         assert_eq!(report.to_json(0)["ready"], true);
         assert!(report.render(0).contains("目标站判重：没有命中"));
+    }
+
+    #[test]
+    fn imdb_hit_compares_target_size_to_allow_other_versions() {
+        let page = |size_bytes| crate::sites::nexusphp::TorrentPage {
+            name: "S01-S07 Mad Men 2007-2014 1080p Blu-ray x265 AC3".into(),
+            download_url: "https://x.example/download.php?id=4183".into(),
+            size_bytes,
+            size_slack_bytes: None,
+            uploader_uid: None,
+            uploader_name: None,
+            current_uid: None,
+            current_name: None,
+        };
+        let local_size = 102_108_950_642_i64;
+        // gtk 4183 总大小 112,904,575,823 字节，比本地大 10 GB 多：是另一份文件。
+        assert_eq!(
+            imdb_hit_size_differs(local_size, &page(Some(112_904_575_823))),
+            Some(true)
+        );
+        assert_eq!(
+            imdb_hit_size_differs(local_size, &page(Some(local_size))),
+            Some(false),
+            "总大小在显示精度内一致时仍按可能重复阻断"
+        );
+        assert_eq!(
+            imdb_hit_size_differs(local_size, &page(None)),
+            None,
+            "详情页大小读不出时不能猜成其他版本"
+        );
+        assert_eq!(imdb_hit_size_differs(0, &page(Some(local_size))), None);
     }
 }
