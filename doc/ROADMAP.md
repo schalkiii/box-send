@@ -54,10 +54,11 @@
   - 站点自带 `upload_preview.php` 只读预览已经接进真实提交路径；2026-12-04 用 Poirot 草稿真实回放，预览只返回“会进入候选区等待审核”。同一天已用 `--candidate --yes` 真提交一次，候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，覆盖 `candidate_pending`。候选审核通过后由 `bsend followup` 走同一条收尾路径挂回 qB；没有批准前不改自动发种白名单。
   - 责任边界：GUI 只展示候选状态和结果，不提供候选提交按钮；真实候选提交必须走 CLI 的 `reseed --candidate --yes`，因为这一步需要显式确认、且候选回包容易被误当正式发布。GUI 若以后要做候选提交，必须先让审阅门禁按候选模式出报告，再复用同一份字段提交，不能绕过 `G1 发布入口`。
 - `haoxue`：Next.js/Flux 单页应用，静态上传页拿不到；2026-11-27 走站点接口真发 23943，审核回访已能读“审核中”。是否长期维护浏览器/接口流程仍待决定。
-- `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布；2026-12-13 窗口内两条草稿都因站内已有同条目（[4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1) 等）没有提交。
+- `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布；2026-12-13 和 2026-12-20 窗口内两条草稿都因站内已有同条目（[4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1) 等）没有提交。
+- 樱花（2026-12-20 窗口复查）：波洛合集 274.06 GiB，按 8 MiB 重建要 35,080 片，超过站点实测 24,576 片上限，程序本地直接拒绝（16 MiB 会降到 17,540 片，但站点是否接受未实测）；《知否》4K 被 G2 质量档拦住（表单没有 4K 选项）。随后首页/上传页/搜索/收件箱连续返回 Cloudflare 502/530，本轮无法继续提交，等站点恢复后再复核《伪装者》旧草稿。
 - `hdbao` 多条详情页 HTTP 500、`oshen` 详情页 HTTP 500、`ptzone` 知否详情页 HTTP 500：保持原格子，等下轮，不写成“站上没有”。2026-12-15 做种核验再试，hdbao 四条（[54402](https://hdbao.cc/details.php?id=54402)、[54403](https://hdbao.cc/details.php?id=54403)、[54656](https://hdbao.cc/details.php?id=54656)、[54876](https://hdbao.cc/details.php?id=54876)）和 oshen 三条（[57208](http://www.oshen.win/details.php?id=57208)、[57273](http://www.oshen.win/details.php?id=57273)、[57274](http://www.oshen.win/details.php?id=57274)）仍是 HTTP 500，按“打不开不算结论”保留原状态。
 
-### 2.7 低发种站续测：状态已刷新（2026-12-13）
+### 2.7 低发种站续测：状态已刷新（2026-12-20）
 
 2026-12-10 已发布并挂 qB，下一页只需要回访核审核和做种，不要重发：
 
@@ -68,8 +69,10 @@
 - 北洋园 [656479](https://www.tjupt.org/details.php?id=656479&uploaded=1)《弥留之国的爱丽丝 S01》：2026-12-17 回访详情页写“没有该ID的种子”，覆盖同步为 `gone_from_site`（站上已找不到）；不再等待审核、不重投。
 - LongPT [52054](https://longpt.org/details.php?id=52054)《弥留之国的爱丽丝 S01》：2026-12-13 窗口内新发，qB 校验 100%；回访确认 tracker 已回包、站点同伴表看到当前账号在做种，覆盖已升 `reseeded`。
 - 樱花 [126721](https://pt.yinghuapt.top/details.php?id=126721)《周星驰作品合集》：2026-12-13 窗口内新发；源种 47,014 片被 `Too many pieces` 拒绝，按 24,576 片上限 / 8 MiB 重建为 23,507 片后通过；qB 校验 100%，回访确认做种，覆盖已升 `reseeded`。
+- LongPT [52449](https://longpt.org/details.php?id=52449)《下一个素熙》：2026-12-20 窗口内新发，源 carpt 48561，目标 hash `21c36020…`；5 张图、标签「高码、高分」，挂回 qB 校验 100%，`published_awaiting_review`（页面仍标“未审”，tracker 仍 `status=1`）。
+- LongPT [52451](https://longpt.org/details.php?id=52451)《女权之声 / Suffragette》：2026-12-20 窗口内新发，源 UBits 202105；人工核对发现初始预检缺站规要求的海报，补豆瓣海报后最终 4 张图；站内 [5459](https://longpt.org/details.php?id=5459) 是 4K WEB-DL 其他版本，按“不按画质判重”继续提交；目标 hash `a03443cd…`，挂回 qB 校验 100%，`published_awaiting_review`（页面仍标“未审”，tracker 仍 `status=1`）。
 
-站点细节和当轮现场见 `SITES.md` 2.37。
+站点细节和当轮现场见 `SITES.md` 2.37 和 2.46。
 
 ### 2.8 2026-12-15 凌晨回访批次（20 审 + 20 做种）
 
@@ -123,7 +126,8 @@
 - **收件箱默认只读列表页**：`inbox` 只按标题/行文字分类，默认不读正文，也不把“审核通过/删种”对回覆盖记录；旧消息会一直列出，不能当当前状态。需要看拒绝原因时加 `--bodies N`，只打开审核不通过、删种、警告、下载受限这几类消息的正文，抽一行纯文本摘要；加 `--unread` 先筛掉已读再列、再读；仍然不回信、不点“标记已读”。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
-- **异步回访有积压**：按 2026-12-20 09:03 的 `bsend doctor --json` 口径（重编后的 release 对齐 HEAD `0756dc2`），待核验 112 条（`pendingTotal`，按 hash 去重、只算挂回 qB 能查 tracker 的）；覆盖记录里等审核或候选 101 个站点格子（`reviewWaiting`），其中 1 个还没挂回 qB（`reviewWithoutSeed`）；另有 11 个站上已找不到或审核没过的格子等人工决定（`reviewNeedsHumanItems`，每条带详情页链接）；qB 里 40,394 条种子；后台回访最近一次 `exit=0`（2026-12-20 05:25:32），计划任务 `BoxSend Followup` 上次 05:08 结果 0、下次 11:08。HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
+- **大合集重分片仍有站点上限缺口**：樱花 24,576 片上限下，274 GiB 级合集按当前 8 MiB 重建档会生成 35,080 片，程序本地直接拒绝；16 MiB 会降到 17,540 片，但站点是否接受 16 MiB 分片未实测，是否增加按站分片档位或明确放弃单条待定。
+- **异步回访有积压**：按 2026-12-20 10:12 的 `bsend doctor --json` 口径（重编后的 release 对齐 HEAD `c716eef`，本轮 LongPT 两条新发之后），待核验 114 条（`pendingTotal`，按 hash 去重、只算挂回 qB 能查 tracker 的）；覆盖记录里等审核或候选 103 个站点格子（`reviewWaiting`），其中 1 个还没挂回 qB（`reviewWithoutSeed`）；另有 11 个站上已找不到或审核没过的格子等人工决定（`reviewNeedsHumanItems`，每条带详情页链接）；qB 里 40,411 条种子；后台回访最近一次 `exit=0`（2026-12-20 05:25:32），计划任务 `BoxSend Followup` 上次 05:08 结果 0、下次 11:08。HTTP 500/502/522 和 tracker 拒绝客户端仍会留下人工项。
 - **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对请求没通试 3 次，间隔 15 秒；超时、连不上、连接被重置；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。

@@ -216,7 +216,7 @@ xingyunge, agsvpt, panda, muxuege, fenghuang, gtk
 | ubits | ≥3 张可达截图 + 1 张海报；有豆瓣条目时简介必须带 `[ptgen]`；`source_sel` 地区、`team_sel=Other` 必填；图床黑名单 | 详情页海报由 `[ptgen]https://movie.douban.com/subject/<id>/[/ptgen]` 渲染，不是 `<img>`；程序会把简介整理成“转载/制作声明 + ptgen + 截图”。2026-12-06 383138《天才瑞普利》只放 3 张截图被退“缺海报图，帮你改了，后续可以参考这个格式”，管理员改后的编辑页就是 `[quote] + [ptgen] + 3 张 pixhost 截图`；2026-12-13 回访详情页已回 HTTP 404，覆盖记录改为 `gone_from_site`，qB 里那条还挂着该站 tracker，由人决定删不删，不重发、不私信。imgbox 会被直接拒，改用 pixhost；按 pieces + 文件清单核对（白名单仅日志）。2026-11-28 复核 379266 页面已显示 `(通过)`，站内信 1604294 明确“被站点管理员审核通过”，旧“页面仍标不通过”作废；同伴表有上传 98.80 GB |
 | xingyunge | 默认 | tracker 域名别名已补；按 qB 覆盖真值核对，不凭页面域名猜 |
 | panda | 主标题禁中文；简介按六段顺序装配；≥4 张可达图；链接 + MediaInfo | 站规简介按【转载出处】【制作说明】【海报】【简介】【info】【截图】六段排列；2026-11-27 闭环跑通。2026-11-29 复核 141840：详情页标题旁绿色 `title="通过"`、1 做种者、18 下载者，页面可见五段（【制作说明】未显示），覆盖 `reseeded`；收件箱里“通过后又拒绝但原因为空”的消息不再作为当前状态，见 2.12 |
-| gtk | `team_sel` 兜底 Other=5；发布窗口按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口` 硬拦；`multiPicks.tags` 里的「国语」「中字」不再直接写字段，标签改由逐项判据决定 | 配了 `overrides.proxy` 和共享 tracker `t.myaltbox.com` 的 `announceURL`；波洛合集站内已有 [7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)，判重按换序词元容忍命中；广告狂人站内已有 [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)；2026-12-13 窗口内两条都未提交 |
+| gtk | `team_sel` 兜底 Other=5；发布窗口按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口` 硬拦；`multiPicks.tags` 里的「国语」「中字」不再直接写字段，标签改由逐项判据决定 | 配了 `overrides.proxy` 和共享 tracker `t.myaltbox.com` 的 `announceURL`；波洛合集站内已有 [7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)，判重按换序词元容忍命中；广告狂人站内已有 [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)；2026-12-13 和 2026-12-20 窗口内两条都未提交 |
 | muxuege | `team_sel` 兜底 Other=52；普通 AAC 取 6；年代档抽不到年份留空 | 源简介只剩 1 张豆瓣海报时，用抽帧脚本补 pixhost 截图满足门禁 |
 | fenghuang | `team_sel` 只有 other=1；无地区、无音频码下拉 | 详情页编号从站点下载种子的评论字段取到 |
 
@@ -1079,6 +1079,23 @@ LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.o
 
 **两条新种的 tracker 都还没回包**：qB 里 progress 都是 100%，`torrents/trackers` 里目标站 `status=1`、没有 message；LongPT 和樱花详情页都没有“未审 / 候选 / 审核不通过”标记，但不能因此写成“已做种”，下一步由 `bsend followup` 继续核。
 
+### 2.46 2026-12-20 周末发布窗口：LongPT 两条真发，gtk 判重，樱花片数/站点故障
+
+北京时间周日 09:50–10:12，gtk、LongPT、樱花仍在 `周六 12:00–周日 23:59` 窗口内。按 qB 现场草稿逐条预检，LongPT 真发两条，其余因站内已有、质量档、片数上限或站点 502/530 未提交。发前用只读 `bsend inbox --sites gtk,longpt,yinghua --bodies 5` 扫了收件箱：gtk/longpt 登录正常，没有新的审核不通过或删种；LongPT 历史自动审核提醒（《伪装者》等）已在页面上修正，不再重投；yinghua 收件箱返回 HTTP 530。
+
+| 站点 | 条目 | 结果 | 备注 |
+| --- | --- | --- | --- |
+| gtk | 波洛合集 | 站内判重命中，不提交 | 站上已有 [7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)《Agatha Christies Poirot S01-S13 Collection Bluray 1080p x265 10bit MNHD-FRDS》，预检门禁全 pass，但 `ready=false`；本地 cookie 已过期，预检要加 `--cookiecloud` |
+| gtk | [4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)《广告狂人 S01-S07》 | 站内判重命中，不提交 | 站上已有 `S01-S07 Mad Men 2007-2014 1080p Blu-ray x265 AC3￡cXcY@FRDS`；门禁全 pass，但 `ready=false` |
+| LongPT | [52449](https://longpt.org/details.php?id=52449)《下一个素熙》 | 已发布，等审核 | 源 carpt 48561；提交标题 `Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro`，5 张图（Pixhost 海报 1 + 截图 4），标签「高码、高分」；站点改写目标 hash `21c36020…`，pieces 和文件清单一致后挂回 qB，校验 100%；详情页仍标“未审”，tracker 仍 `status=1` |
+| LongPT | [52451](https://longpt.org/details.php?id=52451)《女权之声 / Suffragette》 | 已发布，等审核 | 源 UBits 202105；初始预检只有 3 张截图，人工核对站规发现 LongPT 要求电影必须有海报/封面，用 `seed-images.py --douban 25821498 --count 3 --replace` 补豆瓣海报后再预检，最终 4 张图（海报 1 + 截图 3），20 字段，标签「英字、DIY、中字、高码、高分、杜比」；站内 [5459](https://longpt.org/details.php?id=5459) 是 4K WEB-DL 其他版本，按“不按画质判重”继续提交；构造 hash `798c8683…`，站点改写目标 hash `a03443cd…`，pieces 和文件清单一致后挂回 qB，校验 100%；详情页仍标“未审”，tracker 仍 `status=1` |
+| 樱花 yinghua | 波洛合集 | 片数超上限，本地拒绝 | 274.06 GiB；按站点 24,576 片上限和当前 8 MiB 重建档会生成 35,080 片，程序在 POST 前直接拒绝；16 MiB 会降到 17,540 片，但站点是否接受 16 MiB 分片未实测，没有硬发 |
+| 樱花 yinghua | 《知否》4K 60fps WEB-DL H265 | 质量档门禁拦截 | `G2 质量档：下拉未选 standard_sel`；樱花表单没有 4K 档，这是已知能力缺口 |
+
+**LongPT 第二轮的两条现场**：`reseed --site longpt` 的草稿列表受每站每日 2 条额度限制；发完《下一个素熙》后列表显示《伪装者》和《女权之声》，但《伪装者》命中本地旧记录 [51992](https://longpt.org/details.php?id=51992)，`--only 女权之声` 单条预检 `ready=true`。首次 `--yes` 因 qB WebUI 再次卡住（`GET /app/version` 超时）在提交前中止；等 qB 应答恢复后重跑一次成功，没有重复 POST。`--only The.Disguiser --site yinghua` 只读到上传页 Cloudflare 502；随后樱花首页、上传页、搜索和收件箱连续返回 502/530，10:11 仍打不开，本轮无法继续测樱花。
+
+**发后统计**：`bsend status --json` 显示 `published_awaiting_review=95`（本轮前 93，+2）；10:12 的 `bsend doctor --json`：待核验 114（+2）、等审核 103（+2）、其中未挂回 1、等人工 11、qB 里 40,411 条种子；两条新种都还要等站点审核和 tracker 回包，下一步由 `bsend followup` 继续核，不提前写成已做种。
+
 ### 2.10 2026-12-08 樱花换域复站
 
 旧记录里的 `yinghua` 是 `http://pt.ying.us.kg/`，2026-09-20 已关站。2026-12-08 实测新域 [https://pt.yinghuapt.top/](https://pt.yinghuapt.top/) 是活的 NexusPHP：登录页标题是「樱花🌸 :: 登录 - Powered by NexusPHP」，上传页 [upload.php](https://pt.yinghuapt.top/upload.php) 有完整静态表单，POST 到 `takeupload.php`，tracker 是 `https://pt.yinghuapt.top/announce.php`。
@@ -1189,7 +1206,7 @@ LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.o
 | kufei | 库非 | kufei.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-25 核对《人民的名义》`142202`：站点种同 `info hash`，qB progress=1、只挂 kufei tracker，按 `bsend pull` 复核记 `seeding`；2026-11-27 真实下拉 `medium_sel[4]=6` 是 BD Remux，草稿 79 已落 6 |
 | lajidui | 垃圾堆 | pt.lajidui.top | NexusPHP | 是 | — | — | ok | processing_sel[4] 未选 | ok | 1 | 2026-11-26 程序已自动填 MP4/MKV、大陆/日韩/欧美、制作组或 Other；表单检查显示“未选”是检查工具只读原表单，不是发种时留空。**候选范围失守：85084、85085 是安全集（允许转载内容范围）之外误发**，这条此前没记；后续选种要先核对内容是否在安全集内，再谈下拉和图片 |
 | lemonhd | 柠檬不甜 | lemonhd.net | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 1 | 2026-11-23 首次实发 48970（`3c00cbb2…`）并补挂校验 100%；站上改写 hash，已加入白名单；savept.icu 同名 LemonHD（lemonhd.club）标注已关站 2026-03-13，本配置域名 lemonhd.net 实测存活 |
-| longpt | 龙 | longpt.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 2026-11-29 真发 [51416](https://longpt.org/details.php?id=51416)《Coraline 1080p BD50》，作者 `Schalkiii`、43.71 GB、5 图；带登录态的 `upload.php` 有 `takeupload.php` 真表单，旧 `no-form` 结论作废。站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13；08:15 页面无审核标记、同伴表看到 `Schalkiii` 做种、qB 累计上传约 4.75 GB，覆盖 `reseeded`。FAQ 仍写只有授权用户能发布、`User` 仅周六 12:00–周日 23:59 可发；表单没有「原生原盘」复选框 |
+| longpt | 龙 | longpt.org | NexusPHP | 是 | — | — | ok | team_sel[4] 未选 | ok | 3 | 2026-11-29 真发 [51416](https://longpt.org/details.php?id=51416)《Coraline 1080p BD50》，作者 `Schalkiii`、43.71 GB、5 图；带登录态的 `upload.php` 有 `takeupload.php` 真表单，旧 `no-form` 结论作废。站点自动审核因豆瓣 8.5 分未勾「高分」退审，已补标签 13；08:15 页面无审核标记、同伴表看到 `Schalkiii` 做种、qB 累计上传约 4.75 GB，覆盖 `reseeded`。FAQ 仍写只有授权用户能发布、`User` 仅周六 12:00–周日 23:59 可发；表单没有「原生原盘」复选框。2026-12-20 窗口内再发 [52449](https://longpt.org/details.php?id=52449)《下一个素熙》和 [52451](https://longpt.org/details.php?id=52451)《女权之声》，均 `published_awaiting_review`，见 2.46 |
 | luckpt | 幸运 | pt.luckpt.de | NexusPHP | 是 | — | — | ok | team_sel[4] 自动选 Other | ok | 4 | 2026-11-24 晚《伪装者》`61102` 简介 9 张 `i13.tietuku.com` 死图已换 imgbox（复查 0 旧图 / 9 新图），回包 `edited=1&audit_pending=1`；2026-11-25 新发 A Touch of Zen `61704`、绿里奇迹 `61705`、The Intern `61706`、Black `61707`，均已审核结束、qB progress=1、只挂 luckpt tracker。**2026-11-28 收件箱 85608（10 天 1 时前）**：61102 被 LuckAudit 拒绝，原因写“未勾中字标签、简介缺 IMDb/豆瓣/TMDB 链接、MediaInfo 为空”；当前详情页已有 IMDb 链接和 MediaInfo，编辑页也已勾「中字」（值 6，23 是原创），页面无禁止/未审标记、1 个做种者。旧拒绝里的“中字未选”与实际不符，不再记为待修；后续预审仍要查中字、链接和 MediaInfo。 |
 | nanyang | 南洋 | nanyangpt.com | NexusPHP | 是 | — | — | ok | [nanyang] 表单里没找到「中字/完结/国语」类标签复选框，请发布后手动补 | unsupported | 6 | 2026-11-24 首次实发 `226159`（《知否》，源 soulvoice）；站上 hash 与构造不同（构造 `187d1487…`，站上 `8a9b9ab2…`），已加入 hash 改写白名单，把站点种子下回来挂进 qB，校验 100%、单站 tracker（见 2.3） |
 | nicept | 老师 | nicept.net | NexusPHP | 是 | — | — | ok | type 未选 | ok | 1 |  |
@@ -1257,7 +1274,7 @@ LongPT 的《伪装者》草稿仍命中本地旧记录 [51992](https://longpt.o
 | tlf | 吐鲁番 | pt.eastgame.org | NexusPHP | — | — | — | 未测 |  | 未测 | 0 |  |
 | torrentleech | TorrentLeech | torrentleech.cc | custom | — | — | — | 未测 |  | 未测 | 0 |  |
 | yemapt | 野马 | yemapt.org | YemaPT | — | — | — | 未测 |  | 未测 | 2 |  |
-| yinghua | 樱花 | pt.yinghuapt.top | NexusPHP | 是 | — | — | ok | 字段15 / 下拉8 / MediaInfo:内嵌简介；标签识别“完结、国语、中字” | 未测 | 1 | 2026-12-08 换域复站；登录态有效（Schalkiii / UID 12443，User）；表单可解析，但 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker，`overrides.sourceDisabled=true`，只当目标站；2026-12-13 窗口内真发 [126721](https://pt.yinghuapt.top/details.php?id=126721)，源种 47,014 片被 `Too many pieces` 拒绝后按 24,576 片上限 / 8 MiB 重建为 23,507 片通过，见 2.10 |
+| yinghua | 樱花 | pt.yinghuapt.top | NexusPHP | 是 | — | — | ok | 字段15 / 下拉8 / MediaInfo:内嵌简介；标签识别“完结、国语、中字” | 未测 | 1 | 2026-12-08 换域复站；登录态有效（Schalkiii / UID 12443，User）；表单可解析，但 User 限周六 12:00–周日 23:59 发布；站规禁止把本站种子转到其他 tracker，`overrides.sourceDisabled=true`，只当目标站；2026-12-13 窗口内真发 [126721](https://pt.yinghuapt.top/details.php?id=126721)，源种 47,014 片被 `Too many pieces` 拒绝后按 24,576 片上限 / 8 MiB 重建为 23,507 片通过，见 2.10。2026-12-20 窗口复查：波洛合集 274.06 GiB 按 8 MiB 重建仍要 35,080 片，超上限本地拒绝；《知否》4K 被质量档门禁拦；随后站点返回 502/530，见 2.46 |
 | yzyy | YZYY | yzyy.org | Discuz | — | — | — | 未测 |  | 未测 | 0 |  |
 | zhuque | 朱雀 | zhuque.in | TNode | — | — | — | 未测 |  | 未测 | 1 |  |
 
