@@ -131,7 +131,7 @@ def fetch_category_fields(session, base_url: str, torrent_id: str, referer: str)
         print(f"分类字段读取 HTTP {r.status_code}，跳过")
         return {}
     # 返回的是 `<tr>` 片段，不是完整表单，FormParser 不会收；直接按 input 标签取。
-    wanted = ("cname", "ename", "district")
+    wanted = ("cname", "ename", "district", "specificcat")
     out: dict[str, str] = {}
     for tag in re.findall(r"<input[^>]*>", r.text, re.IGNORECASE):
         name_m = re.search(r'name=["\']([^"\']+)', tag, re.IGNORECASE)

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 北洋园编辑页回填剧集分类并补齐 656010 海报（2026-12-20）
+
+- `scripts/edit-seed.py` 的 `fetch_category_fields` 读取编辑页动态字段时新增 `specificcat`，避免保存剧集种子时把“剧集类型”清空、主标题丢掉 `[大陆]` 前缀；`scripts/tests/test_edit_seed.py` 新增 `CategoryFieldsTest.test_reads_specificcat_for_tv_series`（20 条纯函数测试），Python 维护脚本测试从 183 条增至 184 条。
+- 北洋园 [656010](https://www.tjupt.org/details.php?id=656010) 按管理组 2026-12-17 评论“缺少海报”处理：豆瓣 `25994712` 竖版海报上传 pixhost 后放到简介第一张图，简介图片 3 张增至 4 张；并补回首次保存被清掉的 `specificcat=大陆`，主标题恢复 `[大陆][伪装者][The Disguiser 2015 S01E01-E41 1080p HDTV x264 AAC-JING]`，详情页仍为 `@待审核`。
+
 ### Code quality — 肉丝上传接口只读检查统一 `api_items` 解析（2026-12-18）
 
 - `scripts/rousi-upload-check.py` 新增 `api_items`，`capabilities`、`categories`、`facets` 三处回包都统一兼容 `{"items": [...]}` 与裸列表，和 Rust `sites/peergo.rs` 的 `items()` 行为一致；原先缺权限分支的裸列表回包会抛 `AttributeError`。

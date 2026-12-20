@@ -129,6 +129,33 @@ class CategoryFieldsTest(unittest.TestCase):
             {"cname": "坠落", "ename": "The Fall 2006 2160p", "district": "美国"},
         )
 
+    def test_reads_specificcat_for_tv_series(self):
+        html = (
+            "<tr><td><input type='text' name='cname' value='伪装者' /></td>"
+            "<td><input type='text' name='ename' value='The Disguiser' /></td></tr>"
+            "<tr><td><input type='text' id='specificcat' name='specificcat' value='大陆'></td></tr>"
+        )
+
+        class Resp:
+            status_code = 200
+            text = html
+
+        class Session:
+            def get(self, *args, **kwargs):
+                return Resp()
+
+        got = edit_seed.fetch_category_fields(
+            Session(), "https://x", "656010", "https://x/edit.php?id=656010"
+        )
+        self.assertEqual(
+            got,
+            {
+                "cname": "伪装者",
+                "ename": "The Disguiser",
+                "specificcat": "大陆",
+            },
+        )
+
 
 class EncodedParamsStripTest(unittest.TestCase):
     def test_removes_tech_block_and_keeps_screenshot_heading_and_images(self):
