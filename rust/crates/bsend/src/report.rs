@@ -1204,9 +1204,31 @@ mod tests {
             }),
             forbid_reseed: false,
         };
-        idx.contents
-            .insert("m:d".into(), entry("Show.1080p", "d", true));
+        let mut main = entry("Show.1080p", "d", true);
+        main.torrents.insert(
+            "src".into(),
+            crate::index::TorrentMeta {
+                save_path: "/data".into(),
+                category: None,
+                last_seen: 1,
+                tracker_hosts: vec!["src.example".into()],
+                hash_v2: None,
+                added_on: 0,
+            },
+        );
+        idx.contents.insert("m:d".into(), main);
         let mut twin = entry("Show.1080p", "d", false);
+        twin.torrents.insert(
+            "twin".into(),
+            crate::index::TorrentMeta {
+                save_path: "/data".into(),
+                category: None,
+                last_seen: 1,
+                tracker_hosts: vec!["b.example".into()],
+                hash_v2: None,
+                added_on: 0,
+            },
+        );
         twin.coverage.insert(
             "a".into(),
             crate::index::SiteCoverage {
