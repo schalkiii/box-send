@@ -262,9 +262,10 @@ impl CoverageSettings {
             .filter(|f| f.min_screenshots > 0)
             .map(|f| f.min_screenshots);
         if rules.poster_first.is_none() {
-            // 青蛙和 AGSVPT 审核明确要求海报在简介文字之前；这是站规硬规则，
-            // 不依赖配置里有没有写，避免配置漏项时又把图放到文末被退回。
-            rules.poster_first = Some(matches!(site, "qingwa" | "agsvpt"));
+            // 青蛙、AGSVPT 审核明确要求海报在简介文字之前；LongPT 站规要求
+            // 简介包含海报/封面，第一张图按海报口径检查，poster_first 保证它排最前。
+            // 这是站规硬规则，不依赖配置里有没有写。
+            rules.poster_first = Some(matches!(site, "qingwa" | "agsvpt" | "longpt"));
         }
         if site == "cspt" {
             // 财神站规：MediaInfo 必须放独立栏、简介里不能带 MediaInfo、

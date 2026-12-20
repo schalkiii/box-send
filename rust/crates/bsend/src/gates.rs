@@ -260,6 +260,13 @@ pub fn image_floor_detail(site_id: &str) -> Option<ImageFloor> {
             min_poster: 0,
             min_screenshots: 0,
         }),
+        // LongPT 站规：必须包含海报、横幅或 BD/HDDVD/DVD 封面（如果存在的话）。
+        // 至少 1 张图，且首图按海报检查；首图是否竖版由审阅阶段探测宽高后补缺口。
+        "longpt" => Some(ImageFloor {
+            min_total: 1,
+            min_poster: 1,
+            min_screenshots: 0,
+        }),
         _ => None,
     }
 }
@@ -1695,6 +1702,12 @@ mod tests {
         assert_eq!(
             (cspt.min_total, cspt.min_poster, cspt.min_screenshots),
             (4, 1, 3)
+        );
+        // LongPT：站规要求必须有海报/封面；首图是不是竖版海报由发种前单独探测
+        let longpt = image_floor_detail("longpt").unwrap();
+        assert_eq!(
+            (longpt.min_total, longpt.min_poster, longpt.min_screenshots),
+            (1, 1, 0)
         );
         assert!(image_floor_detail("unknown").is_none());
     }

@@ -31,6 +31,13 @@ pub fn upload_form_block(page: &str) -> Option<&str> {
             3u8
         } else if bl.contains("takeupload") {
             2
+        } else if bl.contains("new_offer=1")
+            || bl.contains("add_offer=1")
+            || bl.contains("isoffer=1")
+        {
+            // 候选表单没有种子文件框（青蛙 offers.php 只交标题/海报/简介文本），
+            // 但仍是需要解析 action 和字段的提交表单。
+            2
         } else if bl.contains("upload") {
             1
         } else {
@@ -120,6 +127,27 @@ pub(super) fn attr(tag: &str, name: &str) -> Option<String> {
             let end = rest.find(quote)?;
             return Some(decode_entities(&rest[..end]));
         }
+    }
+    // HTML 允许无引号属性（NexusPHP 的 `<select name=type>`、`<input name=name>` 实测就是这样）。
+    // 只认前面是空白或标签开头的独立属性，避免把 `data-name=` / `filename=` 当成 `name=`。
+    let lower = tag.to_ascii_lowercase();
+    let key = format!("{}=", name.to_ascii_lowercase());
+    let mut search_from = 0;
+    while let Some(rel) = lower[search_from..].find(&key) {
+        let p = search_from + rel;
+        let boundary_ok = p == 0 || tag[..p].chars().last().is_some_and(|c| c.is_whitespace());
+        if boundary_ok {
+            let rest = tag[p + key.len()..].trim_start();
+            if !rest.starts_with('"') && !rest.starts_with('\'') {
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || c == '>')
+                    .unwrap_or(rest.len());
+                if end > 0 {
+                    return Some(decode_entities(&rest[..end]));
+                }
+            }
+        }
+        search_from = p + key.len();
     }
     None
 }
@@ -486,17 +514,33 @@ pub fn build_upload_fields_for_site(
     (fields, picked, notes)
 }
 
-/// LongPT 的媒介档把 HDTV 重编码归 `Encode`，不是 `HDTV`。
+/// LongPT 的媒介档把重编码归 `Encode`，不是 `HDTV` 或 `Blu-ray`。
 /// 2026-12-11《伪装者》51992 被站点退审：标题检测媒介为 Encode、选择媒介为 HDTV。
-/// 只在标题明确带 HDTV、且表单确有 Encode 选项时改，其他媒介不动。
+/// 2026-12-20 52449《下一个素熙》被站点退审：标题检测媒介为 Encode、选择媒介为 Blu-ray；
+/// 标题是 `1080p Blu-ray AVC ...` 且没有 DIY/Remux/原盘字样，按蓝光重编码归 Encode。
 fn fill_longpt_quality_fields(fields: &mut Vec<Field>, page: &str, notes: &mut Vec<String>) {
     let name = field_lookup(fields, "name").unwrap_or_default();
-    if !name.to_ascii_lowercase().contains("hdtv") {
+    let lower = name.to_ascii_lowercase();
+    let hdtv = lower.contains("hdtv");
+    let bluray_encode = !hdtv
+        && (lower.contains("blu-ray") || lower.contains("bluray"))
+        && !lower.contains("remux")
+        && !lower.contains("diy")
+        && !lower.contains("原盘")
+        && ["avc", "hevc", "x264", "x265", "h.264", "h.265"]
+            .iter()
+            .any(|codec| lower.contains(codec));
+    if !hdtv && !bluray_encode {
         return;
     }
     if let Some((field, label)) = force_select_label(fields, page, "medium_sel", &["Encode"]) {
+        let reason = if hdtv {
+            "HDTV 重编码"
+        } else {
+            "蓝光重编码"
+        };
         notes.push(format!(
-            "{field}：LongPT 把 HDTV 重编码归「{label}」，不选 HDTV"
+            "{field}：LongPT 把{reason}归「{label}」，不选原媒介档"
         ));
     }
 }
@@ -2115,8 +2159,12 @@ pub(super) fn extract_year(text: &str) -> Option<u16> {
             && bytes[i + 2].is_ascii_digit()
             && bytes[i + 3].is_ascii_digit()
         {
+            // 年份前后不能贴着字母/数字：图片链接里的 p1957898530 这类长串
+            // 不能截出 1957 当发行年（波洛合集现场）。
+            let prev_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+            let next_ok = i + 4 == bytes.len() || !bytes[i + 4].is_ascii_digit();
             let digits = &text[i..i + 4];
-            if digits.starts_with("19") || digits.starts_with("20") {
+            if prev_ok && next_ok && (digits.starts_with("19") || digits.starts_with("20")) {
                 return digits.parse().ok();
             }
         }

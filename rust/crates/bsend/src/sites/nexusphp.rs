@@ -708,6 +708,71 @@ impl NexusPhp {
         })
     }
 
+    /// 普通网页表单 POST（x-www-form-urlencoded，浏览器导航语义）。
+    /// 用于 `offers.php?new_offer=1` 这类没有文件上传框、提交后 302 回网页的候选表单；
+    /// `post_form` 专供 JSON API，会带 `X-Requested-With` 和 `Accept: application/json`，
+    /// 这里必须按浏览器提交带 `Accept: text/html` 并跟随重定向拿最终候选页地址。
+    pub fn post_form_html(
+        &self,
+        url: &str,
+        fields: &[(String, String)],
+        referer: &str,
+    ) -> Result<UploadResponse> {
+        let enc =
+            |s: &str| -> String { url::form_urlencoded::byte_serialize(s.as_bytes()).collect() };
+        let body = fields
+            .iter()
+            .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut req = self
+            .client
+            .post(url)
+            .timeout(std::time::Duration::from_secs(
+                self.upload_timeout_sec.max(1),
+            ))
+            .header(REFERER, referer)
+            .header("User-Agent", &self.user_agent)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header(
+                "Accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            )
+            .header("Origin", origin_of(url))
+            .body(body);
+        if let Some(c) = &self.cookie {
+            req = req.header("Cookie", c);
+        }
+        let resp = req
+            .send()
+            .with_context(|| format!("表单提交请求没通：{url}"))?;
+        let status = resp.status().as_u16();
+        let final_url = resp.url().as_str().to_string();
+        let headers = resp
+            .headers()
+            .iter()
+            .filter(|(k, _)| {
+                let k = k.as_str().to_ascii_lowercase();
+                k != "cookie" && k != "set-cookie"
+            })
+            .map(|(k, v)| {
+                (
+                    k.as_str().to_string(),
+                    v.to_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        let body = resp
+            .text()
+            .with_context(|| format!("读取表单提交回包失败：{url}"))?;
+        Ok(UploadResponse {
+            status,
+            body,
+            final_url,
+            headers,
+        })
+    }
+
     /// 表单 POST（x-www-form-urlencoded）给站点 API 用（LuckAudit 预审核
     /// `/api/auto-audit/pre-audit`）。返回状态码与响应体原文；登录态失效按 GET 同款报错。
     ///

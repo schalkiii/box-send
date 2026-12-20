@@ -69,9 +69,10 @@ pub use form::{
 pub(crate) use form::{image_urls_from_descr, main_title_names};
 use post::*;
 pub use post::{
-    extract_posted_links, preflight_reseed, review_reseed, review_reseed_with_options,
-    verify_posted, PostedLinks, PreflightReport, ReviewReport, TargetDuplicateHit,
-    TargetDuplicateScan, MANUAL_PREFLIGHT_CHECKS,
+    extract_posted_links, preflight_reseed, preflight_reseed_candidate, review_reseed,
+    review_reseed_with_options, review_reseed_with_options_candidate, verify_posted, PostedLinks,
+    PreflightReport, ReviewReport, TargetDuplicateHit, TargetDuplicateScan,
+    MANUAL_PREFLIGHT_CHECKS,
 };
 pub use tags::TagDecision;
 use title::{norm_post_title, strip_site_title_badges};
@@ -569,6 +570,18 @@ pub fn preflight(
     rules: &crate::gates::SiteRules,
     site_id: &str,
 ) -> Preflight {
+    preflight_with_candidate(info, rules, site_id, false)
+}
+
+/// 候选模式预检：青蛙 `offers.php` 只有标题/海报/简介，没有独立技术信息栏，
+/// 不能拿正式上传页的 MediaInfo/BDInfo 必填规则去卡它；其他候选入口仍按正式规则。
+pub fn preflight_with_candidate(
+    info: &mut ReleaseInfo,
+    rules: &crate::gates::SiteRules,
+    site_id: &str,
+    candidate: bool,
+) -> Preflight {
+    let offers_candidate = candidate && site_id == "qingwa";
     let mut pf = Preflight::default();
 
     // ③ MediaInfo：站点规则明确不要（requireMediaInfo=false）时降为警告，
@@ -580,7 +593,11 @@ pub fn preflight(
         } else {
             "MediaInfo/BDInfo 不完整：缺 General 时长、Video 宽高或 BDInfo 的 Playlist/Video 段，先补齐再转种"
         };
-        if rules.require_mediainfo() {
+        if offers_candidate {
+            pf.warnings.push(format!(
+                "{msg}（青蛙候选表只有标题/海报/简介，没有独立技术信息栏，先发候选）"
+            ));
+        } else if rules.require_mediainfo() {
             pf.errors.push(msg.into());
         } else {
             pf.warnings
@@ -588,7 +605,7 @@ pub fn preflight(
         }
     }
     // 青蛙蓝光/原盘只收 BDInfo。MediaInfo 看着完整也会被判“工具使用错误”。
-    if site_id == "qingwa" && is_bluray_release(&info.name) {
+    if site_id == "qingwa" && !offers_candidate && is_bluray_release(&info.name) {
         if !is_bdinfo_block(&info.mediainfo) {
             pf.errors.push(
                 "青蛙蓝光/原盘必须填 BDInfo（Disc Label / Playlist / Video / Audio / Subtitle），不能交 MediaInfo；源页没有就先补 BDInfo".into(),
@@ -1433,13 +1450,24 @@ fn bdinfo_has_audio(text: &str) -> bool {
 /// 不把 `BDRip` 算进来：BDRip 是重编码，MediaInfo 才合适。
 fn is_bluray_release(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
-    low.contains("blu-ray")
-        || low.contains("bluray")
-        || low.contains("remux")
+    // 原盘编号和 REMUX 明确是整盘结构，必须交 BDInfo；标题带编码器/重编码字样
+    // 的 BluRay（如 `BluRay x265 10bit`）是重编码，应该用 MediaInfo，不能算原盘。
+    if low.contains("remux")
         || low.contains("bd25")
         || low.contains("bd50")
         || low.contains("bd66")
         || low.contains("bd100")
+    {
+        return true;
+    }
+    if !(low.contains("blu-ray") || low.contains("bluray")) {
+        return false;
+    }
+    ![
+        "x264", "x265", "h264", "h.264", "h265", "h.265", "bdrip", "web-dl", "webrip", "encode",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
 }
 
 fn is_mediainfo_block(text: &str) -> bool {
@@ -3452,6 +3480,7 @@ fn prepare_released(
     req: &ReseedRequest,
     log: &mut dyn FnMut(&str),
     _auto_images: bool,
+    candidate: bool,
 ) -> Result<Released> {
     let src = adapter_for(cfg, &req.source_site)?;
     let tgt = adapter_for(cfg, &req.target_site)?;
@@ -3530,7 +3559,7 @@ fn prepare_released(
 
     // ---- 2 LuckAudit 预检（三查）----
     let site_rules = cfg.coverage.rules_for(&req.target_site);
-    let pf = preflight(&mut info, &site_rules, &req.target_site);
+    let pf = preflight_with_candidate(&mut info, &site_rules, &req.target_site, candidate);
     for f in &pf.fixes {
         log(&format!("预检·已自动补：{f}"));
     }
@@ -3585,6 +3614,16 @@ pub fn review_gate_results(
     site_id: &str,
     review: &ReviewReport,
 ) -> Vec<crate::gates::GateResult> {
+    review_gate_results_candidate(cfg, site_id, review, false)
+}
+
+/// 候选审阅的门禁版本：允许 G1 候选入口通过（仅当审阅表单确实标了 candidate_only）。
+pub fn review_gate_results_candidate(
+    cfg: &Config,
+    site_id: &str,
+    review: &ReviewReport,
+    allow_candidate: bool,
+) -> Vec<crate::gates::GateResult> {
     let site_name = cfg
         .sites
         .iter()
@@ -3598,7 +3637,7 @@ pub fn review_gate_results(
         &review.prepared,
         &review.info,
         review.audit.as_ref().map(|audit| audit.passed),
-        false,
+        allow_candidate,
     )
 }
 
@@ -3891,7 +3930,10 @@ fn run_reseed_inner(
             };
             (rel, Some(rep.prepared))
         }
-        None => (prepare_released(cfg, req, log, true)?, None),
+        None => (
+            prepare_released(cfg, req, log, true, allow_candidate)?,
+            None,
+        ),
     };
     // 源页明确禁转/限转：先于预检和目标站判重停下，禁转直接记永久标记。
     match rel.info.repost {
@@ -4167,7 +4209,10 @@ fn run_reseed_inner(
             } else {
                 prepare_upload_with_config(cfg, &tgt, &info)?
             };
-            if allow_candidate && prep.action.to_ascii_lowercase().contains("isoffer=1") {
+            if allow_candidate
+                && (prep.action.to_ascii_lowercase().contains("isoffer=1")
+                    || prep.action.to_ascii_lowercase().contains("new_offer=1"))
+            {
                 log(&format!(
                     "候选入口：{}（提交地址 {}）",
                     prep.form_url, prep.action
@@ -4182,6 +4227,8 @@ fn run_reseed_inner(
             };
             apply_site_rules(&mut prep, &rules, Some(&ctx));
             enforce_chinese_sub_tag(&mut prep, &info, &req.target_site);
+            upload::refresh_offers_form_fields(&mut prep);
+            post::check_longpt_poster(&req.target_site, tgt.base.as_str(), &mut prep);
             if pre_audit_supported(&prep.form_html) {
                 log("调用站点官方预审（LuckAudit）…");
                 match run_pre_audit(&tgt, &info, &prep) {
@@ -4238,6 +4285,55 @@ fn run_reseed_inner(
     // 审阅（dry-run）不做外部写操作，只有真上传这一条路会走到这里。
     if req.target_site == "xingtan" {
         crate::imagebed::rehost_xingtan_cover(cfg, &req.target_site, &mut prep, log)?;
+    }
+
+    // 青蛙 offers.php 候选只有文本字段，不需要种子文件、qB 源种或目标站 announce：
+    // 门禁通过后直接提交候选，不往下载器/改写种子那条正式发布链路走。
+    if allow_candidate && upload::is_offers_form(&prep) {
+        if !throttle.acquire(&tgt.site_id, BudgetKind::Upload) {
+            bail!("上传预算用完（assist.roundBudget / uploadBudget），拒绝继续提交候选");
+        }
+        log("提交青蛙候选表单（只交标题/海报/简介，不上传种子文件）…");
+        let up = submit_upload_candidate_with_config(
+            cfg,
+            &tgt,
+            &prep,
+            &[],
+            "",
+            cfg.data_dir.as_deref(),
+        )?;
+        log(&format!("候选提交结果：{}", up.message));
+        let note = if up.uncertain {
+            match up.detail_url.as_deref() {
+                Some(url) => format!(
+                    "候选提交结果未确认，先按候选待审记录：{url}（回包没有候选证据；不是正式发布，未挂 qB；回访再确认）"
+                ),
+                None => "候选提交结果未确认，先按候选待审记录（回包没有候选证据，也没给候选页地址；不是正式发布，未挂 qB；回访再确认）".into(),
+            }
+        } else {
+            match up.detail_url.as_deref() {
+                Some(url) => format!(
+                    "候选已提交，等站点审核：{url}（只交了标题/海报/简介，没上传种子文件；不是正式发布，未挂 qB；通过后还要按站点流程补种子并挂回 qB）"
+                ),
+                None => "候选已提交，等站点审核（只交了标题/海报/简介，没上传种子文件；回包没给候选页地址；不是正式发布，未挂 qB；通过后还要按站点流程补种子并挂回 qB）".into(),
+            }
+        };
+        write_cell_preserving_verify(
+            index,
+            &req.content_key,
+            &req.target_site,
+            CoverageStatus::CandidatePending,
+            up.detail_url.clone(),
+            &note,
+        );
+        index.save()?;
+        log(&note);
+        return Ok(ReseedOutcome::Duplicate(DuplicateOutcome {
+            mounted: false,
+            status: CoverageStatus::CandidatePending,
+            url: up.detail_url,
+            note,
+        }));
     }
 
     // ---- 4 从 qB 导出源种 → 单 tracker 改写 → 上传目标站 ----
@@ -4481,12 +4577,20 @@ fn run_reseed_inner(
                 }
             }
         }
+        let offers_only_candidate = prep.action.to_ascii_lowercase().contains("new_offer=1");
         let note = if up.uncertain {
             match up.detail_url.as_deref() {
                 Some(url) => format!(
                     "候选提交结果未确认，先按候选待审记录：{url}（回包没有候选证据；不是正式发布，未挂 qB；回访再确认）"
                 ),
                 None => "候选提交结果未确认，先按候选待审记录（回包没有候选证据，也没给候选页地址；不是正式发布，未挂 qB；回访再确认）".into(),
+            }
+        } else if offers_only_candidate {
+            match up.detail_url.as_deref() {
+                Some(url) => format!(
+                    "候选已提交，等站点审核：{url}（只交了标题/海报/简介，没上传种子文件；不是正式发布，未挂 qB；通过后还要按站点流程补种子并挂回 qB）{seed_note}"
+                ),
+                None => "候选已提交，等站点审核（只交了标题/海报/简介，没上传种子文件；回包没给候选页地址；不是正式发布，未挂 qB；通过后还要按站点流程补种子并挂回 qB）".into(),
             }
         } else {
             match up.detail_url.as_deref() {

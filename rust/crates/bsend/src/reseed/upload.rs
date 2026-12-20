@@ -122,7 +122,7 @@ fn prepare_upload_inner(
     if let Some(bad) = non_upload_endpoint(&action, &target.base) {
         bail!("上传表单 action 不是上传处理页：{action}（命中 {bad}），已中止提交");
     }
-    Ok(PreparedUpload {
+    let prep = PreparedUpload {
         action,
         form_url,
         fields,
@@ -134,7 +134,110 @@ fn prepare_upload_inner(
         poster_field: target.poster_field.clone(),
         screenshot_field: target.screenshot_field.clone(),
         spa: None,
-    })
+    };
+    if candidate && target.site_id == "qingwa" {
+        return qingwa_offer_candidate_prep(target, prep);
+    }
+    Ok(prep)
+}
+
+/// 青蛙的候选入口不在 `upload.php?isoffer=1`，而是独立的 `offers.php?add_offer=1`
+/// 表单（`action="?new_offer=1"`），只收 `type/name/picture/body` 四个文本字段，
+/// 没有种子文件框。这里保留普通上传页构造好的标题/分类/简介字段供审阅和站点规则
+/// 复用，同时把提交地址、表单页和最终简介来源切到候选页；真正提交时只发送
+/// `offers.php` 认识的四个字段（见 `offers_form_fields`）。
+fn qingwa_offer_candidate_prep(
+    target: &NexusPhp,
+    mut prep: PreparedUpload,
+) -> Result<PreparedUpload> {
+    let offer_url = resolve_url("offers.php?add_offer=1", &target.base);
+    let (offer_html, final_offer_url) = target
+        .fetch_html_with_url(&offer_url, target.base.as_str())
+        .context("抓青蛙候选表单 offers.php?add_offer=1 失败")?;
+    if classify_upload_page(&offer_html) != UploadPageKind::StaticForm {
+        bail!(
+            "[candidate] 青蛙 offers.php?add_offer=1 不是可提交的静态候选表单：{final_offer_url}"
+        );
+    }
+    let action = form_action(&offer_html, &final_offer_url)
+        .ok()
+        .flatten()
+        .ok_or_else(|| anyhow!("[candidate] 青蛙候选页没有找到表单提交地址"))?;
+    if !action.to_ascii_lowercase().contains("new_offer=1") {
+        bail!("[candidate] 青蛙候选页提交地址不是 new_offer=1：{action}");
+    }
+    for required in ["type", "name", "body"] {
+        if !form::form_has(&offer_html, required) {
+            bail!("[candidate] 青蛙候选页缺少必填字段 {required}：{final_offer_url}");
+        }
+    }
+    let descr = submitted_descr(&prep, "").to_string();
+    if descr.trim().is_empty() {
+        bail!("[candidate] 青蛙候选表单需要简介正文，但普通上传页没有构造出简介");
+    }
+    let picture = form::image_urls_from_descr(&descr)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    // 只保留候选页认识的字段会丢掉审阅阶段要看的 descr；保留普通字段，
+    // 在提交前由 offers_form_fields 重新裁剪成 type/name/picture/body。
+    set_form_field(&mut prep.fields, "body", descr.clone());
+    set_form_field(&mut prep.fields, "picture", picture);
+    prep.action = action;
+    prep.form_url = final_offer_url.to_string();
+    prep.form_html = offer_html;
+    prep.poster_field = None;
+    prep.screenshot_field = None;
+    prep.select_notes.push(
+        "青蛙候选入口：offers.php?add_offer=1 只交 type/name/picture/body 文本，不上传种子文件；批准后再补种子".into(),
+    );
+    Ok(prep)
+}
+
+fn set_form_field(fields: &mut Vec<Field>, name: &str, value: String) {
+    if let Some((_, old)) = fields.iter_mut().find(|(n, _)| n == name) {
+        *old = value;
+    } else {
+        fields.push((name.to_string(), value));
+    }
+}
+
+pub(super) fn is_offers_form(prep: &PreparedUpload) -> bool {
+    let action = prep.action.to_ascii_lowercase();
+    let form_url = prep.form_url.to_ascii_lowercase();
+    action.contains("new_offer=1")
+        || (form_url.contains("offers.php") && form_url.contains("add_offer=1"))
+}
+
+/// 站点规则改完简介后刷新候选表单展示的 body/picture，避免审阅和预检看到
+/// 旧的 HTML 简介或旧海报直链，跟真正提交的四字段对不上。
+pub(super) fn refresh_offers_form_fields(prep: &mut PreparedUpload) {
+    if !is_offers_form(prep) {
+        return;
+    }
+    for (name, value) in offers_form_fields(prep) {
+        if name == "body" || name == "picture" {
+            set_form_field(&mut prep.fields, &name, value);
+        }
+    }
+}
+
+/// 青蛙 offers.php 只收这四个字段；`body` 取已经过站点规则处理后的最终简介，
+/// `picture` 取简介第一张图（候选页要求图标/海报直链，不要 BBCode）。
+fn offers_form_fields(prep: &PreparedUpload) -> Vec<Field> {
+    let descr = submitted_descr(prep, "").to_string();
+    let name = field_lookup(&prep.fields, "name").unwrap_or("").to_string();
+    let type_value = field_lookup(&prep.fields, "type").unwrap_or("").to_string();
+    let picture = form::image_urls_from_descr(&descr)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    vec![
+        ("type".to_string(), type_value),
+        ("name".to_string(), name),
+        ("picture".to_string(), picture),
+        ("body".to_string(), descr),
+    ]
 }
 
 /// 提交到目标站 upload.php。一次任务只发一次 multipart POST；回包中断时交回
@@ -333,12 +436,131 @@ pub(super) fn candidate_fields(prep: &PreparedUpload) -> Result<Vec<(String, Str
     if is_offer_candidate_form(prep) {
         return Ok(fields);
     }
-    bail!("[candidate] 上传页既没有 waitcheck 复选框，也不是 isoffer=1 候选表单，不能走候选提交")
+    if is_offers_form(prep) {
+        return Ok(offers_form_fields(prep));
+    }
+    bail!("[candidate] 上传页既没有 waitcheck 复选框，也不是 isoffer=1 / offers.php 候选表单，不能走候选提交")
 }
 
 fn is_offer_candidate_form(prep: &PreparedUpload) -> bool {
     prep.action.to_ascii_lowercase().contains("isoffer=1")
         || prep.form_url.to_ascii_lowercase().contains("isoffer=1")
+}
+
+/// 青蛙 `offers.php?new_offer=1` 候选表单提交：只有文本字段，没有 multipart 文件。
+/// 回包若回候选列表或候选详情页才算提交成功；仍停在 add_offer 表单页时只能算未确认，
+/// 不能把“还停在表单页”误报成候选已提交。
+fn submit_offers_form(
+    target: &NexusPhp,
+    prep: &PreparedUpload,
+    fields: &[Field],
+    dump_dir: Option<&Path>,
+) -> Result<UploadResult> {
+    let resp = target.post_form_html(&prep.action, fields, &prep.form_url)?;
+    dump_upload_response(dump_dir, &target.site_id, &resp, &prep.action, fields, 0);
+    let body = resp.body.clone();
+    let final_url = resp.final_url.clone();
+    let note_suffix = prep
+        .tag_warn
+        .as_deref()
+        .map(|w| format!("；{w}"))
+        .unwrap_or_default();
+    if !(200..300).contains(&resp.status) {
+        let last_err = extract_upload_error(&body, resp.status);
+        let last_err = augment_upload_error_with_dump(&target.site_id, &body, &last_err);
+        bail!("候选提交未成功：{last_err}");
+    }
+    let lower_url = final_url.to_ascii_lowercase();
+    let still_on_form = lower_url.contains("add_offer=1") || lower_url.contains("new_offer=1");
+    if let Some(marker) = candidate_marker(&final_url, &body) {
+        let offer_url = candidate_offer_url(&final_url, &body, &prep.action);
+        return Ok(UploadResult {
+            detail_url: offer_url,
+            download_url: None,
+            message: format!("候选已提交（证据：{marker}；等站点审核，不是正式发布）{note_suffix}"),
+            duplicate: false,
+            uncertain: false,
+            candidate: true,
+            body,
+            final_url,
+        });
+    }
+    let last_err = extract_upload_error(&body, resp.status);
+    if still_on_form && !is_unconfirmed_http_200(&last_err) {
+        let last_err = augment_upload_error_with_dump(&target.site_id, &body, &last_err);
+        bail!("候选提交未成功：{last_err}");
+    }
+    // 青蛙实际提交后回包可能仍停在 new_offer=1 且不带候选页跳转；
+    // 这时只读查一次候选列表，按标题找到刚提交的条目才算候选成功。
+    let offer_name = fields
+        .iter()
+        .find(|(name, _)| name == "name")
+        .map(|(_, value)| value.trim())
+        .unwrap_or("");
+    if let Some(offer_url) = find_offer_url_by_title(target, offer_name) {
+        return Ok(UploadResult {
+            detail_url: Some(offer_url.clone()),
+            download_url: None,
+            message: format!(
+                "候选已提交（证据：候选列表新增同标题条目 {offer_url}；等站点审核，不是正式发布）{note_suffix}"
+            ),
+            duplicate: false,
+            uncertain: false,
+            candidate: true,
+            body,
+            final_url,
+        });
+    }
+    let offer_url = candidate_offer_url(&final_url, &body, &prep.action);
+    Ok(UploadResult {
+        detail_url: offer_url,
+        download_url: None,
+        message: format!("候选提交结果未确认（回包没有候选证据，不能当正式发布）{note_suffix}"),
+        duplicate: false,
+        uncertain: true,
+        candidate: true,
+        body,
+        final_url,
+    })
+}
+
+/// 从候选列表里按标题找候选详情页链接；只读取列表，不点投票/评论。
+fn find_offer_url_by_title(target: &NexusPhp, title: &str) -> Option<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let list_url = resolve_url("offers.php", &target.base);
+    let (html, final_url) = target
+        .fetch_html_with_url(&list_url, target.base.as_str())
+        .ok()?;
+    let base = final_url;
+    let escaped_title = title.replace('&', "&amp;").replace('"', "&quot;");
+    let mut from = 0usize;
+    while let Some(rel) = html[from..].find("off_details=1") {
+        let at = from + rel;
+        let tag_start = html[..at].rfind("<a ").unwrap_or(at);
+        let tag_end = html[at..].find('>').map(|x| at + x).unwrap_or(at);
+        let tag = &html[tag_start..tag_end];
+        let title_matches = tag.contains(&escaped_title) || tag.contains(title);
+        if title_matches {
+            let lower = tag.to_ascii_lowercase();
+            if let Some(href_at) = lower.find("href=") {
+                let rest = tag[href_at + 5..].trim_start();
+                let quote = rest.chars().next()?;
+                if quote == '"' || quote == '\'' {
+                    if let Some(end) = rest[1..].find(quote) {
+                        let raw = rest[1..1 + end].replace("&amp;", "&");
+                        if let Ok(url) = base.join(&raw) {
+                            return Some(url.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        from = at + "off_details=1".len();
+    }
+    None
 }
 
 fn submit_form_upload(
@@ -366,6 +588,9 @@ fn submit_form_upload(
     } else {
         prep.fields.clone()
     };
+    if allow_candidate && is_offers_form(prep) {
+        return submit_offers_form(target, prep, &fields, dump_dir);
+    }
     // 上传页带只读预览时，先把同一份字段和种子交给站点自己检查。预览明确报错
     // 或明说会进候选区就不提交正式种子；预览服务本身没跑通只记警告，不能因为
     // 一个坏掉的预览把整站发布挡死。
@@ -778,7 +1003,12 @@ pub(super) fn exist_marker(final_url: &str, body: &str) -> Option<&'static str> 
 /// 不拿上传页帮助文案里的“候选区”三个字当成功。
 pub(super) fn candidate_marker(final_url: &str, body: &str) -> Option<&'static str> {
     let lower_url = final_url.to_ascii_lowercase();
-    if lower_url.contains("offers.php") || lower_url.contains("offer.php") {
+    // 候选表单页本身也住在 offers.php 下（add_offer=1 / new_offer=1）：
+    // 停在表单页说明页面只是原样返回或校验失败，不能算跳转候选页。
+    let still_on_offer_form =
+        lower_url.contains("add_offer=1") || lower_url.contains("new_offer=1");
+    if !still_on_offer_form && (lower_url.contains("offers.php") || lower_url.contains("offer.php"))
+    {
         return Some("跳转候选页");
     }
     if body.contains("multipart/form-data") || upload_form_block(body).is_some() {
@@ -804,7 +1034,10 @@ pub(super) fn candidate_marker(final_url: &str, body: &str) -> Option<&'static s
 /// 找不到就返回 None，不自己拼一个没证据的地址。
 pub(super) fn candidate_offer_url(final_url: &str, body: &str, action: &str) -> Option<String> {
     let lower_url = final_url.to_ascii_lowercase();
-    if lower_url.contains("offers.php") || lower_url.contains("offer.php") {
+    let still_on_offer_form =
+        lower_url.contains("add_offer=1") || lower_url.contains("new_offer=1");
+    if !still_on_offer_form && (lower_url.contains("offers.php") || lower_url.contains("offer.php"))
+    {
         return Some(final_url.to_string());
     }
     // audiences 实测：候选回包跳的是 details.php，但页面标“候选种子”；

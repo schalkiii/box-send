@@ -121,7 +121,7 @@ impl CoverageReport {
                 }
             }
         }
-        self.rebuild_qb_gap_drafts(index, sites, allowed, &live_hosts, per_site_limit)
+        self.rebuild_qb_gap_drafts(index, sites, allowed, &live_hosts, per_site_limit, false)
     }
 
     /// 不连下载器时的同口径版本：用索引里最后一次扫描到的 tracker 并集。
@@ -133,12 +133,32 @@ impl CoverageReport {
         allowed: &HashSet<String>,
         per_site_limit: &HashMap<String, usize>,
     ) -> usize {
+        self.derive_qb_gap_drafts_from_index_candidate(index, sites, allowed, per_site_limit, false)
+    }
+
+    /// 同 `derive_qb_gap_drafts_from_index`，但候选模式额外把 `pending_offers`
+    /// （站点因种子过大要求改走候选入口）也排进草稿，让 `--candidate` 能选中它提交候选。
+    pub fn derive_qb_gap_drafts_from_index_candidate(
+        &mut self,
+        index: &ContentIndex,
+        sites: &[SiteConf],
+        allowed: &HashSet<String>,
+        per_site_limit: &HashMap<String, usize>,
+        include_pending_offers: bool,
+    ) -> usize {
         let live_hosts: HashMap<String, Vec<String>> = index
             .contents
             .iter()
             .map(|(k, e)| (k.clone(), e.tracker_hosts.clone()))
             .collect();
-        self.rebuild_qb_gap_drafts(index, sites, allowed, &live_hosts, per_site_limit)
+        self.rebuild_qb_gap_drafts(
+            index,
+            sites,
+            allowed,
+            &live_hosts,
+            per_site_limit,
+            include_pending_offers,
+        )
     }
 
     fn rebuild_qb_gap_drafts(
@@ -148,6 +168,7 @@ impl CoverageReport {
         allowed: &HashSet<String>,
         live_hosts: &HashMap<String, Vec<String>>,
         per_site_limit: &HashMap<String, usize>,
+        include_pending_offers: bool,
     ) -> usize {
         let mut candidates: Vec<(&String, &crate::index::ContentEntry)> = index
             .contents
@@ -184,6 +205,9 @@ impl CoverageReport {
                     continue;
                 }
                 if let Some(cell) = entry.coverage.get(&site.id) {
+                    if cell.status == CoverageStatus::PendingOffers && !include_pending_offers {
+                        continue;
+                    }
                     if matches!(
                         cell.status,
                         CoverageStatus::Seeding
@@ -195,9 +219,8 @@ impl CoverageReport {
                             | CoverageStatus::Verifying
                             // 目标站已有同片其他版本：再排一次只会重复撞版本
                             | CoverageStatus::OtherVersion
-                            // 站点要人走候选入口：再排一次只会再被同一规则挡住
-                            | CoverageStatus::PendingOffers
-                            // 候选已提交：等站点审核，重投会得到重复候选
+                            // 站点要人走候选入口：普通发种不再排（避免重复撞规则），
+                            // 但显式候选模式（include_pending_offers）允许选中提交候选
                             | CoverageStatus::CandidatePending
                             // 等站点审核 / 审核没过 / 站上已找不到：种子在站上（或曾经在），
                             // 再排一次就是重复上传；等回访收尾，由人决定要不要重发。

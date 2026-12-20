@@ -97,6 +97,7 @@ fn main() -> Result<()> {
             only,
             site,
             auto_images,
+            candidate,
             json,
         } => cmd_preflight(
             &cfg,
@@ -104,6 +105,7 @@ fn main() -> Result<()> {
             only.as_deref(),
             site.as_deref(),
             auto_images,
+            candidate,
             json,
         ),
         Cmd::Pull {

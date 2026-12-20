@@ -92,7 +92,7 @@ status / at / url / note / verifyHash
 **发布成功不等于做种成功**：上传成功和审核通过都不等于站点已经看到你在做种。站点会按“候选 24 小时没做种”或“断种过久”自动删种；只有“只挂目标站 tracker + `progress=1` + tracker `status=2` + 站点同伴表能看到自己”才是 `seeded_confirmed`。熊猫 141276、麒麟 479362 都是现场。被断种删掉后不要盲目重发；qB 里的失效残留交给外部清理工具，不手工删。
 | `wait_source` | 没有任何可用成员种子，导不出源文件 |
 | `manual_check_pending` | 站上命中了，但清单或 hash 对不上，等人核对。旧名 `review_pending` |
-| `pending_offers` | 站点要求改走候选入口（`offers.php`），程序不自动重试；等人工去候选页提交，`status` 里单列“待跟进” |
+| `pending_offers` | 站点要求改走候选入口（`offers.php`）；程序不自动重试，人工或显式 `reseed --candidate --yes` 提交候选（青蛙 2026-12-20 已接），`status` 里单列“待跟进” |
 | `candidate_pending` | 已通过受控候选入口提交，站点还在候选区审核；不算正式发布、不占正式发种额度，普通候选不挂 qB（北洋园候选会挂回保持做种），`followup` 继续看候选页，批准后自动挂回 |
 
 `bsend status` 把“等站点侧动作”的记录单列成“待跟进（等站点侧动作，程序不自动重试）”，共六类：待走候选入口（`pending_offers`）、候选待审（`candidate_pending`）、等站点审核（`published_awaiting_review`）、站点审核没过（`published_review_rejected`）、站上已找不到（`gone_from_site`）、站上已发但 qB 未挂回（note 以 `posted_unresolved` 或 `existed_unresolved` 开头）。等候选的条目会点名列出（最多 10 条，附站点当时给的原因），超过 10 条提示去 `bsend audit --days 1` 看明细。候选待审也会点名列出详情页，不会因为不自动重试就从视野里消失。这几类都不能拿普通 `manual_check_pending` 的处置方式去重发。

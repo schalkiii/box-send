@@ -1203,6 +1203,7 @@ fn load_draft_candidates(
     site: Option<&str>,
     only: Option<&str>,
     quiet: bool,
+    candidate: bool,
 ) -> Result<Vec<bsend::report::DraftRow>> {
     let index = ContentIndex::load(&cfg.coverage_state_path());
     let path_text = cfg.coverage_state_path().display().to_string();
@@ -1215,7 +1216,8 @@ fn load_draft_candidates(
     );
     let allow = draft_allow_sites(&cfg.coverage.auto_reseed_sites, &cfg.sites, site);
     let limits = draft_site_limits(cfg, only);
-    report.derive_qb_gap_drafts_from_index(&index, &cfg.sites, &allow, &limits);
+    report
+        .derive_qb_gap_drafts_from_index_candidate(&index, &cfg.sites, &allow, &limits, candidate);
     if report.drafts.is_empty() {
         if !quiet {
             println!(
@@ -1297,9 +1299,10 @@ pub(super) fn cmd_preflight(
     only: Option<&str>,
     site: Option<&str>,
     auto_images: bool,
+    candidate: bool,
     json: bool,
 ) -> Result<()> {
-    let candidates = load_draft_candidates(cfg, site, only, json)?;
+    let candidates = load_draft_candidates(cfg, site, only, json, candidate)?;
     if candidates.is_empty() {
         if json {
             println!(
@@ -1347,8 +1350,14 @@ pub(super) fn cmd_preflight(
         cfg.coverage_state_path()
             .with_file_name("throttle-state.json"),
     );
-    let report =
-        bsend::reseed::preflight_reseed(cfg, &req, &mut log, Some(&throttle), auto_images)?;
+    let report = bsend::reseed::preflight_reseed_candidate(
+        cfg,
+        &req,
+        &mut log,
+        Some(&throttle),
+        auto_images,
+        candidate,
+    )?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report.to_json(0))?);
     } else {
@@ -1377,7 +1386,7 @@ pub(super) fn cmd_reseed(
     } else {
         None
     };
-    let candidates = load_draft_candidates(cfg, site, only, false)?;
+    let candidates = load_draft_candidates(cfg, site, only, false, candidate)?;
     if candidates.is_empty() {
         return Ok(());
     }
@@ -1403,13 +1412,20 @@ pub(super) fn cmd_reseed(
     );
     let mut log = |line: &str| println!("  {line}");
     if !yes {
-        let rep =
-            bsend::reseed::review_reseed_with_options(cfg, &req, &mut log, None, auto_images)?;
+        let rep = bsend::reseed::review_reseed_with_options_candidate(
+            cfg,
+            &req,
+            &mut log,
+            None,
+            auto_images,
+            candidate,
+        )?;
         println!();
         println!("{}", rep.render(200));
         // 审阅标题里的“预检通过”只看预检项，不含发布门禁；这里把最终门禁
         // 一起摆出来，避免禁发词、图片下限这类硬阻断被人工看成“可以发”。
-        let gates = bsend::reseed::review_gate_results(cfg, &req.target_site, &rep);
+        let gates =
+            bsend::reseed::review_gate_results_candidate(cfg, &req.target_site, &rep, candidate);
         for line in review_gate_lines(&gates) {
             println!("{line}");
         }

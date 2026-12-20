@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Feature/Fix — 青蛙候选提交补链接回查、LongPT 蓝光重编码媒介规则（2026-12-20）
+
+- 青蛙 `offers.php` 候选提交已实测创建 Poirot 候选 [1119](https://qingwapt.com/offers.php?id=1119&off_details=1)（状态 `[待定]`、0 票、覆盖 `candidate_pending`，未挂 qB）；提交只交标题、海报、简介，不上传 `.torrent`。
+- `reseed/upload.rs` 的 `submit_offers_form` 在回包 200 且没有明确错误、但没命中候选页标记时，改为只读回查 `offers.php` 列表，按 `off_details=1` 链接的标题精确匹配并回填候选详情地址；找不到仍落未确认，避免重复提交。新增对应单测。
+- LongPT `fill_longpt_quality_fields` 补规则：标题为 HDTV，或标题含 `Blu-ray/BluRay` 且含 `AVC/HEVC/x264/x265/H.264/H.265`、同时不含 Remux/DIY/原盘时，`medium_sel[4]` 自动选 Encode；`DIY@Audies` 等蓝光 DIY 仍保持 Blu-ray。新增单测。已发种子 [52449](https://longpt.org/details.php?id=52449) 被站内自动审核以“标题检测媒介为 Encode、选择媒介为 Blu-ray”退审，已用 `scripts/edit-seed.py` 把媒介改成 Encode 并保存；下午回访确认审核已结束，站点同伴表暂未看到当前账号，覆盖 `published_checking_seed`。
+- LongPT 发布前检查继续拦截首图不是竖版/方图海报的草稿（《伪装者》横版截图被拦），并要求人工核对账号权限和临时公告；本窗口内新发《Murder by Death》[52476](https://longpt.org/details.php?id=52476) 和原有 [52451](https://longpt.org/details.php?id=52451)《女权之声》。下午 `followup --sites longpt` 确认三条审核都已结束：52451 同伴表看到当前账号，升 `reseeded`；52449、52476 分别因同伴表暂未看到/ tracker 未回包保持 `published_checking_seed`。
+
 ### Fix — 北洋园编辑页回填剧集分类并补齐 656010 海报（2026-12-20）
 
 - `scripts/edit-seed.py` 的 `fetch_category_fields` 读取编辑页动态字段时新增 `specificcat`，避免保存剧集种子时把“剧集类型”清空、主标题丢掉 `[大陆]` 前缀；`scripts/tests/test_edit_seed.py` 新增 `CategoryFieldsTest.test_reads_specificcat_for_tv_series`（20 条纯函数测试），Python 维护脚本测试从 183 条增至 184 条。

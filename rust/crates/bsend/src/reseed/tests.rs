@@ -1754,6 +1754,269 @@ fn candidate_submit_recognizes_offers_redirect() {
 }
 
 #[test]
+fn candidate_submit_qingwa_offers_form_posts_urlencoded_fields() {
+    let server = MockServer::start(|method, path| match (method, path) {
+        ("POST", "/offers.php?new_offer=1") => redirect_http_response(302, "/offers.php?id=88"),
+        ("GET", "/offers.php?id=88") => raw_http_response(
+            200,
+            b"<html><body><a href=\"offers.php?id=88\">Poirot</a></body></html>",
+        ),
+        _ => raw_http_response(404, b"not found"),
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "qingwa",
+        "青蛙",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_url = format!("{}/offers.php?add_offer=1", server.base);
+    prep.action = format!("{}/offers.php?new_offer=1", server.base);
+    prep.form_html = r#"<form id="compose" action="?new_offer=1" name="compose" method="post"><select name="type"><option value="401">电影</option></select><input name="name"><input name="picture"><textarea name="body"></textarea></form>"#.into();
+    prep.fields = vec![
+        ("type".into(), "401".into()),
+        ("name".into(), "Poirot 1989 1080p BluRay x265".into()),
+        (
+            "descr".into(),
+            "[img]https://img3.pixhost.to/images/1/poster.jpg[/img]\n简介正文".into(),
+        ),
+    ];
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("青蛙 offers 表单必须能提交候选");
+    assert!(up.candidate, "必须标记为候选提交：{up:?}");
+    assert!(!up.duplicate && !up.uncertain, "{up:?}");
+    assert_eq!(
+        up.detail_url.as_deref(),
+        Some(format!("{}/offers.php?id=88", server.base).as_str())
+    );
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| r == "POST /offers.php?new_offer=1"),
+        "{:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn candidate_submit_qingwa_offers_form_still_on_form_is_unconfirmed() {
+    // 提交后仍停在 add_offer 表单页：不能因为 URL 里带 offers.php 就误报候选成功。
+    let server = MockServer::start(|_, _| {
+        raw_http_response(
+            200,
+            b"<html><body><h2>\xe6\xb7\xbb\xe5\x8a\xa0\xe5\x80\x99\xe9\x80\x89</h2><form id=\"compose\" action=\"?new_offer=1\" name=\"compose\" method=\"post\"><textarea name=\"body\"></textarea></form></body></html>",
+        )
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "qingwa",
+        "青蛙",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_url = format!("{}/offers.php?add_offer=1", server.base);
+    prep.action = format!("{}/offers.php?new_offer=1", server.base);
+    prep.fields = vec![
+        ("type".into(), "401".into()),
+        ("name".into(), "Poirot".into()),
+        ("descr".into(), "简介正文".into()),
+    ];
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("仍停在候选表单页应返回未确认");
+    assert!(up.candidate, "{up:?}");
+    assert!(up.uncertain, "不能把仍停在表单页当成候选已提交：{up:?}");
+    assert!(up.detail_url.is_none(), "{up:?}");
+}
+
+#[test]
+fn candidate_submit_qingwa_offers_form_finds_new_offer_in_list_after_form_response() {
+    // 青蛙实际回包仍停在 new_offer=1 且不带候选页跳转；只读查候选列表，找到同标题条目才能算成功。
+    let server = MockServer::start(|method, path| {
+        if method == "GET" && path.starts_with("/offers.php") {
+            raw_http_response(
+                200,
+                br#"<html><body><a href="?id=1119&amp;off_details=1" title="Poirot 1989 1080p BluRay x265">Poirot</a></body></html>"#,
+            )
+        } else {
+            raw_http_response(
+                200,
+                b"<html><body><h2>\xe6\xb7\xbb\xe5\x8a\xa0\xe5\x80\x99\xe9\x80\x89</h2><form id=\"compose\" action=\"?new_offer=1\" name=\"compose\" method=\"post\"><textarea name=\"body\"></textarea></form></body></html>",
+            )
+        }
+    });
+    let target = crate::sites::nexusphp::NexusPhp::new(
+        "qingwa",
+        "青蛙",
+        &format!("{}/", server.base),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut prep = mock_prepared_upload(&server.base);
+    prep.form_url = format!("{}/offers.php?add_offer=1", server.base);
+    prep.action = format!("{}/offers.php?new_offer=1", server.base);
+    prep.fields = vec![
+        ("type".into(), "401".into()),
+        ("name".into(), "Poirot 1989 1080p BluRay x265".into()),
+        ("descr".into(), "简介正文".into()),
+    ];
+
+    let up = submit_upload_candidate_with_config(
+        &test_config(),
+        &target,
+        &prep,
+        b"torrent",
+        "x.torrent",
+        None,
+    )
+    .expect("候选列表回查到同标题条目应算候选成功");
+    assert!(up.candidate, "{up:?}");
+    assert!(!up.uncertain, "{up:?}");
+    assert_eq!(
+        up.detail_url.as_deref(),
+        Some(format!("{}/offers.php?id=1119&off_details=1", server.base).as_str())
+    );
+    assert!(
+        server.requests().iter().any(|r| r == "GET /offers.php"),
+        "{:?}",
+        server.requests()
+    );
+}
+
+#[test]
+fn release_year_ignores_digits_inside_poster_url() {
+    let info = ReleaseInfo {
+        name: "Agatha Christies Poirot S01-S13 Collection Bluray 1080p x265 10bit MNHD-FRDS".into(),
+        descr: "[img]https://img3.doubanio.com/view/photo/l_ratio_poster/public/p1957898530.jpg[/img]\n◎年　　代　1989".into(),
+        ..Default::default()
+    };
+    assert_eq!(extract_year("p1957898530.jpg"), None);
+    assert_eq!(release_year(&info), Some(1989));
+}
+
+#[test]
+fn qingwa_offers_refresh_uses_final_descr_and_picture_after_rules() {
+    let mut prep = mock_prepared_upload("https://qingwapt.com");
+    prep.form_url = "https://qingwapt.com/offers.php?add_offer=1".into();
+    prep.action = "https://qingwapt.com/offers.php?new_offer=1".into();
+    prep.fields = vec![
+        ("type".into(), "402".into()),
+        ("name".into(), "Poirot 1989 1080p BluRay x265".into()),
+        (
+            "descr".into(),
+            "[img]https://img3.pixhost.to/images/1/final-poster.jpg[/img]\n最终正文".into(),
+        ),
+        ("body".into(), "<p>旧的 HTML 简介</p>".into()),
+        (
+            "picture".into(),
+            "https://img3.doubanio.com/old-poster.jpg".into(),
+        ),
+    ];
+    upload::refresh_offers_form_fields(&mut prep);
+    assert_eq!(
+        field_lookup(&prep.fields, "body"),
+        Some("[img]https://img3.pixhost.to/images/1/final-poster.jpg[/img]\n最终正文")
+    );
+    assert_eq!(
+        field_lookup(&prep.fields, "picture"),
+        Some("https://img3.pixhost.to/images/1/final-poster.jpg")
+    );
+}
+
+#[test]
+fn qingwa_offers_candidate_preflight_does_not_require_mediainfo_or_bdinfo() {
+    let mut info = ReleaseInfo {
+        name: "Poirot 1989 1080p BluRay x265 10bit".into(),
+        descr: "IMDb: https://www.imdb.com/title/tt0094525/".into(),
+        ..Default::default()
+    };
+    let pf = preflight_with_candidate(
+        &mut info,
+        &crate::gates::SiteRules::default(),
+        "qingwa",
+        true,
+    );
+    assert!(pf.errors.is_empty(), "{:?}", pf.errors);
+    assert!(
+        pf.warnings.iter().any(|w| w.contains("青蛙候选表")),
+        "{:?}",
+        pf.warnings
+    );
+    // 重编码 BluRay x265 不是原盘/Remux，不再按 BDInfo 硬拦。
+    assert!(!is_bluray_release(&info.name));
+    let pf_direct = preflight(&mut info, &crate::gates::SiteRules::default(), "qingwa");
+    assert!(
+        !pf_direct.errors.iter().any(|e| e.contains("必须填 BDInfo")),
+        "{:?}",
+        pf_direct.errors
+    );
+}
+
+#[test]
+fn qingwa_offers_candidate_gates_skip_mediainfo_field_requirement() {
+    let mut prep = mock_prepared_upload("https://qingwapt.com");
+    prep.form_url = "https://qingwapt.com/offers.php?add_offer=1".into();
+    prep.action = "https://qingwapt.com/offers.php?new_offer=1".into();
+    prep.form_html = r#"<form id="compose" action="?new_offer=1" name="compose" method="post"><select name="type"><option value="402">剧集</option></select><input name="name"><input name="picture"><textarea name="body"></textarea></form>"#.into();
+    prep.fields = vec![
+        ("type".into(), "402".into()),
+        (
+            "name".into(),
+            "Agatha Christies Poirot S01-S13 Collection 1957 1080p BluRay x265 10bit MNHD-FRDS"
+                .into(),
+        ),
+        (
+            "descr".into(),
+            "IMDb: https://www.imdb.com/title/tt0094525/".into(),
+        ),
+    ];
+    let info = ReleaseInfo {
+        name: "Agatha Christies Poirot S01-S13 Collection 1957 1080p BluRay x265 10bit MNHD-FRDS"
+            .into(),
+        descr: "IMDb: https://www.imdb.com/title/tt0094525/".into(),
+        imdb: Some("tt0094525".into()),
+        ..Default::default()
+    };
+    let gates = evaluate_publish_gates_at(
+        "qingwa",
+        "青蛙",
+        &crate::gates::SiteRules::default(),
+        &prep,
+        &info,
+        None,
+        true,
+        crate::gates::beijing_now(),
+    );
+    let blocked: Vec<_> = gates
+        .iter()
+        .filter(|g| g.verdict == crate::gates::Verdict::Block)
+        .map(|g| format!("{}：{}", g.gate, g.message))
+        .collect();
+    assert!(blocked.is_empty(), "候选门禁不应被技术栏卡住：{blocked:?}");
+}
+
+#[test]
 fn candidate_submit_recognizes_candidate_notice_page() {
     let body = "<html><body>种子已提交，正在候选区等待审核</body></html>";
     let server = MockServer::start(move |_, _| raw_http_response(200, body.as_bytes()));
@@ -3475,6 +3738,16 @@ fn candidate_only_notice_is_reported_without_guessing_waitcheck() {
     )
     .is_some());
     assert!(candidate_only_notice("普通上传页").is_none());
+    // 青蛙候选页表单：action="?new_offer=1"、id/name="compose"。
+    assert!(candidate_only_notice(
+        r#"<form id="compose" action="?new_offer=1" name="compose" method="post"><textarea name="body"></textarea></form>"#
+    )
+    .is_some());
+    // 普通上传页导航里带候选链接不能被误判成候选表单页。
+    assert!(candidate_only_notice(
+        r#"<a href="offers.php?add_offer=1">添加候选</a><form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"></form>"#
+    )
+    .is_none());
 }
 
 #[test]
@@ -6375,6 +6648,32 @@ fn form_action_resolves_relative_to_current_upload_page() {
 }
 
 #[test]
+fn attr_reads_unquoted_name_without_matching_other_attributes() {
+    assert_eq!(
+        form::attr("<select name=type id=browsecat>", "name").as_deref(),
+        Some("type")
+    );
+    assert_eq!(
+        form::attr("<input data-name=wrong name=name />", "name").as_deref(),
+        Some("name")
+    );
+    assert_eq!(form::attr("<input filename=wrong />", "name"), None);
+}
+
+#[test]
+fn qingwa_offers_form_without_file_input_resolves_new_offer_action() {
+    let page = r#"<html><body><nav><form action="search.php"><input name="search"></form></nav>
+<form id="compose" action="?new_offer=1" name="compose" method="post">
+<select name="type"></select><input name="name"><input name="picture"><textarea name="body"></textarea>
+</form></body></html>"#;
+    let base = Url::parse("https://qingwapt.com/offers.php?add_offer=1").unwrap();
+    assert_eq!(
+        form_action(page, &base).unwrap().as_deref(),
+        Some("https://qingwapt.com/offers.php?new_offer=1")
+    );
+}
+
+#[test]
 fn prepare_upload_uses_final_redirected_upload_url_as_form_base() {
     let page = r#"<html><body><form action="takeupload.php" method="post" enctype="multipart/form-data">
 <input type="hidden" name="passkey" value="secret">
@@ -9084,6 +9383,34 @@ fn longpt_hdtv_reencode_uses_encode_medium() {
             .iter()
             .any(|n| n.contains("LongPT") && n.contains("Encode")),
         "应说明媒介改选原因：{notes:?}"
+    );
+}
+
+#[test]
+fn longpt_bluray_avc_without_diy_uses_encode_medium() {
+    let form = r#"<form action="takeupload.php" enctype="multipart/form-data"><input type="file" name="file"><input type="text" name="name" value="">
+<select name="medium_sel[4]"><option value="0">请选择一项</option><option value="1">Blu-ray</option><option value="3">Blu-ray Remux</option><option value="7">Encode</option></select>
+</form>"#;
+    let info = ReleaseInfo {
+        name: "Da-eum So-hee 2022 1080p Blu-ray AVC DTS-HD MA 5.1-Psaro".into(),
+        ..Default::default()
+    };
+    let (fields, _, notes) = build_upload_fields_for_site(&info, form, &[], "longpt");
+    assert_eq!(
+        field_lookup(&fields, "medium_sel"),
+        Some("7"),
+        "LongPT 把没有 DIY/Remux 的蓝光重编码归 Encode：{notes:?}"
+    );
+
+    let diy = ReleaseInfo {
+        name: "Suffragette 2015 1080p Blu-ray AVC DTS-HD MA 5.1-DIY@Audies".into(),
+        ..Default::default()
+    };
+    let (fields, _, _) = build_upload_fields_for_site(&diy, form, &[], "longpt");
+    assert_eq!(
+        field_lookup(&fields, "medium_sel"),
+        Some("1"),
+        "带 DIY 的蓝光原盘仍选 Blu-ray"
     );
 }
 

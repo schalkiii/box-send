@@ -123,6 +123,9 @@ pub(crate) enum Cmd {
         /// 检查时先从本地视频抽帧、传图床并写截图清单
         #[arg(long)]
         auto_images: bool,
+        /// 按候选入口预检（如青蛙 offers.php，可选中待走候选入口的条目）
+        #[arg(long)]
+        candidate: bool,
         /// 输出 camelCase JSON（含阻断/警告/门禁/判重/人工核对项；字段按名称脱敏）
         #[arg(long)]
         json: bool,
@@ -472,14 +475,34 @@ mod tests {
                 only,
                 site,
                 auto_images,
+                candidate,
                 json,
             } => {
                 assert_eq!(draft, Some(3));
                 assert!(only.is_none());
                 assert_eq!(site.as_deref(), Some("luckpt"));
                 assert!(auto_images);
+                assert!(!candidate);
                 assert!(json);
             }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn preflight_accepts_candidate_mode() {
+        let cli = Cli::try_parse_from([
+            "bsend",
+            "preflight",
+            "--site",
+            "qingwa",
+            "--only",
+            "Poirot",
+            "--candidate",
+        ])
+        .unwrap();
+        match cli.cmd {
+            Cmd::Preflight { candidate, .. } => assert!(candidate),
             other => panic!("unexpected command: {other:?}"),
         }
     }

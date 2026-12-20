@@ -223,6 +223,20 @@ pub fn evaluate_publish_gates_at(
     allow_candidate: bool,
     now: chrono::NaiveDateTime,
 ) -> Vec<crate::gates::GateResult> {
+    let offers_candidate = allow_candidate && super::upload::is_offers_form(prep);
+    let effective_rules;
+    let rules = if offers_candidate {
+        // 青蛙候选表只有 type/name/picture/body 四个字段，没有独立技术信息栏；
+        // MediaInfo/BDInfo 是正式上传页的要求，不能拿来卡候选提交。
+        effective_rules = {
+            let mut r = rules.clone();
+            r.require_mediainfo = Some(false);
+            r
+        };
+        &effective_rules
+    } else {
+        rules
+    };
     let drill = analyze_prepared(site_id, site_name, prep, info);
     let core = drill.core_gaps();
     let type_label = drill
@@ -332,6 +346,11 @@ pub(super) fn candidate_only_notice(page: &str) -> Option<&'static str> {
         // 这不是“上传后可能进候选”的普通页，而是明确的候选入口。
         || page.contains("<h1>添加候选</h1>")
         || page.contains("takeupload.php?isoffer=1")
+        // 青蛙单独的候选表单：offers.php?add_offer=1 → action="?new_offer=1"，
+        // 表单 id/name 是 compose。只在确实是候选表单时认，不能因为导航里有候选链接
+        // 就把普通 upload.php 也判成只能走候选。
+        || (page.contains("new_offer=1") && page.contains("name=\"compose\""))
+        || (page.contains("id=\"compose\"") && page.contains("offers.php?add_offer=1"))
     {
         Some("站点提示当前账号不能直接发布，提交会进入候选区等待审核；自动发种不能把候选回包当正式发布，真发前先人工核对")
     } else {
@@ -384,6 +403,11 @@ pub(super) fn analyze_form(
     }
     if d.mediainfo_field.is_none() && descr_text.contains("MediaInfo") {
         d.mediainfo_field = Some("内嵌简介".into());
+    }
+    // 青蛙 offers.php 候选页只有标题/海报/简介，没有独立技术栏，也不要求传
+    // MediaInfo；这里给一个占位，避免 G2 把它当“MediaInfo 无处可落”硬缺口。
+    if d.mediainfo_field.is_none() && super::upload::is_offers_form(prep) {
+        d.mediainfo_field = Some("候选表无技术栏".into());
     }
     for l in [
         "imdbid",

@@ -447,8 +447,23 @@ pub fn preflight_reseed(
     throttle: Option<&SiteThrottle>,
     auto_images: bool,
 ) -> Result<PreflightReport> {
-    let review = review_reseed_with_options(cfg, req, log, throttle, auto_images)?;
-    let gates = crate::reseed::review_gate_results(cfg, &req.target_site, &review);
+    preflight_reseed_candidate(cfg, req, log, throttle, auto_images, false)
+}
+
+/// 候选模式的只读预检：青蛙 `offers.php` 候选字段与普通上传页不同，
+/// 预检必须看候选表单和候选最终字段，不能拿普通上传页冒充。
+pub fn preflight_reseed_candidate(
+    cfg: &Config,
+    req: &ReseedRequest,
+    log: &mut dyn FnMut(&str),
+    throttle: Option<&SiteThrottle>,
+    auto_images: bool,
+    candidate: bool,
+) -> Result<PreflightReport> {
+    let review =
+        review_reseed_with_options_candidate(cfg, req, log, throttle, auto_images, candidate)?;
+    let gates =
+        crate::reseed::review_gate_results_candidate(cfg, &req.target_site, &review, candidate);
     let mut duplicate = check_target_duplicate(req, &review, log, throttle);
     if duplicate.checked && duplicate.hit.is_none() {
         // 站内搜索没命中时，再看本地别的内容键有没有同站在册旧记录。
@@ -738,6 +753,34 @@ pub(crate) fn needs_auto_screenshots(
     final_images < wanted || all_pruned
 }
 
+/// LongPT 海报硬检查：第一张图必须像竖版/方图海报；横版截图或打不开就补
+/// `required_gaps`。只针对 LongPT，其他站不额外发图床请求。
+pub(super) fn check_longpt_poster(site_id: &str, referer: &str, prepared: &mut PreparedUpload) {
+    if site_id != "longpt" {
+        return;
+    }
+    if prepared
+        .required_gaps
+        .iter()
+        .any(|gap| gap.contains("LongPT 首图不是竖版"))
+    {
+        return;
+    }
+    let descr = submitted_descr(prepared, "").to_string();
+    let images = form::image_urls_from_descr(&descr);
+    let Some(first) = images.first() else {
+        return;
+    };
+    let looks_like_poster = form::ImageProbe::new(referer)
+        .map(|probe| probe.poster_like(first))
+        .unwrap_or(true);
+    if !looks_like_poster {
+        prepared.required_gaps.push(
+            "LongPT 首图不是竖版/方图海报（像横版截图或打不开）：请把海报/封面放第一张再发".into(),
+        );
+    }
+}
+
 /// 审阅时是否先准备本地截图。自动发种的真实轮次传 true；演练/人工审阅传 false，
 /// 避免只看字段时也去上传图床。
 pub fn review_reseed_with_options(
@@ -747,12 +790,25 @@ pub fn review_reseed_with_options(
     throttle: Option<&SiteThrottle>,
     auto_images: bool,
 ) -> Result<ReviewReport> {
+    review_reseed_with_options_candidate(cfg, req, log, throttle, auto_images, false)
+}
+
+/// 同 `review_reseed_with_options`，但允许候选模式：青蛙 `offers.php?add_offer=1`
+/// 这类单独候选表单必须用候选上传准备，普通上传页有种子文件框，字段对不上候选页。
+pub fn review_reseed_with_options_candidate(
+    cfg: &Config,
+    req: &ReseedRequest,
+    log: &mut dyn FnMut(&str),
+    throttle: Option<&SiteThrottle>,
+    auto_images: bool,
+    candidate: bool,
+) -> Result<ReviewReport> {
     if let Some(t) = throttle {
         if !t.acquire(&req.source_site, BudgetKind::Source) {
             bail!("审阅预算用完（源站定位），本轮跳过该草稿");
         }
     }
-    let mut rel = prepare_released(cfg, req, log, auto_images)?;
+    let mut rel = prepare_released(cfg, req, log, auto_images, candidate)?;
     if let Some(t) = throttle {
         if !t.acquire(&req.target_site, BudgetKind::Search) {
             bail!("审阅预算用完（目标站上传页），本轮跳过该草稿");
@@ -760,7 +816,11 @@ pub fn review_reseed_with_options(
     }
     log("抓目标站上传表单，构造提交字段…");
     let rules = cfg.coverage.rules_for(&req.target_site);
-    let mut prepared = prepare_upload_with_config(cfg, &rel.tgt, &rel.info)?;
+    let mut prepared = if candidate {
+        prepare_upload_candidate_with_config(cfg, &rel.tgt, &rel.info)?
+    } else {
+        prepare_upload_with_config(cfg, &rel.tgt, &rel.info)?
+    };
     prepare_category_fields(&rel.tgt, &mut prepared, &rel.info, &rules);
     let ctx = DescrOrderCtx {
         source_label: rel.src.site_name.clone(),
@@ -770,6 +830,7 @@ pub fn review_reseed_with_options(
     };
     apply_site_rules(&mut prepared, &rules, Some(&ctx));
     enforce_chinese_sub_tag(&mut prepared, &rel.info, &req.target_site);
+    super::upload::refresh_offers_form_fields(&mut prepared);
     // 自动截图原先只在“完全没有清单”时触发；源图被剪死图后可能只剩 1–2 张，
     // 这时清单存在但图片仍低于站点底线。审阅阶段按最终提交字段再查一次，
     // 只重抽自动清单（auto: true），手工清单保留不动，避免覆盖人工挑图。
@@ -798,7 +859,11 @@ pub fn review_reseed_with_options(
                     Ok(true) => {
                         if apply_image_override(cfg, req, &mut rel.info, log) {
                             log("补图后重新构造提交字段…");
-                            prepared = prepare_upload_with_config(cfg, &rel.tgt, &rel.info)?;
+                            prepared = if candidate {
+                                prepare_upload_candidate_with_config(cfg, &rel.tgt, &rel.info)?
+                            } else {
+                                prepare_upload_with_config(cfg, &rel.tgt, &rel.info)?
+                            };
                             prepare_category_fields(&rel.tgt, &mut prepared, &rel.info, &rules);
                             // ctx 里存的是补图前的 info；段序/海报前置等规则必须看新简介，
                             // 否则会把刚注入的截图按旧简介重排掉。
@@ -810,6 +875,7 @@ pub fn review_reseed_with_options(
                             };
                             apply_site_rules(&mut prepared, &rules, Some(&refreshed_ctx));
                             enforce_chinese_sub_tag(&mut prepared, &rel.info, &req.target_site);
+                            super::upload::refresh_offers_form_fields(&mut prepared);
                         } else {
                             log("补图后截图清单仍为空，保留原提交字段");
                         }
@@ -821,6 +887,9 @@ pub fn review_reseed_with_options(
         }
     }
     // 必填缺口 / 图片全剪这类本地硬阻断要计入预检结论，不能只在字段列表下面提示。
+    // LongPT 站规要求有海报/封面；第一张图不能是横版截图冒充，这里实际抓图读宽高
+    // （与自动截图保留海报的判断一致），是横版或打不开就补硬缺口，门禁会拦。
+    check_longpt_poster(&req.target_site, rel.tgt.base.as_str(), &mut prepared);
     for gap in &prepared.required_gaps {
         rel.preflight.errors.push(gap.clone());
     }
