@@ -3126,6 +3126,12 @@ pub(super) fn fill_selects(fields: &mut Vec<Field>, page: &str, info: &ReleaseIn
         } else {
             title_tokens
         };
+        // MediaInfo 的 Commercial name 会写“Dolby TrueHD with Dolby Atmos”，
+        // 标题却常常只写 TrueHD；只按标题先命中 TrueHD 会被 LongPT 自动审核退回。
+        // 标题已选 TrueHD 且音频信息里明确有 Atmos 时，优先升到 TrueHD Atmos 档。
+        let truehd_atmos = *prefix == "audiocodec_sel"
+            && tokens.iter().any(|t| norm_token(t) == "truehd")
+            && !find_keywords(&audio_hay, &["Atmos"]).is_empty();
         // 分辨率：标题/副标题常只有 BDRip、没有 1080p/720p。此时从 MediaInfo
         // 的 Width/Height 反推标准档（BDRip 1290x696 → 720p），不凭标题猜。
         if *prefix == "standard_sel" && tokens.is_empty() {
@@ -3190,6 +3196,9 @@ pub(super) fn fill_selects(fields: &mut Vec<Field>, page: &str, info: &ReleaseIn
             relevant_seen = true;
             let mut picked = if *prefix == "standard_sel" {
                 pick_resolution_option(&options, &hay)
+            } else if truehd_atmos {
+                match_option(&options, "TrueHD Atmos")
+                    .or_else(|| match_option(&options, "TrueHD_Atmos"))
             } else {
                 None
             };

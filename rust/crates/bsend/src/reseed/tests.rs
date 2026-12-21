@@ -4155,6 +4155,39 @@ fn audio_alias_fill_from_title() {
 }
 
 #[test]
+fn truehd_atmos_in_mediainfo_upgrades_plain_truehd_option() {
+    // LongPT 自动审核现场：标题只写 TrueHD.7.1，MediaInfo 的 Commercial name 写
+    // Dolby TrueHD with Dolby Atmos；站点要求选 TrueHD Atmos（value=9），不能选 TrueHD(19)。
+    let form = r#"<select name="audiocodec_sel[4]"><option value="0">请选择一项</option><option value="19">TrueHD</option><option value="9">TrueHD Atmos</option><option value="3">DTS-HD MA</option></select>"#;
+    let info = ReleaseInfo {
+        name: "Groundhog.Day.1993.UHD.BluRay.2160p.x265.10bit.HDR.TrueHD.7.1.mUHD-FRDS".into(),
+        mediainfo: "Audio #1\nFormat : MLP FBA 16-ch\nCommercial name : Dolby TrueHD with Dolby Atmos\nLanguage : English".into(),
+        ..Default::default()
+    };
+    let (fs, _p, notes) = build_upload_fields(&info, form, &[]);
+    assert_eq!(field_lookup(&fs, "audiocodec_sel"), Some("9"), "{notes:?}");
+
+    // 没有 Atmos 证据时继续选普通 TrueHD；站点没有 Atmos 档时也退回 TrueHD。
+    let plain = ReleaseInfo {
+        mediainfo: "Audio #1\nFormat : MLP FBA 16-ch\nCommercial name : Dolby TrueHD".into(),
+        ..Default::default()
+    };
+    let (fs_plain, _p, notes_plain) = build_upload_fields(&plain, form, &[]);
+    assert_eq!(
+        field_lookup(&fs_plain, "audiocodec_sel"),
+        Some("19"),
+        "{notes_plain:?}"
+    );
+    let no_atmos_option = r#"<select name="audiocodec_sel[4]"><option value="0">请选择一项</option><option value="19">TrueHD</option></select>"#;
+    let (fs_fallback, _p, notes_fallback) = build_upload_fields(&info, no_atmos_option, &[]);
+    assert_eq!(
+        field_lookup(&fs_fallback, "audiocodec_sel"),
+        Some("19"),
+        "{notes_fallback:?}"
+    );
+}
+
+#[test]
 fn resolution_case_and_i_variants_normalize() {
     let opts: Vec<(String, String)> = vec![
         ("8".into(), "1080p".into()),

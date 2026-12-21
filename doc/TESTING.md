@@ -87,12 +87,14 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-21 核对）**：`cargo test --workspace` 共 **1096 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
-（核心库 937、`coverage_e2e` 61、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-21 核对）**：`cargo test --workspace` 共 **1097 条**全绿，GUI 22 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
+（核心库 938、`coverage_e2e` 61、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
 CLI 50、`cli_smoke` 21、GUI 22）；Python **184 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 22 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
+
+- **LongPT 音频档**：MediaInfo 写 `Dolby TrueHD with Dolby Atmos`、标题只写 `TrueHD` 时，`audiocodec_sel` 优先选 `TrueHD Atmos`（9）；没有 Atmos 证据或站点没有 Atmos 档时回退普通 `TrueHD`（19）。
 
 - **IMDb 判重区分其他版本**：IMDb 命中同片后再核对目标详情页总大小，大小不同按其他版本继续，大小相同、详情页大小读不出或源大小缺失仍保守阻断；gtk《广告狂人》同名不同文件现场有回归测试。
 - **肉丝 SPA**：来源组必选、截图第一张当封面、4xx 硬失败分类、审核回访读接口 `state`、发布后做种核验读 `/api/v1/torrents/{id}` 和 `/peers`（标题/大小/state/上传者/做种者/当前账号匹配，404 不误判成普通网络错误；404 mock 同时断言请求路径是 `/api/v1/torrents/{id}`，避免任意路径都回 404 的假通过）、缺详情 URL 时按名称+总大小检索并下载核对 info hash（命中才写回 URL，hash 不一致保持 `Verifying`；找回时详情接口明确 404 或 `state=deleted` 落 `gone_from_site`，不无限重试）、上传种只留 `announce` + `info`、`scan_dict_safe` 下标 bug；判重命中按标题 + 大小（同名不同大小不命中、缺大小按标题命中）、外部 id 从字段/URL 尾段取数字（完整 IMDb URL 不被 `https` 里的 `tt` 带偏）、临时种子文件名非法字符/120 字截断/Windows 保留名/结尾点/空标题兜底、临时目录 stem 清洗且同秒连续调用不撞目录。

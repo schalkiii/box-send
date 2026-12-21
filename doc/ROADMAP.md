@@ -7,7 +7,7 @@
 截至 2026-12-20：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1096 条通过（2026-12-21 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 184 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1097 条通过（2026-12-21 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 184 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 45 个（2026-12-17 用户确认加入 rousi；2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`，不再暂停；10571 等已有做种记录不变。
 
@@ -76,6 +76,7 @@
 - LongPT [52476](https://longpt.org/details.php?id=52476)《Murder by Death 1976》：《怪宴》草稿 2026-12-20 下午窗口内再发一条，源 UBits 31668；4 张图（首图竖版海报），标签 DIY/中字/高码/高分；站点改写目标 hash `c7267609…`，pieces 和文件清单一致后挂回 qB，校验 100%。下午回访确认审核已结束，tracker 暂未回包，覆盖 `published_checking_seed`。
 - gtk [57036](https://pt.gtkpw.xyz/details.php?id=57036)《伪装者 The Disguiser》：2026-12-20 晚窗口新发，源 cyanbug 109308，82.83 GB，TV Series / HDTV / H.264 / 1080p / Other，标签「国语、中字」；站点改写目标 hash `981e3845…`，pieces 和文件清单一致后挂回 qB，校验 100%，覆盖 `published_checking_seed`（qB 重启后 tracker 回报排队）。
 - LongPT [52516](https://longpt.org/details.php?id=52516)《侠女 A Touch of Zen》：2026-12-20 晚窗口新发，源 ptba 9321，29.09 GB，Blu-ray Remux / H.264 / 1080p / LPCM，4 张图，标签「英字、国语、中字、高码、高分」；目标 hash `7b000aa1…`，已挂回 qB 校验 100%，页面仍标“未审”，覆盖 `published_awaiting_review`。
+- LongPT [52521](https://longpt.org/details.php?id=52521)《土拨鼠之日》：2026-12-20 晚窗口新发，2026-12-21 后台回访读到自动审核退审“检测音频为 TrueHD Atmos、选择 TrueHD”；源 MediaInfo 的 Commercial name 是 `Dolby TrueHD with Dolby Atmos`，但标题只写 `TrueHD.7.1`。已用脚本把 `audiocodec_sel[4]` 改成 TrueHD Atmos（9）并保存，编辑页已选中且无退审标记；代码已补 MediaInfo Atmos 自动升档，见 `SITES.md` 2.50，等下一轮回访确认审核结果。
 - 樱花 [129134](https://pt.yinghuapt.top/details.php?id=129134)《迷失 S01-S06 Lost》：2026-12-20 晚窗口新发，源 carpt 1328，108.31 GB；源种 27,728 片超过 24,576 片上限，按 8 MiB 重建为 13,864 片后一次提交成功；目标 hash `981957b3…`，已挂回 qB 校验 100%，覆盖 `published_checking_seed`（qB 重启后 tracker 回报排队）。
 
 站点细节和当轮现场见 `SITES.md` 2.37、2.46、2.47 和 2.48。
