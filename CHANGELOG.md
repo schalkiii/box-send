@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 青蛙候选详情页回访保持候选待审、LongPT 52521 确认做种（2026-12-22）
+
+- 青蛙候选 [1119](https://qingwapt.com/offers.php?id=1119&off_details=1) 的候选详情页在通过前没有下载链接，回访原先报“详情页解析不出标题/下载链接”。`sites/nexusphp.rs` 新增 `candidate_offer_detail_status`，只认带 `off_details=1`、标题含“候选详情”、状态栏为“待定/待审核/候选”的页面；`fetch_torrent_page_marked` 解析失败时先返回新的 `CandidateOfferPage` 错误，`review.rs` 的 `seen_from_error` 将其映射为 `Seen::Candidate`，覆盖记录保持 `candidate_pending`，不再当成解析失败。新增两个单测；用真实页面跑 `followup --dry-run --sites qingwa --limit 10 --seeding-limit 0 --json` 得到 `checked=1`、`errors=0`、`still_pending=1`，明细为“候选详情页：状态为「待定」”。
+- LongPT [52521](https://longpt.org/details.php?id=52521)《土拨鼠之日》在 2026-12-22 05:28 后台回访中确认：qB 校验 100%、tracker 已回包（做种 1 / 下载 1）、站点同伴表看到当前账号在做种；覆盖记录从 `published_checking_seed` 更新为 `reseeded`。
+
 ### Feature/Fix — 大合集自动升 16 MiB 分片实测通过、同 hash 待确认落账修正（2026-12-20）
 
 - 大合集分片：`torrent_rewrite.rs` 新增 `rebuild_piece_size_for_piece_limit`，按站点每片上限从默认分片档位翻倍直到不超上限；`reseed.rs` 在 `piece_limit_for_site` 命中时按实际档位重建并记录 MiB。樱花 24,576 片上限下 274.06 GiB 波洛合集由 8 MiB（35,080 片）自动改 16 MiB（17,540 片），窗口内真发 [129113](https://pt.yinghuapt.top/details.php?id=129113) 一次通过，站点目标种实测 `piece length=16,777,216`，已挂回 qB 校验 100%，覆盖 `published_checking_seed` 等回访确认做种。新增单测 `piece_size_bumps_when_preferred_over_piece_limit`。

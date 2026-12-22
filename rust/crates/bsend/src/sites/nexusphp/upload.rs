@@ -65,6 +65,27 @@ impl std::fmt::Display for NoSuchTorrent {
 
 impl std::error::Error for NoSuchTorrent {}
 
+/// 候选详情页（如青蛙 `offers.php?id=…&off_details=1`）在通过前没有下载链接，
+/// 不能按普通种子详情页解析。单独一个类型，让回访把它当成“候选待审”而不是解析失败。
+#[derive(Debug)]
+pub struct CandidateOfferPage {
+    pub detail_url: String,
+    /// 页面状态栏原文，例如“待定”
+    pub status: String,
+}
+
+impl std::fmt::Display for CandidateOfferPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "候选详情页（状态：{}），还没有下载链接：{}",
+            self.status, self.detail_url
+        )
+    }
+}
+
+impl std::error::Error for CandidateOfferPage {}
+
 /// 下载 .torrent 时站点回的是提示页而不是种子文件。
 /// `text` 是完整提示（日志/覆盖记录用），`review` 是提示里能认出的审核结论。
 #[derive(Debug)]

@@ -1144,6 +1144,14 @@ impl NexusPhp {
         let Some(page) = parse_torrent_page(&html, detail_url, &base)
             .or_else(|| parse_flux_torrent_page(&html, detail_url, &base))
         else {
+            // 青蛙候选详情页（offers.php?off_details=1）通过前没有下载链接，
+            // 不能按普通种子详情页解析；候选待审由回访保持，不算解析失败。
+            if let Some(status) = candidate_offer_detail_status(detail_url, &html) {
+                return Err(anyhow::Error::new(CandidateOfferPage {
+                    detail_url: detail_url.to_string(),
+                    status,
+                }));
+            }
             // NexusPHP 对不存在的 id 回的是 HTTP 200 的报错页（实测熊猫：错误 没有该ID的种子），
             // 不是 404；解析不出标题时先看页面是不是在说“没有这条”。
             if let Some(what) = no_such_torrent_mark(&html) {
@@ -1541,6 +1549,38 @@ pub fn review_mark(html: &str, torrent_name: &str) -> Option<(ReviewMark, String
     // 免得把首页/列表页里别的种子的“未审”角标算到这条头上。
     if strip_tags(html).chars().count() < 600 {
         return review_mark_in(html);
+    }
+    None
+}
+
+/// 候选详情页状态（只认带 `off_details=1` 且 `<title>` 写明“候选详情”的页面）。
+/// 返回状态栏里的“待定/待审核/候选”等原文；其它状态返回 None，仍按普通解析失败处理。
+fn candidate_offer_detail_status(detail_url: &str, html: &str) -> Option<String> {
+    let url = Url::parse(detail_url).ok()?;
+    if !url.path().ends_with("offers.php") {
+        return None;
+    }
+    if !url
+        .query_pairs()
+        .any(|(key, value)| key == "off_details" && value == "1")
+    {
+        return None;
+    }
+    let lower = html.to_ascii_lowercase();
+    let title_start = lower.find("<title>")? + "<title>".len();
+    let title_end = lower[title_start..].find("</title>")? + title_start;
+    let title = &html[title_start..title_end];
+    if !title.contains("候选详情") && !title.contains("候選詳情") {
+        return None;
+    }
+    let pos = html.find(">状态<").or_else(|| html.find(">狀態<"))?;
+    let tail = &html[pos..];
+    let end = tail.find("</tr>").unwrap_or(tail.len().min(800));
+    let row = collapse_spaces(&strip_tags(&tail[..end]));
+    for status in ["待定", "待审核", "待審核", "候选", "候選"] {
+        if row.contains(status) {
+            return Some(status.to_string());
+        }
     }
     None
 }
@@ -2441,6 +2481,31 @@ mod tests {
             Some("候选种子"),
             "导航先出现候选种子时，不能漏掉详情表里的真正标记"
         );
+    }
+
+    #[test]
+    fn candidate_offer_detail_page_status_is_recognized() {
+        // 青蛙候选详情页：状态“待定”，页面没有下载链接，只能按候选待审处理。
+        let html = "<html><head><title>青蛙 :: 候选详情 &quot;Poirot S01-S13&quot; - Powered by NexusPHP</title></head>\
+<body><table><tr><td class=\"rowhead nowrap\">状态</td>\
+<td class=\"rowfollow\"><font color=\"red\">待定</font></td></tr></table></body></html>";
+        let url = "https://qingwapt.com/offers.php?id=1119&off_details=1";
+        assert_eq!(
+            candidate_offer_detail_status(url, html).as_deref(),
+            Some("待定")
+        );
+        // 没有 off_details=1 或不是候选详情页面，不能当作候选页放行。
+        assert_eq!(
+            candidate_offer_detail_status("https://qingwapt.com/offers.php?id=1119", html),
+            None
+        );
+        assert_eq!(
+            candidate_offer_detail_status("https://qingwapt.com/details.php?id=1119", html),
+            None
+        );
+        // 状态变成“通过”时不再标候选，留给正常详情页/下载链路处理。
+        let approved = html.replace("待定", "通过");
+        assert_eq!(candidate_offer_detail_status(url, &approved), None);
     }
 
     #[test]

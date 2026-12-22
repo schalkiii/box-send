@@ -20,7 +20,9 @@ use crate::coverage::{
 use crate::index::{ContentIndex, CoverageStatus};
 use crate::qbittorrent::QBittorrent;
 use crate::reseed::{adapter_for, pull_with_data, spa};
-use crate::sites::nexusphp::{NexusPhp, NoSuchTorrent, ReviewMark, TorrentPage};
+use crate::sites::nexusphp::{
+    CandidateOfferPage, NexusPhp, NoSuchTorrent, ReviewMark, TorrentPage,
+};
 use crate::throttle::{BudgetKind, SiteThrottle};
 
 /// 回访范围和方式
@@ -209,10 +211,13 @@ fn seen_from_mark(mark: Option<(ReviewMark, String)>) -> Seen {
 
 /// 抓详情页/接口失败 → 回访看到的情况；只有明确的“没有这条”才算 Gone。
 fn seen_from_error(error: anyhow::Error) -> Seen {
-    match error.downcast_ref::<NoSuchTorrent>() {
-        Some(ns) => Seen::Gone(ns.what.clone()),
-        None => Seen::Unreachable(format!("{error:#}")),
+    if let Some(ns) = error.downcast_ref::<NoSuchTorrent>() {
+        return Seen::Gone(ns.what.clone());
     }
+    if let Some(page) = error.downcast_ref::<CandidateOfferPage>() {
+        return Seen::Candidate(format!("候选详情页：状态为「{}」", page.status));
+    }
+    Seen::Unreachable(format!("{error:#}"))
 }
 
 /// 看到的情况 → 要做的事。纯函数。
@@ -2749,6 +2754,24 @@ mod tests {
                 CoverageStatus::Reseeded,
                 &Seen::Candidate("候选种子".into())
             ),
+            Action::Mark(CoverageStatus::CandidatePending)
+        );
+    }
+
+    #[test]
+    fn candidate_offer_page_error_maps_to_candidate_pending() {
+        let err = anyhow::Error::new(CandidateOfferPage {
+            detail_url: "https://qingwapt.com/offers.php?id=1119&off_details=1".to_string(),
+            status: "待定".to_string(),
+        });
+        let seen = seen_from_error(err);
+        assert_eq!(seen, Seen::Candidate("候选详情页：状态为「待定」".into()));
+        assert_eq!(
+            decide(CoverageStatus::CandidatePending, &seen),
+            Action::Keep
+        );
+        assert_eq!(
+            decide(CoverageStatus::PendingReview, &seen),
             Action::Mark(CoverageStatus::CandidatePending)
         );
     }
