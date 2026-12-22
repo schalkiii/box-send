@@ -3657,6 +3657,19 @@ pub fn run_reseed_reviewed(
     run_reseed_impl(cfg, qb, req, index, log, throttle, Some(review), false)
 }
 
+/// 候选模式的审阅直发：复用候选审阅字段，只允许站点明写“只能进候选区”的页面。
+pub fn run_reseed_reviewed_candidate(
+    cfg: &Config,
+    qb: &QBittorrent,
+    req: &ReseedRequest,
+    index: &mut ContentIndex,
+    log: &mut dyn FnMut(&str),
+    throttle: Option<&SiteThrottle>,
+    review: ReviewReport,
+) -> Result<ReseedOutcome> {
+    run_reseed_impl(cfg, qb, req, index, log, throttle, Some(review), true)
+}
+
 /// 把站点上已发布的种子下回来挂进 qB（命令 `bsend pull`）：站上已经发布，qB 里还没有这个站的目标种。
 /// 只拉详情页下载站点生成的 `.torrent`，按 pieces 在索引里找本地内容，
 /// 再走与发后同一条 `push_target_torrent`。绝不重新上传、不占发布额度。

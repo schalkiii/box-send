@@ -142,6 +142,7 @@ pub(crate) enum GuiEvent {
     ReviewFinished {
         identity: DraftIdentity,
         config_fingerprint: String,
+        candidate: bool,
         result: Box<Result<bsend::reseed::ReviewReport, String>>,
     },
 }

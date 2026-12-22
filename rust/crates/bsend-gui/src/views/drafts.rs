@@ -1,4 +1,5 @@
-//! 转种草稿页：源站 + 详情链接 + 目标站，「审阅」只审不发，「确认转种」人工确认后一条龙。
+//! 转种草稿页：源站 + 详情链接 + 目标站，「审阅」只审不发，「确认转种」人工确认后一条龙；
+//! 「候选审阅」按候选表单审阅，确认后只投候选区，不挂 qB、不冒充正式发布。
 //!
 //! 布局硬规则（见 DESIGN-SPEC §3 / §4 草稿）：
 //! - 卡片固定 `CARD_H`，标题 / 站点行 / 链接行全部单行截断，不无限换行；
@@ -63,7 +64,7 @@ impl BsendGui {
                     }),
             )
             .child(widgets::hint(
-                "「审阅」= 只审不发：跑源页解析、预检、字段构造，把将提交的字段清单打进日志。核对没问题再点「确认转种」= 人工确认：复用这份已审阅字段上传 → 发后自检 → 推种 → 校验。凭据只允许确认一次；草稿或配置变化后必须重新审阅。",
+                "「审阅」= 只审不发：跑源页解析、预检、字段构造，把将提交的字段清单打进日志。核对没问题再点「确认转种」= 人工确认：复用这份已审阅字段上传 → 发后自检 → 推种 → 校验。「候选审阅」用于站点只能投候选区的情况，只按候选表单构造字段；核对后点「确认候选」提交，只算候选待审，不会挂 qB，也不会冒充正式发布。正式审阅与候选审阅互相覆盖，凭据只允许确认一次；草稿或配置变化后必须重新审阅。",
             ));
 
         if let Some(err) = error_hint {
@@ -93,12 +94,14 @@ impl BsendGui {
                 let d = (*draft).clone();
                 let d_url = d.source_url.clone();
                 let d_review = d.clone();
+                let d_candidate_review = d.clone();
                 let d_reseed = d.clone();
                 let identity = DraftIdentity::from(&d);
-                let can_reseed = self
-                    .reviews
-                    .get(&identity)
+                let active_review = self.reviews.get(&identity);
+                let can_reseed = active_review
                     .is_some_and(|review| review.state.can_confirm(&identity, &config_fingerprint));
+                let review_candidate = active_review.is_some_and(|review| review.candidate);
+                let confirm_label = crate::confirm_button_label(can_reseed, review_candidate);
                 let card = div()
                     .flex()
                     .flex_none()
@@ -156,7 +159,14 @@ impl BsendGui {
                                 &format!("review-draft-{i}"),
                                 "审阅",
                                 cx.listener(move |this: &mut Self, _, _, cx| {
-                                    this.start_review(&d_review, cx)
+                                    this.start_review(&d_review, false, cx)
+                                }),
+                            ))
+                            .child(widgets::button(
+                                &format!("candidate-review-draft-{i}"),
+                                "候选审阅",
+                                cx.listener(move |this: &mut Self, _, _, cx| {
+                                    this.start_review(&d_candidate_review, true, cx)
                                 }),
                             ))
                             .child(
@@ -165,11 +175,7 @@ impl BsendGui {
                                     .when(!can_reseed, |button| button.opacity(0.45))
                                     .child(widgets::button_accent(
                                         &format!("reseed-draft-{i}"),
-                                        if can_reseed {
-                                            "确认转种"
-                                        } else {
-                                            "请先审阅"
-                                        },
+                                        confirm_label,
                                         cx.listener(move |this: &mut Self, _, _, cx| {
                                             this.start_reseed(&d_reseed, cx)
                                         }),

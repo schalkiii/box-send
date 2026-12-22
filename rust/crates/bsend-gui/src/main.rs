@@ -4,7 +4,8 @@
 //! - 覆盖概览：内容/成员种子/各站格子与覆盖率，带状态图例与「跑一轮」旋钮；
 //! - 转种草稿：源站 + 详情页链接 + 目标站，「审阅」只审不发（字段清单进日志），
 //!   「确认转种」原生走 预检 → 上传 → 发后自检 → 推种 → 校验一条龙
-//!   （LuckAudit 三查在预检里拦）；
+//!   （LuckAudit 三查在预检里拦）；站点只能投候选区时走「候选审阅 → 确认候选」，
+//!   只提交候选并落候选待审，不挂 qB、不冒充正式发布；
 //! - 自动发种：把草稿批量真发布（门禁 + 日限额 + 失败冷却 + 审计），可试运行；
 //! - 配置：开关/站点启用/白名单/预算直接写回 boxsend.json（备份 + 热重载）；
 //! - 诊断：下载器连通、CookieCloud 拉取、各站 cookie 在位、发种台账与失败冷却；
@@ -34,7 +35,10 @@ use bsend::lock::coverage_lock;
 use bsend::poststats::SitePostStat;
 use bsend::qbittorrent::QBittorrent;
 use bsend::report::DraftRow;
-use bsend::reseed::{request_from_draft, review_reseed, run_reseed_reviewed, ReviewReport};
+use bsend::reseed::{
+    request_from_draft, review_gate_results_candidate, review_reseed_with_options_candidate,
+    run_reseed_reviewed, run_reseed_reviewed_candidate, ReviewReport,
+};
 use gpui::{
     div, prelude::*, px, rgb, size, App, Application, AsyncApp, Bounds, FontWeight, SharedString,
     Timer, WeakEntity, Window, WindowBounds, WindowOptions,
@@ -49,6 +53,8 @@ use crate::types::{DraftIdentity, GuiEvent, Job, ReviewState, SiteRow, Snapshot,
 struct DraftReview {
     state: ReviewState,
     report: Option<ReviewReport>,
+    /// 这份凭据来自候选审阅；确认时走候选提交，不能当正式发布。
+    candidate: bool,
 }
 
 struct BsendGui {
@@ -174,6 +180,7 @@ impl BsendGui {
         &mut self,
         identity: DraftIdentity,
         config_fingerprint: String,
+        candidate: bool,
         result: Result<ReviewReport, String>,
     ) {
         let still_current = self.config_fingerprint() == config_fingerprint
@@ -187,13 +194,24 @@ impl BsendGui {
             return;
         }
         let (state, report) = match result {
-            Ok(report) if review_passed(&self.config, &identity.target_site, &report) => (
-                ReviewState::approved(identity.clone(), config_fingerprint),
-                Some(report),
-            ),
+            Ok(report)
+                if review_passed(&self.config, &identity.target_site, &report, candidate) =>
+            {
+                (
+                    ReviewState::approved(identity.clone(), config_fingerprint),
+                    Some(report),
+                )
+            }
             Ok(_) | Err(_) => (ReviewState::Failed, None),
         };
-        self.reviews.insert(identity, DraftReview { state, report });
+        self.reviews.insert(
+            identity,
+            DraftReview {
+                state,
+                report,
+                candidate,
+            },
+        );
     }
 
     fn push_log(&mut self, line: String) {
@@ -320,7 +338,7 @@ impl BsendGui {
         });
     }
 
-    /// 确认当前审阅凭据后，复用同一份字段完成上传、推种、校验和落账。
+    /// 确认当前审阅凭据后，复用同一份字段完成候选上传或正式转种。
     fn start_reseed(&mut self, draft: &DraftRow, cx: &mut Context<Self>) {
         if self.busy {
             self.push_log("已有任务在跑，请等它结束".into());
@@ -329,10 +347,12 @@ impl BsendGui {
         }
         let identity = DraftIdentity::from(draft);
         let fingerprint = self.config_fingerprint();
+        let mut candidate = false;
         let report = self.reviews.get_mut(&identity).and_then(|review| {
             if !review.state.consume(&identity, &fingerprint) {
                 return None;
             }
+            candidate = review.candidate;
             review.report.take()
         });
         let Some(report) = report else {
@@ -345,10 +365,17 @@ impl BsendGui {
         };
         self.reviews.remove(&identity);
         self.busy = true;
-        self.push_log(format!(
-            "确认转种：{}（{} → {}）。复用已审阅字段 → 上传 → 推种 → 校验，进度见日志",
-            draft.name, draft.source_site, draft.target_site
-        ));
+        if candidate {
+            self.push_log(format!(
+                "确认候选提交：{}（{} → {}）。复用候选审阅字段提交；只算候选待审，不是正式发布",
+                draft.name, draft.source_site, draft.target_site
+            ));
+        } else {
+            self.push_log(format!(
+                "确认转种：{}（{} → {}）。复用已审阅字段 → 上传 → 推种 → 校验，进度见日志",
+                draft.name, draft.source_site, draft.target_site
+            ));
+        }
         cx.notify();
 
         let cfg = self.config.clone();
@@ -375,10 +402,20 @@ impl BsendGui {
                 let mut log = move |line: &str| {
                     let _ = log_tx.send(GuiEvent::Log(line.to_string()));
                 };
-                match run_reseed_reviewed(&cfg, &qb, &req, &mut index, &mut log, None, report) {
+                let outcome = if candidate {
+                    run_reseed_reviewed_candidate(
+                        &cfg, &qb, &req, &mut index, &mut log, None, report,
+                    )
+                } else {
+                    run_reseed_reviewed(&cfg, &qb, &req, &mut index, &mut log, None, report)
+                };
+                match outcome {
                     Ok(outcome) => log(&outcome.display()),
                     Err(e) => {
-                        log(&format!("转种失败：{e:#}"));
+                        log(&format!(
+                            "{}失败：{e:#}",
+                            if candidate { "候选提交" } else { "转种" }
+                        ));
                         return Err(e);
                     }
                 }
@@ -393,7 +430,8 @@ impl BsendGui {
     }
 
     /// 审阅草稿：跑「源页解析 → 预检 → 构造上传字段」但不提交，字段清单打进日志。
-    fn start_review(&mut self, draft: &DraftRow, cx: &mut Context<Self>) {
+    /// 候选模式按站点候选表单构造字段，门禁只允许站点明写“只能进候选区”的页面。
+    fn start_review(&mut self, draft: &DraftRow, candidate: bool, cx: &mut Context<Self>) {
         if self.busy {
             self.push_log("已有任务在跑，请等它结束".into());
             cx.notify();
@@ -403,8 +441,11 @@ impl BsendGui {
         self.reviews.remove(&identity);
         self.busy = true;
         self.push_log(format!(
-            "审阅草稿：{}（{} → {}）。只审不发，字段清单随后打进日志",
-            draft.name, draft.source_site, draft.target_site
+            "审阅草稿（{}）：{}（{} → {}）。只审不发，字段清单随后打进日志",
+            if candidate { "候选" } else { "正式" },
+            draft.name,
+            draft.source_site,
+            draft.target_site
         ));
         cx.notify();
 
@@ -424,12 +465,20 @@ impl BsendGui {
                 let mut log = move |line: &str| {
                     let _ = log_tx.send(GuiEvent::Log(line.to_string()));
                 };
-                let report = review_reseed(&cfg, &req, &mut log, None)?;
+                let report = review_reseed_with_options_candidate(
+                    &cfg, &req, &mut log, None, false, candidate,
+                )?;
                 for line in report.render(200).lines() {
                     log(line);
                 }
-                if review_passed(&cfg, &req.target_site, &report) {
-                    log("审阅通过：点「确认转种」才会真正提交");
+                if review_passed(&cfg, &req.target_site, &report, candidate) {
+                    if candidate {
+                        log("候选审阅通过：点「确认候选」才会真正提交；只算候选待审，不是正式发布");
+                    } else {
+                        log("审阅通过：点「确认转种」才会真正提交");
+                    }
+                } else if candidate {
+                    log("候选审阅未通过：站点页面没有明写只能进候选区，或仍有阻断项");
                 } else {
                     log("审阅未通过：预检或官方预审有阻断项，补齐后再发");
                 }
@@ -441,6 +490,7 @@ impl BsendGui {
             let _ = tx.send(GuiEvent::ReviewFinished {
                 identity,
                 config_fingerprint,
+                candidate,
                 result: Box::new(result.map_err(|error| format!("{error:#}"))),
             });
             let _ = tx.send(GuiEvent::Busy(false));
@@ -477,8 +527,14 @@ impl BsendGui {
                             GuiEvent::ReviewFinished {
                                 identity,
                                 config_fingerprint,
+                                candidate,
                                 result,
-                            } => this.apply_review_finished(identity, config_fingerprint, *result),
+                            } => this.apply_review_finished(
+                                identity,
+                                config_fingerprint,
+                                candidate,
+                                *result,
+                            ),
                             GuiEvent::ReloadConfig => this.reload_config(),
                         }
                     }
@@ -490,14 +546,26 @@ impl BsendGui {
     }
 }
 
-fn review_passed(cfg: &Config, site_id: &str, report: &ReviewReport) -> bool {
+fn confirm_button_label(can_confirm: bool, candidate: bool) -> &'static str {
+    if !can_confirm {
+        "请先审阅"
+    } else if candidate {
+        "确认候选"
+    } else {
+        "确认转种"
+    }
+}
+
+fn review_passed(cfg: &Config, site_id: &str, report: &ReviewReport, candidate: bool) -> bool {
     report.preflight.ok()
         && report
             .audit
             .as_ref()
             .map(|audit| audit.passed)
             .unwrap_or(true)
-        && bsend::gates::all_passed(&bsend::reseed::review_gate_results(cfg, site_id, report))
+        && bsend::gates::all_passed(&review_gate_results_candidate(
+            cfg, site_id, report, candidate,
+        ))
 }
 
 /// 读原始配置 JSON（失败返回 Null，配置页显示错误而不是崩溃）
@@ -851,7 +919,7 @@ fn show_error(message: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{pick_config_path, short_path, status_chip};
+    use super::{confirm_button_label, pick_config_path, short_path, status_chip};
     use bsend::index::CoverageStatus;
     use std::path::{Path, PathBuf};
 
@@ -873,6 +941,14 @@ mod tests {
         // 当前目录没有则回退到 %LOCALAPPDATA%
         std::fs::remove_file(&cwd_cfg).unwrap();
         assert_eq!(pick_config_path(None, &dir, Some(&local)), local);
+    }
+
+    #[test]
+    fn confirm_button_label_distinguishes_candidate_from_formal() {
+        assert_eq!(confirm_button_label(false, false), "请先审阅");
+        assert_eq!(confirm_button_label(false, true), "请先审阅");
+        assert_eq!(confirm_button_label(true, false), "确认转种");
+        assert_eq!(confirm_button_label(true, true), "确认候选");
     }
 
     #[test]

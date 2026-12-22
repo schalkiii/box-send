@@ -7,7 +7,7 @@
 截至 2026-12-20：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1099 条通过（2026-12-22 核对）；GUI 22 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 184 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1100 条通过（2026-12-22 核对）；GUI 23 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 184 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 45 个（2026-12-17 用户确认加入 rousi；2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`，不再暂停；10571 等已有做种记录不变。
 
@@ -54,7 +54,7 @@
 - `audiences`：2026-12-04 已能静态解析上传页，`formcheck` 看到 17 个字段、8 个下拉，分类/媒介/编码/音频/分辨率都能选中（`ui-dropdown` 小部件已接进解析器，并且只在上传表单块里找，导航筛选下拉不算）。判重默认走站点直连，Cloudflare Turnstile 拦下时才用真实浏览器前台兜底；当前账号是 User 等级，上传页明写“提交会进入候选区等待审核”。
   - 现在 `gatecheck` 和普通真实发种共用 `evaluate_publish_gates`，`G1 发布入口` 会直接拦住候选区页面，简体和繁体/简繁混排都认；`reseed --candidate --yes` 是唯一受控候选入口，会检查 `waitcheck` 并按候选落账。
   - 站点自带 `upload_preview.php` 只读预览已经接进真实提交路径；2026-12-04 用 Poirot 草稿真实回放，预览只返回“会进入候选区等待审核”。同一天已用 `--candidate --yes` 真提交一次，候选详情页 https://audiences.me/details.php?id=753959 ，候选列表 https://audiences.me/offers.php ，覆盖 `candidate_pending`。候选审核通过后由 `bsend followup` 走同一条收尾路径挂回 qB；没有批准前不改自动发种白名单。
-  - 责任边界：GUI 只展示候选状态和结果，不提供候选提交按钮；真实候选提交必须走 CLI 的 `reseed --candidate --yes`，因为这一步需要显式确认、且候选回包容易被误当正式发布。GUI 若以后要做候选提交，必须先让审阅门禁按候选模式出报告，再复用同一份字段提交，不能绕过 `G1 发布入口`。
+  - 责任边界：GUI 和 CLI 都可以发起候选提交。GUI 的「候选审阅」按候选表单构造字段，门禁复用 `review_gate_results_candidate`，只有站点明写只能进候选区的页面才能通过；核对后点「确认候选」，复用同一份字段走 `run_reseed_reviewed_candidate`，只落候选待审、不挂 qB、不冒充正式发布。正式审阅和候选审阅互相覆盖，同一张草稿只保留一份凭据；CLI 的 `reseed --candidate --yes` 仍是脚本入口。
 - `haoxue`：Next.js/Flux 单页应用，静态上传页拿不到；2026-11-27 走站点接口真发 [23943](https://www.hxpt.org/torrent/23943)，审核回访已能读“审核中”。2026-12-20 复核：详情页返回 200、无静态审核文字；qB 里本来就有站点种子（info hash `85edbcb1…`），本地校验 100%、只挂本站两个 tracker，tracker 尚未回包。此前 `bsend pull` 把“同 hash 且只挂目标站但 tracker 未确认”误写成 `same_hash_skip`，现已改为 `published_checking_seed`（做种待确认）并保留 verifyHash，下一轮由回访继续确认做种。
 - `gtk`：已配按站代理，链路可达；账号是 User 等级，站规限周六 12:00–周日 23:59 发布。2026-12-20 窗口内波洛合集（[7696](https://pt.gtkpw.xyz/details.php?id=7696&hit=1)）与本地分片一致，已用 `bsend pull` 把站上已有种子下回来挂进 qB，校验 100%，覆盖改为 `published_checking_seed`（等 tracker 回包和站点同伴表确认做种）。《广告狂人 S01-S07》（[4183](https://pt.gtkpw.xyz/details.php?id=4183&hit=1)）2026-12-21 更正：站点 105.15 GB/101 个文件，本地 95.10 GiB/107 个文件，不是同一份文件；按“同名不同总大小算其他版本”可以转，不能辅种。预检此前把 IMDb 命中直接当重复，已改为核对目标详情页总大小，大小不同继续排；窗口外，下一窗口再发。
 - 樱花（2026-12-20 晚窗口复查，站点已恢复）：上传页下拉实测只有分辨率 1080p / 1080i / 720p / SD，编码只有 H.264 / VC-1 / Xvid / MPEG-2 / Other，**没有 4K 和 H.265 选项**；《知否》4K 被 G2 质量档硬拦是正确的，不能谎选 1080p 提交。波洛合集 274.06 GiB 在窗口内真发 [129113](https://pt.yinghuapt.top/details.php?id=129113)：程序按站点 24,576 片上限自动从 8 MiB 升到 16 MiB 重建分片，提交 17,540 片（371,622 字节）一次通过，站点改写标题/元信息后的目标种实测 `piece length=16,777,216`；已挂回 qB 校验 100%，tracker 尚未回包，覆盖 `published_checking_seed`，等下一轮回访确认做种。
@@ -127,11 +127,10 @@
 
 - **同一清单拆成两个内容键时会重复排草稿**：2026-12-20 查清《伪装者》同时落在 `m:6670376785b4a878`（LongPT 51992）和 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`（gtk 57036），两键的 `manifestDigest` 相同但覆盖记录分开存，旧逻辑只查当前键导致已发过的站又出草稿。`report.rs` 的 `rebuild_qb_gap_drafts` 已按 `manifest_digest` 汇总同清单兄弟条目的 tracker 和覆盖状态，并加单测 `qb_gap_drafts_skip_sites_covered_on_same_manifest_twin`；2026-12-20 CI run `50645768233` 已全部通过，等本机重编 release 替换旧二进制。
 - **IMDb 判重把同名其他版本误拦**：`reseed/post.rs` 的预检命中 IMDb 后直接当重复，没有核对目标条目总大小，导致 gtk《广告狂人》这类“同片不同文件”被拦住。2026-12-21 已补目标详情页大小核对：大小不同列为其他版本继续，读不出大小仍保守阻断；新单测 `imdb_hit_compares_target_size_to_allow_other_versions` 随后端 CI 验证。
-- **站点候选填表按站接入**：青蛙 `offers.php` 候选（2026-12-20）和北洋园 `isoffer=1`、`waitcheck`（audiences 等）已有受控候选路径；其他 NexusPHP 站如果也回 `torrent_too_large` 要求走 `offers.php`，还没有通用字段映射，需要逐站接入并用 `--candidate --yes` 验证。GUI 仍只展示候选状态。
+- **站点候选填表按站接入**：青蛙 `offers.php` 候选（2026-12-20）和北洋园 `isoffer=1`、`waitcheck`（audiences 等）已有受控候选路径；其他 NexusPHP 站如果也回 `torrent_too_large` 要求走 `offers.php`，还没有通用字段映射，需要逐站接入并用 CLI `--candidate --yes` 或 GUI「候选审阅 → 确认候选」验证。
 - **发布窗口已代码级拦截，账号权限仍要人工看**：gtk、LongPT、樱花统一按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口`，窗口外真发、预检和候选提交都阻断；账号等级、站点临时公告和窗口规则变更仍要 preflight 人工核对。
 - **v2-only 已补 `file tree` 解析，hybrid `.pad` 重建按规则收口**：v2-only 现在能读出文件清单和总大小，不再只靠名字；v2-only 没有 v1 `pieces`，分片比对仍会转人工。hybrid 的 `.pad` 对齐文件在重建分片时按清单长度用全零补位，不再直接拒绝；2026-12-18 用户明确不再安排 116GB 级整条回放自检，改用单测覆盖 `.pad` 规则，加真实 8 MiB 重建被站点接受作为链路证据。
 - **动态站点没有通用浏览器兜底**：audiences 遇 Cloudflare 挑战页时依赖 Kimi WebBridge/真实浏览器兜底，haoxue 是 Next.js/SPA，hdwing 要站点 UA + 系统 curl；新站遇到同类页面仍要写专用适配。
-- **GUI 候选提交仍缺**：GUI 只展示候选状态，真实候选提交只能走 CLI `reseed --candidate --yes`；22 条 GUI 测试仍是不依赖窗口的纯状态/配置/后台任务测试。
 - **收件箱默认只读列表页**：`inbox` 只按标题/行文字分类，默认不读正文，也不把“审核通过/删种”对回覆盖记录；旧消息会一直列出，不能当当前状态。需要看拒绝原因时加 `--bodies N`，只打开审核不通过、删种、警告、下载受限这几类消息的正文，抽一行纯文本摘要；加 `--unread` 先筛掉已读再列、再读；仍然不回信、不点“标记已读”。
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
@@ -139,7 +138,7 @@
 - **回访 Cookie 过期时间不能直接当凭证失效**：2026-12-22 查明 ptlgs 的 `c_secure_*` 已过浏览器侧过期时间，但服务器仍接受；`cookie_header_for` 已改为非空过期 cookie 照发，ptlgs 8 条待审格子演练全部读到“未审”详情页（`errors=0`）。xingyunge 的保存 cookie 发给服务器后仍跳登录页，需要用户重新登录该站刷新 `cookies.json`。覆盖层仍按 `bsend-state.lock` 和原子写保护；后续如果更多站出现过期凭证被拒，仍需区分“过期时间不可靠”和“会话真的失效”。
 - **异步回访有积压**：按 2026-12-20 22:05 `bsend doctor --json` 口径（当前 release），待核验 120 条（`pendingTotal`，含已挂回 qB 的待审格与等确认格）、覆盖记录里等审核或候选 102 个站点格子（`reviewWaiting`），其中 0 个还没挂回 qB（`reviewWithoutSeed`；青蛙候选提交本来就不上传种子，已不再算漏挂）；站上已找不到或审核没过等人工决定的格子 0 条（`reviewNeedsHuman`，11 条历史格子已写明“人工已确认不重发”）；qB 里 40,418 条种子，另有 7 条种子被 qB 报文件读取句柄无效（体检已列出）。后台回访最近一次 `exit=0`；qB 5.3.0 晚间重启后 tracker 回报队列约 20.9 万条，新挂回种子的 tracker 回包和做种确认要等队列消化后复核；HTTP 500/502/522、tracker 未回包和站点限流仍会留下待复核项。
 - **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对请求没通试 3 次，间隔 15 秒；超时、连不上、连接被重置；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
-- **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
+- **GUI 自动化仍偏少**：已有 23 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
 - **Swift/.NET 遗留包**：本机没有 Swift，`dotnet` 只有运行时没有 SDK；只做静态核对，真实链路未跑。
 - **图床孤儿图**：Pixhost 没有删除接口，上传成功到写缓存之间崩溃仍可能留孤儿图；当前只能靠上传缓存和清单对账，不能假装消除。

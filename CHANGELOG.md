@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feature — GUI 草稿页支持候选审阅与确认候选（2026-12-22）
+
+- 转种草稿卡片新增「候选审阅」按钮：候选审阅复用候选模式字段构造（`review_reseed_with_options_candidate`）和候选门禁（`review_gate_results_candidate`），只有站点页面明写只能进候选区的页面才能审阅通过；普通上传页点它会直接被门禁拦下，不会把正式页面降级成候选。
+- 审阅凭据记录来源模式。候选审阅通过后主按钮显示「确认候选」，确认时复用同一份字段走新增的 `run_reseed_reviewed_candidate`，只提交候选并落 `candidate_pending`，不下载种子、不挂 qB、不冒充正式发布；正式审阅仍显示「确认转种」并走 `run_reseed_reviewed`。两种审阅共用同一张草稿的凭据槽位，互相覆盖，且都只能确认一次。
+- 说明页和草稿页提示同步补充候选流程；新增 GUI 单测 `confirm_button_label_distinguishes_candidate_from_formal`。
+
 ### Fix — 青蛙候选详情页回访保持候选待审、LongPT 52521 确认做种（2026-12-22）
 
 - 青蛙候选 [1119](https://qingwapt.com/offers.php?id=1119&off_details=1) 的候选详情页在通过前没有下载链接，回访原先报“详情页解析不出标题/下载链接”。`sites/nexusphp.rs` 新增 `candidate_offer_detail_status`，只认带 `off_details=1`、标题含“候选详情”、状态栏为“待定/待审核/候选”的页面；`fetch_torrent_page_marked` 解析失败时先返回新的 `CandidateOfferPage` 错误，`review.rs` 的 `seen_from_error` 将其映射为 `Seen::Candidate`，覆盖记录保持 `candidate_pending`，不再当成解析失败。新增两个单测；用真实页面跑 `followup --dry-run --sites qingwa --limit 10 --seeding-limit 0 --json` 得到 `checked=1`、`errors=0`、`still_pending=1`，明细为“候选详情页：状态为「待定」”。

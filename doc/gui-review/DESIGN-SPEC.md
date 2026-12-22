@@ -75,7 +75,7 @@
 
 ### 转种草稿（`views/drafts.rs`）
 - 页头：`title("转种草稿（37 条）")` + 右侧「全部复制链接」不做（危险）；给「只看待处理」chip。
-- 列表：`scroll_list` + 每张卡 `h(theme::CARD_H)`：左侧三行（标题 `truncate`、`源站 → 目标站`、`源链接 truncate`），右侧按钮组 `复制源站链接 | 审阅 | 确认转种(accent)`。
+- 列表：`scroll_list` + 每张卡 `h(theme::CARD_H)`：左侧三行（标题 `truncate`、`源站 → 目标站`、`源链接 truncate`），右侧按钮组 `复制源站链接 | 审阅 | 候选审阅 | 确认转种/确认候选(accent)`；没有有效凭据时主按钮显示 `请先审阅` 并降透明度。
 - 卡片之间的 gap 用 `S2`；卡片底色 `SURFACE_ALT`，圆角 `rounded_md`。
 
 ### 自动发种（`views/autopost.rs`）
