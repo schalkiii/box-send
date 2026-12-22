@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Test — 回访脚本清理逻辑补自动化回归（2026-12-23）
+
+- 新增 `scripts/tests/test_followup_script_cleanup.py`：断言清理块位于「开始回访」之前且包含 1 天前 `.tmp` / 30 天前 `.log` 两个筛选条件；有 `pwsh` 或 `powershell` 时把脚本里的真实清理片段写进临时目录执行，验证只删 2 天前 `.tmp` 与 40 天前 `.log`、保留当天 `.tmp` 与近期 `.log`（无解释器时跳过）。Python 维护脚本测试 190→192 条。
+
 ### Fix — 回访脚本启动前清理遗留临时输出（2026-12-23）
 
 - `scripts/bsend-followup.ps1` 原来的日志清理只删 30 天前的 `followup-*.log`，且放在脚本末尾；被外部终止的回访走不到末尾清理，重定向输出 `followup-*.out.tmp` / `.err.tmp` 永久留下（本机日志目录现存 12-03、12-17、12-18、12-21 共 8 个）。
