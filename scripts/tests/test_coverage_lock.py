@@ -113,6 +113,67 @@ class CoverageLockTest(unittest.TestCase):
         finally:
             lock.release()
 
+    def test_heartbeat_refresh_is_serialized_with_takeover(self) -> None:
+        lock = coverage_lock.acquire_coverage_lock(
+            self.coverage, wait_secs=0, heartbeat_secs=0
+        )
+        old = time.time() - coverage_lock.STALE_SECS - 60
+        os.utime(self.lock_path, (old, old))
+        before = self.lock_path.stat().st_mtime_ns
+        entered = threading.Event()
+        resume = threading.Event()
+        real_has_token = lock._has_token
+
+        def paused_has_token() -> bool:
+            entered.set()
+            if not resume.wait(timeout=5):
+                raise TimeoutError("测试没有恢复心跳线程")
+            return real_has_token()
+
+        with patch.object(lock, "_has_token", side_effect=paused_has_token):
+            worker = threading.Thread(target=lock._heartbeat_tick)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(timeout=5), "心跳没有进入 token 复核")
+                with self.assertRaises(SystemExit):
+                    lock._take_over_stale()
+                self.assertEqual(
+                    self.lock_path.read_text(encoding="ascii"),
+                    f"pid={os.getpid()}\ntoken={lock.token}\n",
+                    "心跳持有边车锁期间接管不得改主锁",
+                )
+            finally:
+                resume.set()
+                worker.join(timeout=5)
+        self.assertGreater(
+            self.lock_path.stat().st_mtime_ns,
+            before,
+            "心跳恢复后应刷新自己的锁",
+        )
+        lock.release()
+
+    def test_heartbeat_skips_when_guard_busy_and_resumes(self) -> None:
+        lock = coverage_lock.acquire_coverage_lock(
+            self.coverage, wait_secs=0, heartbeat_secs=0
+        )
+        old = time.time() - coverage_lock.STALE_SECS - 60
+        os.utime(self.lock_path, (old, old))
+        before = self.lock_path.stat().st_mtime_ns
+        with lock._mutation_guard():
+            self.assertTrue(lock._heartbeat_tick(), "边车忙不能当成失锁")
+            self.assertEqual(
+                self.lock_path.stat().st_mtime_ns,
+                before,
+                "边车被占用时心跳必须跳过本轮，不能强刷",
+            )
+        self.assertTrue(lock._heartbeat_tick())
+        self.assertGreater(
+            self.lock_path.stat().st_mtime_ns,
+            before,
+            "边车释放后心跳应恢复正常刷新",
+        )
+        lock.release()
+
     def test_release_keeps_lock_replaced_by_another_owner(self) -> None:
         lock = coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
         self.lock_path.write_text(
@@ -197,6 +258,98 @@ class CoverageLockTest(unittest.TestCase):
             if proc.stderr is not None:
                 proc.stderr.close()
 
+    def test_dead_owner_pid_is_stale_before_age_timeout(self) -> None:
+        self.lock_path.write_text(
+            "pid=99999\ntoken=crashed\n", encoding="ascii"
+        )
+        # 锁刚写过、远没到 2 小时：只有 PID 死亡这一条线索。
+        self.assertTrue(
+            coverage_lock._is_stale(
+                self.lock_path, alive=lambda _: False
+            )
+        )
+        self.assertFalse(
+            coverage_lock._is_stale(self.lock_path, alive=lambda _: True)
+        )
+
+        self.lock_path.write_text(
+            f"pid={os.getpid()}\ntoken=self\n", encoding="ascii"
+        )
+        self.assertFalse(
+            coverage_lock._is_stale(
+                self.lock_path, alive=lambda _: False
+            ),
+            "自己的 PID 不能按进程存活线索接管",
+        )
+        self.lock_path.write_text("token=no-pid\n", encoding="ascii")
+        self.assertFalse(
+            coverage_lock._is_stale(
+                self.lock_path, alive=lambda _: False
+            ),
+            "读不出 PID 时不能猜成陈旧锁",
+        )
+
+    def test_acquire_takes_over_lock_from_dead_pid_before_timeout(self) -> None:
+        self.lock_path.write_text(
+            "pid=99999\ntoken=crashed\n", encoding="ascii"
+        )
+        with patch("coverage_lock.process_is_alive", return_value=False):
+            lock = coverage_lock.acquire_coverage_lock(
+                self.coverage, wait_secs=0
+            )
+            try:
+                self.assertIn(
+                    f"token={lock.token}",
+                    self.lock_path.read_text(encoding="ascii"),
+                )
+            finally:
+                lock.release()
+        self.assertFalse(self.lock_path.exists())
+
+        # 同一份新鲜锁，若 PID 仍活着则必须保守等待，不能抢。
+        self.lock_path.write_text(
+            "pid=99999\ntoken=runner\n", encoding="ascii"
+        )
+        with (
+            patch("coverage_lock.process_is_alive", return_value=True),
+            self.assertRaises(SystemExit),
+        ):
+            coverage_lock.acquire_coverage_lock(self.coverage, wait_secs=0)
+        self.assertEqual(
+            self.lock_path.read_text(encoding="ascii"),
+            "pid=99999\ntoken=runner\n",
+        )
+
+    def test_process_is_alive_fails_closed_on_windows_and_linux(self) -> None:
+        with (
+            patch("coverage_lock.sys.platform", "win32"),
+            patch(
+                "coverage_lock.subprocess.check_output",
+                return_value='"python.exe","1234","0"',
+            ) as run,
+        ):
+            self.assertTrue(coverage_lock.process_is_alive(1234))
+            self.assertFalse(coverage_lock.process_is_alive(9999))
+            self.assertIn("PID eq 1234", run.call_args_list[0].args[0][2])
+        with (
+            patch("coverage_lock.sys.platform", "win32"),
+            patch(
+                "coverage_lock.subprocess.check_output",
+                side_effect=OSError("tasklist missing"),
+            ),
+        ):
+            self.assertTrue(
+                coverage_lock.process_is_alive(1234),
+                "探测失败时必须按还活着处理",
+            )
+        with (
+            patch("coverage_lock.sys.platform", "linux"),
+            patch("coverage_lock.Path.exists", return_value=True),
+        ):
+            self.assertTrue(coverage_lock.process_is_alive(1234))
+        with patch("coverage_lock.sys.platform", "darwin"):
+            self.assertTrue(coverage_lock.process_is_alive(1234))
+
     def test_stale_lock_is_taken_over(self) -> None:
         self.lock_path.write_text("pid=99999\n", encoding="utf-8")
         old = time.time() - coverage_lock.STALE_SECS - 60
@@ -221,7 +374,9 @@ class CoverageLockTest(unittest.TestCase):
         old = time.time() - coverage_lock.STALE_SECS - 60
         os.utime(self.lock_path, (old, old))
         takeover_path = self.lock_path.with_name("bsend-state.lock.takeover")
-        fresh_body = "pid=222\ntoken=fresh-owner\n"
+        # 用当前进程 PID 表示“新持有者仍活着”；伪造的死 PID 会被 PID 存活判定当成陈旧锁，
+        # 和 Rust lock.rs 的 takeover_rechecks_staleness_and_keeps_fresh_lock 夹具一致。
+        fresh_body = f"pid={os.getpid()}\ntoken=fresh-owner\n"
         real_open = os.open
 
         def open_guard_after_new_lock(path, flags, *args, **kwargs):

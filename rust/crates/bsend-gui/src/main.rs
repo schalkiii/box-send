@@ -356,10 +356,18 @@ impl BsendGui {
             review.report.take()
         });
         let Some(report) = report else {
+            // 凭据已在槽位里但复核未过（失效/已消费/被覆盖）时，仍按槽位记录的模式给提示；
+            // 没有凭据就按正式转种提示。
+            let candidate_mode = candidate
+                || self
+                    .reviews
+                    .get(&identity)
+                    .is_some_and(|review| review.candidate);
             self.reviews.remove(&identity);
-            self.push_log(
-                "无法确认转种：当前草稿没有有效审阅，或审阅已失败/过期/消费；请先重新审阅".into(),
-            );
+            self.push_log(format!(
+                "无法{}：当前草稿没有有效审阅，或审阅已失败/过期/消费；请先重新审阅",
+                confirm_action_label(candidate_mode)
+            ));
             cx.notify();
             return;
         };
@@ -422,7 +430,10 @@ impl BsendGui {
                 Ok(())
             })();
             if let Err(e) = result {
-                let _ = tx.send(GuiEvent::Log(format!("转种流程中断：{e:#}")));
+                let _ = tx.send(GuiEvent::Log(format!(
+                    "{}：{e:#}",
+                    flow_interrupt_label(candidate)
+                )));
             }
             send_snapshot_or_log(&cfg, &tx);
             let _ = tx.send(GuiEvent::Busy(false));
@@ -546,14 +557,33 @@ impl BsendGui {
     }
 }
 
-fn confirm_button_label(can_confirm: bool, candidate: bool) -> &'static str {
-    if !can_confirm {
-        "请先审阅"
-    } else if candidate {
+fn confirm_action_label(candidate: bool) -> &'static str {
+    if candidate {
         "确认候选"
     } else {
         "确认转种"
     }
+}
+
+fn confirm_button_label(can_confirm: bool, candidate: bool) -> &'static str {
+    if can_confirm {
+        confirm_action_label(candidate)
+    } else {
+        "请先审阅"
+    }
+}
+
+fn flow_interrupt_label(candidate: bool) -> &'static str {
+    if candidate {
+        "候选提交流程中断"
+    } else {
+        "转种流程中断"
+    }
+}
+
+/// 各视图顶部只展示真正的失败行，不把审阅/提交过程中的普通日志当成错误。
+fn error_hint_from_log(last_line: Option<&str>) -> Option<&str> {
+    last_line.filter(|line| line.contains("失败") || line.contains("中断"))
 }
 
 fn review_passed(cfg: &Config, site_id: &str, report: &ReviewReport, candidate: bool) -> bool {
@@ -919,7 +949,10 @@ fn show_error(message: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{confirm_button_label, pick_config_path, short_path, status_chip};
+    use super::{
+        confirm_action_label, confirm_button_label, error_hint_from_log, flow_interrupt_label,
+        pick_config_path, short_path, status_chip,
+    };
     use bsend::index::CoverageStatus;
     use std::path::{Path, PathBuf};
 
@@ -949,6 +982,48 @@ mod tests {
         assert_eq!(confirm_button_label(false, true), "请先审阅");
         assert_eq!(confirm_button_label(true, false), "确认转种");
         assert_eq!(confirm_button_label(true, true), "确认候选");
+    }
+
+    #[test]
+    fn confirm_action_label_distinguishes_candidate_from_formal() {
+        assert_eq!(confirm_action_label(false), "确认转种");
+        assert_eq!(confirm_action_label(true), "确认候选");
+    }
+
+    #[test]
+    fn flow_interrupt_label_distinguishes_candidate_from_formal() {
+        assert_eq!(flow_interrupt_label(false), "转种流程中断");
+        assert_eq!(flow_interrupt_label(true), "候选提交流程中断");
+        assert!(
+            error_hint_from_log(Some("候选提交流程中断：超时")).is_some(),
+            "候选中断也要在草稿页显示错误提示"
+        );
+    }
+
+    #[test]
+    fn error_hint_from_log_recognizes_candidate_and_formal_failures() {
+        assert_eq!(
+            error_hint_from_log(Some("候选提交失败：只能进候选区")),
+            Some("候选提交失败：只能进候选区")
+        );
+        assert_eq!(
+            error_hint_from_log(Some("转种失败：站点拒绝")),
+            Some("转种失败：站点拒绝")
+        );
+        assert_eq!(
+            error_hint_from_log(Some("转种流程中断：连不上下载器")),
+            Some("转种流程中断：连不上下载器")
+        );
+        assert_eq!(
+            error_hint_from_log(Some("快照失败：覆盖记录损坏")),
+            Some("快照失败：覆盖记录损坏")
+        );
+        assert_eq!(error_hint_from_log(None), None);
+        assert_eq!(
+            error_hint_from_log(Some("候选审阅通过：字段已构造")),
+            None,
+            "普通日志不能当成错误提示"
+        );
     }
 
     #[test]

@@ -787,6 +787,29 @@ mod tests {
     }
 
     #[test]
+    fn stale_check_ignores_self_pid_and_missing_pid() {
+        let d = dir("stale-pid-edges");
+        let path = d.join("bsend-state.lock");
+        // 自身 PID、pid=0、非法 PID、读不出 PID 都不能按存活线索接管（与 Python 侧判定一致）。
+        std::fs::write(&path, format!("pid={}\ntoken=self\n", std::process::id())).unwrap();
+        assert!(
+            !is_stale_with_liveness(&path, |_| false),
+            "自己进程持有的锁不能按 PID 存活线索被接管"
+        );
+        for body in [
+            "pid=0\ntoken=zero\n",
+            "pid=oops\ntoken=bad\n",
+            "token=no-pid\n",
+        ] {
+            std::fs::write(&path, body).unwrap();
+            assert!(
+                !is_stale_with_liveness(&path, |_| false),
+                "缺少有效 PID 时不能猜成陈旧锁：{body:?}"
+            );
+        }
+    }
+
+    #[test]
     fn concurrent_stale_takeover_leaves_one_lock() {
         use std::sync::{Arc, Barrier};
 

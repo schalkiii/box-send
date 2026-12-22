@@ -19,12 +19,8 @@ impl BsendGui {
         let visible: Vec<_> = self.drafts.iter().collect();
         let config_fingerprint = self.config_fingerprint();
 
-        let error_hint = self
-            .log
-            .last()
-            .map(|l| l.as_str())
-            .filter(|l| l.starts_with("失败") || l.contains("中断"))
-            .map(|l| l.to_string());
+        let error_hint =
+            crate::error_hint_from_log(self.log.last().map(|l| l.as_str())).map(str::to_string);
 
         let mut root = widgets::panel_card()
             .child(

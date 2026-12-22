@@ -129,6 +129,11 @@ fn parse_followup_runs(text: &str) -> Vec<ParsedRun> {
             pending_empty = Some(empty);
             continue;
         }
+        if line.contains("回访跳过") {
+            // 撞运行锁跳过本轮不写结束行；清掉开始行，避免与后面的结束行错配。
+            pending_empty = None;
+            continue;
+        }
         if let Some(tail) = line.split("回访结束 exit=").nth(1) {
             let Some(empty) = pending_empty.take() else {
                 continue;
@@ -512,6 +517,17 @@ mod tests {
             .to_string();
         assert_eq!(when, "2026-12-22 05:28:38", "跳过轮不能顶替上次真实回访");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn parse_followup_runs_clears_pending_on_lock_busy_skip() {
+        let text = "[2026-12-22 11:08:05] 开始回访 limit=80 seeding-limit=40 timeout=45min exe=Z:\\bsend.exe\n\
+                    [2026-12-22 11:08:07] 回访跳过：另一个长任务正在占用运行锁，本轮不记失败\n\
+                    [2026-12-22 11:10:00] 回访结束 exit=1\n";
+        assert!(
+            parse_followup_runs(text).is_empty(),
+            "撞锁跳过轮没有结束行，不能与后面的孤立结束行错配"
+        );
     }
 
     #[test]

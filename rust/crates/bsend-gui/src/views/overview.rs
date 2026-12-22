@@ -72,12 +72,8 @@ impl BsendGui {
         }
 
         // ---- 错误态：最近一条日志是失败 / 中断时给出红色提示行，不静默 ----
-        let error_hint = self
-            .log
-            .last()
-            .map(|l| l.as_str())
-            .filter(|l| l.starts_with("失败") || l.contains("中断") || l.starts_with("快照失败"))
-            .map(|l| l.to_string());
+        let error_hint =
+            crate::error_hint_from_log(self.log.last().map(|l| l.as_str())).map(str::to_string);
 
         // ---- 控制条 A：站点子集（固定高度 + 内部滚动）+ 试运行 + 上限 ----
         let mut site_chips = div().flex().flex_wrap().items_center().gap_1();
