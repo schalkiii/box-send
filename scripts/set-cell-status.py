@@ -80,6 +80,9 @@ def main() -> int:
         print(f"未知状态 {status}")
         return 2
 
+    if not args.dry_run:
+        acquire_coverage_lock(P)
+
     data = json.loads(P.read_text(encoding="utf-8"))
     entry = data.get("contents", {}).get(key)
     if not entry:
@@ -123,5 +126,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    acquire_coverage_lock(P)
     sys.exit(main())

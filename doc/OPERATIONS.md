@@ -281,7 +281,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/replay-reseed.py`：按草稿号跑一次 `bsend reseed --draft <N>`（不提交），用 `--expect` 断言必须出现的字段/图片数，用 `--reject` 断言旧问题不能回来；修完问题先跑这个，再谈上线。
 - `scripts/fetch-descr.py`：读已发布种子的编辑页，把简介字段原样落到 `%TEMP%\bsend-review\`，给换图/改简介做准备；只读，不提交。
 - `scripts/swap-descr-images.py`：按出现顺序把简介里的图片链接 1:1 换成新直链；BBCode 与 HTML 都支持，张数对不上直接报错不写文件。
-- `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明，先拿 `bsend-state.lock`、再备份和写回，避免和回访/发种并发覆盖；写回先写同目录临时文件再替换原文件，备份名同秒重复时自动追加序号。
+- `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明；真实写入先拿 `bsend-state.lock`、再读文件、备份和写回，避免和回访/发种并发覆盖；写回先写同目录临时文件再替换原文件，备份名同秒重复时自动追加序号。`--dry-run` 只预览，不拿锁、不备份、不写回，另一个长任务占锁时也能直接跑。
 - `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿同一把锁，改完用同目录临时文件原子替换并自动备份；备份名同秒重复时自动追加序号。
 - `scripts/coverage_lock.py`：上面两个改格子脚本共用的跨进程锁，锁文件和 bsend/GUI 同名同目录；持锁期间每 60 秒刷新锁文件时间，长任务不会因为超过 2 小时被当成崩溃残留；刷新前会复核 token，锁被接管后旧进程不再续命。行为测试在 `scripts/tests/test_coverage_lock.py`，跑 `python -m unittest discover -s scripts/tests -p "test_*.py" -v`。
 - `healthcheck.ps1`：看运行健不健康。
@@ -411,7 +411,7 @@ GUI 的 exe 用 `cargo build --profile gui-release -p bsend-gui` 出，路径是
 
 `--dry-run` 是试运行：会连站点做审阅和发布检查，但不上传、不写覆盖记录。
 
-会写 `coverage.json` 的命令（`scan`、`run`、`prime`、`reseed --yes`、`pull`、`followup`、`autopost`）共用数据目录下的 `bsend-state.lock`。所有流程都是先拿锁、再读覆盖记录；同一时刻只允许一个进程写，第二个进程会直接报“已有长任务在跑”，不会拿启动时的旧快照把前一个进程写下的结论覆盖掉。GUI 的扫描、跑一轮、转种也走同一把锁；`scripts/set-cell-status.py`、`scripts/set-cell-note.py` 这两个手工改格子的脚本也会先拿同一把锁。bsend 和 GUI 持锁期间锁文件每分钟刷新一次，超过 2 小时没有刷新才视为进程已崩溃、自动接管；锁文件里写 `pid` 和一次性 `token`，释放时只删自己 token 的那把，旧进程不会误删接管者的新锁；接管陈旧锁时先抢同目录下的 `.takeover` 边车锁，拿到后再确认主锁仍然陈旧，才把旧文件原子改名并重试创建；两个进程同时看到同一把陈旧锁也只有一个能接管，不会把对方刚建的新锁抢走。边车锁随接管结束删除；边车存在时失败关闭，即使超过 60 秒也不自动删除，避免两个进程同时清理后都进入临界区。确认没有 bsend/GUI/脚本进程后才可人工删除边车。手工脚本拿锁通常只有几秒，不做心跳。确认没有 bsend/GUI 进程时也可以手动删除锁文件再重试。预演（`run --dry-run`、GUI 的预演）一律不写覆盖记录，即使调用方误传了“要落盘”。
+会写 `coverage.json` 的命令（`scan`、`run`、`prime`、`reseed --yes`、`pull`、`followup`、`autopost`）共用数据目录下的 `bsend-state.lock`。所有流程都是先拿锁、再读覆盖记录；同一时刻只允许一个进程写，第二个进程会直接报“已有长任务在跑”，不会拿启动时的旧快照把前一个进程写下的结论覆盖掉。GUI 的扫描、跑一轮、转种也走同一把锁；`scripts/set-cell-status.py`、`scripts/set-cell-note.py` 这两个手工改格子的脚本真实写入时也会先拿同一把锁；`set-cell-status.py --dry-run` 只预览，不拿锁。bsend 和 GUI 持锁期间锁文件每分钟刷新一次，超过 2 小时没有刷新才视为进程已崩溃、自动接管；锁文件里写 `pid` 和一次性 `token`，释放时只删自己 token 的那把，旧进程不会误删接管者的新锁；接管陈旧锁时先抢同目录下的 `.takeover` 边车锁，拿到后再确认主锁仍然陈旧，才把旧文件原子改名并重试创建；两个进程同时看到同一把陈旧锁也只有一个能接管，不会把对方刚建的新锁抢走。边车锁随接管结束删除；边车存在时失败关闭，即使超过 60 秒也不自动删除，避免两个进程同时清理后都进入临界区。确认没有 bsend/GUI/脚本进程后才可人工删除边车。手工脚本拿锁通常只有几秒，不做心跳。确认没有 bsend/GUI 进程时也可以手动删除锁文件再重试。预演（`run --dry-run`、GUI 的预演）一律不写覆盖记录，即使调用方误传了“要落盘”。
 
 站上已经发了、qB 里还没有的记录，用 `bsend pull` 挂回来（不重发、不占发布额度）。原理是把站点详情页上的种子下回来，按分片（pieces）认出本地内容，再挂进 qB：
 

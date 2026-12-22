@@ -65,6 +65,24 @@ class SetCellStatusTest(unittest.TestCase):
         self.assertEqual(self.coverage.read_bytes(), before)
         self.assertEqual(list(self.coverage.parent.glob("coverage.json.bak-*")), [])
 
+    def test_dry_run_does_not_wait_for_or_touch_other_writers_lock(self):
+        lock = self.coverage.parent / "bsend-state.lock"
+        lock_body = "pid=999999\ntoken=other-writer\n"
+        lock.write_text(lock_body, encoding="ascii")
+        before = self.coverage.read_bytes()
+        proc = self.run_script(
+            "m:test",
+            "audiences",
+            "candidate_pending",
+            "候选已提交",
+            "--dry-run",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("[dry-run]", proc.stdout)
+        self.assertEqual(self.coverage.read_bytes(), before)
+        self.assertEqual(lock.read_text(encoding="ascii"), lock_body)
+        self.assertEqual(list(self.coverage.parent.glob("coverage.json.bak-*")), [])
+
     def test_candidate_pending_is_written_and_backed_up(self):
         proc = self.run_script(
             "m:test",
