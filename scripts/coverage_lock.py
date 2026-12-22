@@ -14,6 +14,7 @@ Rust 端锁文件是数据目录下的 `bsend-state.lock`；这里用同一个�
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import shutil
 import threading
@@ -23,6 +24,11 @@ from pathlib import Path
 
 STALE_SECS = 2 * 3600
 HEARTBEAT_SECS = 60.0
+
+
+def compact_json_text(data: object) -> str:
+    """把 JSON 写成紧凑明文，和 Rust 的 coverage.json 落盘格式保持一致。"""
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def atomic_write_text(path: Path, text: str, newline: str = "") -> None:

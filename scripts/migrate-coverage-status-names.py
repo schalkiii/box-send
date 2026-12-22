@@ -19,7 +19,12 @@ import os
 from collections import Counter
 from pathlib import Path
 
-from coverage_lock import acquire_coverage_lock, atomic_write_text, backup_file
+from coverage_lock import (
+    acquire_coverage_lock,
+    atomic_write_text,
+    backup_file,
+    compact_json_text,
+)
 
 DEFAULT_PATH = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "coverage.json"
 
@@ -71,7 +76,7 @@ def main() -> int:
             old = cell.get("status")
             if old in RENAME:
                 cell["status"] = RENAME[old]
-    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(path, compact_json_text(data))
     print(f"写回完成；备份 {bak.name}")
     return 0
 

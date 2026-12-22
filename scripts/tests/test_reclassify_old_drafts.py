@@ -52,7 +52,11 @@ class ReclassifyOldDraftsTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("改 1 格", proc.stdout)
 
-            data = json.loads(coverage.read_text(encoding="utf-8"))
+            text = coverage.read_text(encoding="utf-8")
+            data = json.loads(text)
+            self.assertEqual(
+                text, json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            )
             cells = data["contents"]["m:test"]["coverage"]
             self.assertEqual(cells["old"]["status"], "skipped")
             self.assertEqual(

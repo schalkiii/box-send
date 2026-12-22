@@ -74,7 +74,11 @@ class SetCellStatusTest(unittest.TestCase):
             "https://audiences.me/details.php?id=753959",
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        data = json.loads(self.coverage.read_text(encoding="utf-8"))
+        text = self.coverage.read_text(encoding="utf-8")
+        data = json.loads(text)
+        self.assertEqual(
+            text, json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        )
         cell = data["contents"]["m:test"]["coverage"]["audiences"]
         self.assertEqual(cell["status"], "candidate_pending")
         self.assertEqual(cell["note"], "候选已提交")

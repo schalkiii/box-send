@@ -8,6 +8,7 @@
 
 - `ContentIndex::save` 从带缩进的 `serde_json::to_string_pretty` 改为紧凑 `serde_json::to_vec`；仍是明文 JSON、字段名不变，Rust 与 Python 脚本照常用 `json.loads` 读。原有 `persistence_roundtrip` 单测补断言落盘文本不含换行缩进。
 - 用真实索引跑 `coverage-bench`：`src_bytes=23689140 out_bytes=15447848 contents=4131 members=43288 load_ms=94 save_ms=49 merge_ms=117 idle_changed=false`，文件缩小约 8.24 MB（34.8%），整份写盘量同步下降；12-09 同基准记录的保存 125 ms 因机器状态不同只作量级参考。尚未改动的部分是 `coverage.json` 仍然整份读写。
+- `scripts/coverage_lock.py` 新增 `compact_json_text`，`set-cell-status.py`、`migrate-coverage-status-names.py`、`reclassify-old-drafts.py` 三个整份写回脚本统一改用它，避免手工改一格又把刚压小的 `coverage.json` 写回带缩进的大文件；对应脚本测试补紧凑格式断言，Python 维护脚本测试 184 条通过。
 
 ### Feature — GUI 草稿页支持候选审阅与确认候选（2026-12-22）
 

@@ -10,7 +10,12 @@ import json
 import os
 from pathlib import Path
 
-from coverage_lock import acquire_coverage_lock, atomic_write_text, backup_file
+from coverage_lock import (
+    acquire_coverage_lock,
+    atomic_write_text,
+    backup_file,
+    compact_json_text,
+)
 
 BASE = Path(os.environ["LOCALAPPDATA"]) / "BoxSend"
 PATH = BASE / "coverage.json"
@@ -36,7 +41,7 @@ def main() -> int:
         print("没有需要改的格子")
         return 0
     bak = backup_file(PATH, "bak")
-    atomic_write_text(PATH, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+    atomic_write_text(PATH, compact_json_text(data))
     print(f"改 {changed} 格；备份 {bak.name}")
     return 0
 

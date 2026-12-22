@@ -18,7 +18,12 @@ import sys
 import time
 from pathlib import Path
 
-from coverage_lock import acquire_coverage_lock, atomic_write_text, backup_file
+from coverage_lock import (
+    acquire_coverage_lock,
+    atomic_write_text,
+    backup_file,
+    compact_json_text,
+)
 
 P = Path(os.environ["LOCALAPPDATA"]) / "BoxSend" / "coverage.json"
 VALID = {
@@ -110,7 +115,7 @@ def main() -> int:
         print(f"[dry-run] 将写回：{key} / {site} -> {status}（未备份、未写盘）")
         print(json.dumps(cell, ensure_ascii=False))
         return 0
-    atomic_write_text(P, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(P, compact_json_text(data))
     assert bak is not None
     print(f"写回完成：{key} / {site} -> {status}；备份 {bak.name}")
     print(json.dumps(cell, ensure_ascii=False))

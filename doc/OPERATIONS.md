@@ -170,7 +170,7 @@ qB 的 `GET /api/v2/torrents/info` 单页最多返回 50,000 条。2026-11-27 �
 
 同一天的 `scan` 还补了空跑短路径：`last_seen` 每天最多刷一次，成员路径/分类/tracker 等元数据没变、也没有新种/消失/归档时，不再整份重写 22 MiB（23.6 MB）的 `coverage.json`，终端会写“索引无变化，跳过重写”。用真实索引跑 `coverage-bench`：43,275 条成员、23.6 MB，加载 85 ms、保存 125 ms、空跑合并 73 ms，`idle_changed=false`；空跑省掉保存的 125 ms 和 22 MiB 写盘。
 
-2026-12-22 起 `ContentIndex::save` 改紧凑 JSON（不再带缩进），字段和格式仍与 `json.loads` 兼容。同一真实索引再跑 `coverage-bench`：`src_bytes=23689140 out_bytes=15447848 contents=4131 members=43288 load_ms=94 save_ms=49 merge_ms=117 idle_changed=false`，文件缩小约 8.24 MB（34.8%），保存写盘量同步下降；`coverage.json` 仍是单文件整份读写，拆分或增量存储未做。
+2026-12-22 起 `ContentIndex::save` 改紧凑 JSON（不再带缩进），字段和格式仍与 `json.loads` 兼容。同一真实索引再跑 `coverage-bench`：`src_bytes=23689140 out_bytes=15447848 contents=4131 members=43288 load_ms=94 save_ms=49 merge_ms=117 idle_changed=false`，文件缩小约 8.24 MB（34.8%），保存写盘量同步下降；`set-cell-status.py`、`migrate-coverage-status-names.py`、`reclassify-old-drafts.py` 这三个整份重写脚本也统一用 `compact_json_text` 输出紧凑格式，`set-cell-note.py` 继续按原文切片只改 note、保留已有排版；`coverage.json` 仍是单文件整份读写，拆分或增量存储未做。
 
 - 缓存目录可整个删除，下一次会重新全量；不要只删一半，也不要手工改 rid。
 - `qb-sync-*.state.json` 里有 WebUI 会话 SID，按配置文件的敏感级别对待，不要贴到日志或仓库。

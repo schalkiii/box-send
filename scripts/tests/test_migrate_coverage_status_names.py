@@ -53,7 +53,11 @@ class MigrateStatusNamesTest(unittest.TestCase):
         proc = self.run_script("--apply")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("写回完成", proc.stdout)
-        data = json.loads(self.coverage.read_text(encoding="utf-8"))
+        text = self.coverage.read_text(encoding="utf-8")
+        data = json.loads(text)
+        self.assertEqual(
+            text, json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        )
         cells = data["contents"]["m:test"]["coverage"]
         self.assertEqual(cells["a"]["status"], "published_checking_seed")
         self.assertEqual(cells["a"]["note"], "keep")
