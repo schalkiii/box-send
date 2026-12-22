@@ -36,7 +36,7 @@
 
 - 站点回 `torrent_too_large`，要求走 `offers.php` 候选。程序现在支持青蛙的 `offers.php?add_offer=1` → `?new_offer=1` 候选表单：预检不要求 MediaInfo/BDInfo，提交只填标题、海报、简介，不上传种子文件。
 - 2026-12-20 已用 `reseed --site qingwa --only Poirot --candidate --yes` 真提交，候选详情页 https://qingwapt.com/offers.php?id=1119&off_details=1 ，列表显示 `[待定]`、0 票、添加者 Schalkiii，过期时间 2026-12-23 12:42；覆盖记 `candidate_pending`，没有挂 qB，不算正式发布。
-- 回包没有跳候选页时，程序会只读回查 `offers.php` 列表，按标题精确匹配 `off_details=1` 链接补回候选地址；找不到才落未确认，避免重复提交。候选通过后按已有 `followup`/挂回流程补种子并做种。
+- 回包没有跳候选页时，程序会只读回查 `offers.php` 列表，按标题精确匹配 `off_details=1` 链接补回候选地址；找不到才落未确认，避免重复提交。候选通过后按已有 `followup`/挂回流程补种子并做种。2026-12-22 回访补丁能识别候选详情页状态「待定」并保持 `candidate_pending`，不再把无下载链接的候选页报成解析失败；真实页面 dry-run 结果为 `errors=0`、`still_pending=1`。
 
 ### 2.5 tracker 按种子/入口拒绝当前客户端（2026-12-20 复核）
 
@@ -136,6 +136,7 @@
 - **`coverage.json` 仍是单文件整份读写**：约 23.6 MB，靠 `bsend-state.lock` 和原子写保护，Rust 与 Python 都会整份加载；拆分或增量存储还没做。
 - **站点规则仍是代码硬编码**：148 个站点的标题、标签、禁发组、分类、图片下限、候选规则分散在 Rust 和 `scripts/`；站点改版要改代码、补回归、回放。
 - **大合集重分片已有自动升档，樱花实测通过**：樱花 24,576 片上限下，274 GiB 级合集按 8 MiB 重建会生成 35,080 片超限；2026-12-20 新增 `rebuild_piece_size_for_piece_limit`，按站点默认分片档位翻倍到不超片数上限（本例 8 MiB→16 MiB、17,540 片）。已真发 [129113](https://pt.yinghuapt.top/details.php?id=129113)，站点接受 16 MiB 分片并立即发布。其他站如果没有配置 `piece_limit_for_site` 或站点实际拒绝更大分片，仍需按站实测后再启用。
+- **回访 Cookie 过期时间不能直接当凭证失效**：2026-12-22 查明 ptlgs 的 `c_secure_*` 已过浏览器侧过期时间，但服务器仍接受；`cookie_header_for` 已改为非空过期 cookie 照发，ptlgs 8 条待审格子演练全部读到“未审”详情页（`errors=0`）。xingyunge 的保存 cookie 发给服务器后仍跳登录页，需要用户重新登录该站刷新 `cookies.json`。覆盖层仍按 `bsend-state.lock` 和原子写保护；后续如果更多站出现过期凭证被拒，仍需区分“过期时间不可靠”和“会话真的失效”。
 - **异步回访有积压**：按 2026-12-20 22:05 `bsend doctor --json` 口径（当前 release），待核验 120 条（`pendingTotal`，含已挂回 qB 的待审格与等确认格）、覆盖记录里等审核或候选 102 个站点格子（`reviewWaiting`），其中 0 个还没挂回 qB（`reviewWithoutSeed`；青蛙候选提交本来就不上传种子，已不再算漏挂）；站上已找不到或审核没过等人工决定的格子 0 条（`reviewNeedsHuman`，11 条历史格子已写明“人工已确认不重发”）；qB 里 40,418 条种子，另有 7 条种子被 qB 报文件读取句柄无效（体检已列出）。后台回访最近一次 `exit=0`；qB 5.3.0 晚间重启后 tracker 回报队列约 20.9 万条，新挂回种子的 tracker 回包和做种确认要等队列消化后复核；HTTP 500/502/522、tracker 未回包和站点限流仍会留下待复核项。
 - **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对请求没通试 3 次，间隔 15 秒；超时、连不上、连接被重置；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
 - **GUI 自动化仍偏少**：已有 22 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。

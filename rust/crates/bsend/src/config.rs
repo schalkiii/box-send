@@ -919,13 +919,10 @@ impl Config {
     }
 
     /// 站点 host 的 Cookie 头（Swift CookieStore.cookieHeader 语义：host 等于 jar 键，
-    /// 或 host 是 jar 键的子域；空值 cookie 只在无过期时间时携带；已过期的一律不发）
+    /// 或 host 是 jar 键的子域；空值 cookie 只在无过期时间时携带；非空 cookie
+    /// 即使过期时间已过也照发，站点可能仍接受这份登录凭证）
     pub fn cookie_header_for(&self, host: &str) -> Option<String> {
         let host = host.to_lowercase();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
         let mut pairs: Vec<String> = Vec::new();
         for (key, list) in &self.cookies {
             let key = key.to_lowercase();
@@ -933,10 +930,8 @@ impl Config {
                 continue;
             }
             for c in list {
-                // 过期 cookie 照发只会撞登录墙，白耗请求且账面原因误导
-                if c.expiration_date.is_some_and(|e| e > 0.0 && e < now) {
-                    continue;
-                }
+                // 过期时间只是浏览器侧保存期限；实测 ptlgs 的 c_secure_* 已过期但
+                // 服务器仍认可，按过期时间丢弃会把能读的详情页误判成登录墙。
                 if !c.value.is_empty() || c.expiration_date.is_none() {
                     pairs.push(format!("{}={}", c.name, c.value));
                 }
@@ -1229,7 +1224,8 @@ mod tests {
         let cookies = r#"{
           "hdsky.me": [
             {"name": "c_secure_uid", "value": "123", "domain": ".hdsky.me"},
-            {"name": "expired", "value": "", "domain": ".hdsky.me", "expirationDate": 100.0}
+            {"name": "expired", "value": "", "domain": ".hdsky.me", "expirationDate": 100.0},
+            {"name": "stale_auth", "value": "keep", "domain": ".hdsky.me", "expirationDate": 100.0}
           ],
           "other.site": [{"name": "x", "value": "y"}]
         }"#;
@@ -1239,6 +1235,8 @@ mod tests {
         assert!(header.contains("c_secure_uid=123"), "header = {header}");
         // 空值且带过期时间的 cookie 不带
         assert!(!header.contains("expired"), "header = {header}");
+        // 非空 cookie 即使过期时间已过也照发：ptlgs 2026-12-22 实测服务器仍认可
+        assert!(header.contains("stale_auth=keep"), "header = {header}");
         // 子域匹配（jar 键是父域）
         assert!(cfg.cookie_header_for("www.hdsky.me").is_some());
         assert!(cfg.cookie_header_for("other.site").is_some());

@@ -8,6 +8,7 @@
 
 - 青蛙候选 [1119](https://qingwapt.com/offers.php?id=1119&off_details=1) 的候选详情页在通过前没有下载链接，回访原先报“详情页解析不出标题/下载链接”。`sites/nexusphp.rs` 新增 `candidate_offer_detail_status`，只认带 `off_details=1`、标题含“候选详情”、状态栏为“待定/待审核/候选”的页面；`fetch_torrent_page_marked` 解析失败时先返回新的 `CandidateOfferPage` 错误，`review.rs` 的 `seen_from_error` 将其映射为 `Seen::Candidate`，覆盖记录保持 `candidate_pending`，不再当成解析失败。新增两个单测；用真实页面跑 `followup --dry-run --sites qingwa --limit 10 --seeding-limit 0 --json` 得到 `checked=1`、`errors=0`、`still_pending=1`，明细为“候选详情页：状态为「待定」”。
 - LongPT [52521](https://longpt.org/details.php?id=52521)《土拨鼠之日》在 2026-12-22 05:28 后台回访中确认：qB 校验 100%、tracker 已回包（做种 1 / 下载 1）、站点同伴表看到当前账号在做种；覆盖记录从 `published_checking_seed` 更新为 `reseeded`。
+- 回访发送 cookie 时不再按过期时间丢弃非空值（空值仍只在无过期时间时携带）：ptlgs 的 `c_secure_*` 过期时间已过但服务器仍认可，旧逻辑把 8 条待审详情页误判成登录墙。`config.rs` 的 `cookie_header_for` 去掉过期过滤并扩展示例测试；用新 release 演练 `followup --dry-run --sites ptlgs --limit 10 --seeding-limit 0 --json` 得到 `checked=8`、`errors=0`、`still_pending=8`（全部“未审”）。xingyunge 的保存 cookie 发给服务器后仍跳登录页，需要重新登录该站；不是过期过滤问题。
 
 ### Feature/Fix — 大合集自动升 16 MiB 分片实测通过、同 hash 待确认落账修正（2026-12-20）
 
