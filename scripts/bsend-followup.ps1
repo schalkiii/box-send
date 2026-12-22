@@ -15,6 +15,16 @@ $log = Join-Path $logDir ("followup-{0}.log" -f (Get-Date -Format 'yyyyMMdd'))
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $stamp = { (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
 
+# 启动前先清过期日志和上次被强杀/句柄占用留下的临时输出：
+# 被外部终止的回访走不到末尾清理，遗留的 followup-*.tmp 会一直堆在日志目录里。
+# 只删 1 天前的 .tmp 与 30 天前的 .log，今天的文件不受影响。
+Get-ChildItem -LiteralPath $logDir -Filter 'followup-*.tmp' -File |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+Get-ChildItem -LiteralPath $logDir -Filter 'followup-*.log' -File |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
+    Remove-Item -Force
+
 # 找不到 exe 也要写进日志：以前这步在建日志目录之前抛异常，
 # 计划任务只留一个 exit=1，日志里完全看不出原因。
 . (Join-Path $PSScriptRoot 'find-bsend.ps1')
@@ -72,10 +82,5 @@ else {
     "[{0}] 回访结束 exit={1}" -f (& $stamp), $code |
         Out-File -LiteralPath $log -Append -Encoding utf8
 }
-
-# 只留最近 30 天的日志，避免后台任务把数据目录撑大。
-Get-ChildItem -LiteralPath $logDir -Filter 'followup-*.log' -File |
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
-    Remove-Item -Force
 
 exit $code

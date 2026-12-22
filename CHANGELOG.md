@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 回访脚本启动前清理遗留临时输出（2026-12-23）
+
+- `scripts/bsend-followup.ps1` 原来的日志清理只删 30 天前的 `followup-*.log`，且放在脚本末尾；被外部终止的回访走不到末尾清理，重定向输出 `followup-*.out.tmp` / `.err.tmp` 永久留下（本机日志目录现存 12-03、12-17、12-18、12-21 共 8 个）。
+- 清理块前移到启动前：1 天前的 `followup-*.tmp` 与 30 天前的 `followup-*.log` 一并删掉，当天文件不受影响；UTF-8 解析零错误，临时目录演练确认只命中过期 tmp 与 40 天前日志。Rust 1106 / Python 190 基线不变。
+
 ### Test — Rust 锁陈旧判定补边界回归（2026-12-23）
 
 - `lock.rs` 新增 `stale_check_ignores_self_pid_and_missing_pid`：锁文件写的是自己进程 PID、`pid=0`、非法 PID 或缺 PID 行时都不判陈旧，不能按存活线索提前接管（与 Python `coverage_lock.py` 的测试口径一致）。
