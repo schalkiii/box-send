@@ -489,6 +489,32 @@ mod tests {
     }
 
     #[test]
+    fn followup_status_keeps_previous_run_after_lock_busy_skip() {
+        let dir = temp_dir("followup-lock-skip");
+        std::fs::write(
+            dir.join("followup-20261222.log"),
+            "[2026-12-22 05:28:37] 开始回访 limit=80 seeding-limit=40 timeout=45min exe=Z:\\bsend.exe\n\
+             [2026-12-22 05:28:38] 回访结束 exit=0\n\
+             [2026-12-22 11:08:05] 开始回访 limit=80 seeding-limit=40 timeout=45min exe=Z:\\bsend.exe\n\
+             Error: 已有长任务在跑（锁文件 C:/tmp/bsend-state.lock，持有者 pid=95216）。\n\
+             [2026-12-22 11:08:07] 回访跳过：另一个长任务正在占用运行锁，本轮不记失败\n",
+        )
+        .unwrap();
+        let st = followup_status(&dir).expect("应该读到上一条真正跑完的回访");
+        assert_eq!(st.exit_code, 0);
+        assert!(!st.empty_run);
+        use chrono::TimeZone;
+        let when = chrono::Local
+            .timestamp_opt(st.finished_at, 0)
+            .single()
+            .expect("时间戳应有效")
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        assert_eq!(when, "2026-12-22 05:28:38", "跳过轮不能顶替上次真实回访");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn followup_advice_flags_failure_and_stale_runs() {
         let missing = followup_advice(None, 1_000_000).unwrap();
         assert!(missing.contains("计划任务"), "{missing}");

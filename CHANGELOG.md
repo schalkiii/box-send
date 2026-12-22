@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fix — 后台回访撞运行锁不再记失败（2026-12-22）
+
+- `scripts/bsend-followup.ps1` 识别 bsend 的“已有长任务在跑”错误：写“回访跳过：另一个长任务正在占用运行锁，本轮不记失败”并 `exit=0`，不写“回访结束 exit=”行，`doctor` 继续看上一次真正跑完的回访。背景是 2026-12-22 11:08 计划任务 `BoxSend Followup` 撞上另一个长任务占锁，被记成 `exit=1`，体检和计划任务状态都误报失败。
+
 ### Performance — coverage.json 落盘改紧凑 JSON（2026-12-22）
 
 - `ContentIndex::save` 从带缩进的 `serde_json::to_string_pretty` 改为紧凑 `serde_json::to_vec`；仍是明文 JSON、字段名不变，Rust 与 Python 脚本照常用 `json.loads` 读。原有 `persistence_roundtrip` 单测补断言落盘文本不含换行缩进。

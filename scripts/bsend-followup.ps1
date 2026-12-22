@@ -30,6 +30,7 @@ catch {
     Out-File -LiteralPath $log -Append -Encoding utf8
 
 $code = 1
+$lockBusy = $false
 $out = Join-Path $logDir ("followup-{0}-{1}.out.tmp" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID)
 $err = Join-Path $logDir ("followup-{0}-{1}.err.tmp" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID)
 $proc = $null
@@ -47,6 +48,10 @@ try {
     else {
         $code = $proc.ExitCode
     }
+    if ($code -ne 0) {
+        $lockBusy = [bool](Select-String -LiteralPath $err -Pattern '已有长任务在跑' -SimpleMatch -Quiet -ErrorAction SilentlyContinue)
+        if ($lockBusy) { $code = 0 }
+    }
     Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue |
         Tee-Object -FilePath $log -Append
 }
@@ -58,8 +63,15 @@ finally {
     Remove-Item -LiteralPath $out, $err -Force -ErrorAction SilentlyContinue
 }
 
-"[{0}] 回访结束 exit={1}" -f (& $stamp), $code |
-    Out-File -LiteralPath $log -Append -Encoding utf8
+if ($lockBusy) {
+    # 不写“回访结束 exit=0”，让体检继续看上一条真正跑过的回访。
+    "[{0}] 回访跳过：另一个长任务正在占用运行锁，本轮不记失败" -f (& $stamp) |
+        Out-File -LiteralPath $log -Append -Encoding utf8
+}
+else {
+    "[{0}] 回访结束 exit={1}" -f (& $stamp), $code |
+        Out-File -LiteralPath $log -Append -Encoding utf8
+}
 
 # 只留最近 30 天的日志，避免后台任务把数据目录撑大。
 Get-ChildItem -LiteralPath $logDir -Filter 'followup-*.log' -File |
