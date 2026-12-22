@@ -4,6 +4,39 @@
 
 ## [Unreleased]
 
+### Test — Rust 锁陈旧判定补边界回归（2026-12-23）
+
+- `lock.rs` 新增 `stale_check_ignores_self_pid_and_missing_pid`：锁文件写的是自己进程 PID、`pid=0`、非法 PID 或缺 PID 行时都不判陈旧，不能按存活线索提前接管（与 Python `coverage_lock.py` 的测试口径一致）。
+- Rust 核心库 942→943 条、全量 1105→1106 条。
+
+### Chore — 文档记录本机 GUI 编译停滞的临时通道（2026-12-23）
+
+- `AGENTS.md` 构建目录条目补充：Z 盘上 `bsend-gui` 编译停滞（无 rustc 子进程、CPU 停滞）的判据，以及改用 `CARGO_TARGET_DIR=D:/rust_target_gui_check`（含 clippy/全量测试用法）并在跑完后 `cargo clean` 清理的做法；不改仓库 `.cargo/config.toml`。
+
+### Fix — GUI 凭据失效提示区分候选与正式流程（2026-12-23）
+
+- 点「确认候选」但审阅凭据已失效、已消费或被正式审阅覆盖时，`start_reseed` 此前固定写「无法确认转种：…」；现在按当前凭据的候选标记给出「无法确认候选：…」。
+- 确认动作文案抽成 `confirm_action_label`，`confirm_button_label` 复用同一来源；新增 1 条纯函数测试，GUI 测试 25→26 条、Rust 全量 1104→1105 条。
+
+### Fix — GUI 候选失败错误提示与中断文案对齐（2026-12-22）
+
+- 草稿页、总览页、自动发种页顶部此前只认「失败」开头或含「中断」的日志行，而实际失败日志写「转种失败：…」「候选提交失败：…」「快照刷新失败：…」等，并不都以「失败」开头，导致失败时红色提示条不显示；现在三个视图共用 `error_hint_from_log`，按「含失败或中断」统一判定，普通审阅/提交日志仍不误报。
+- 候选流程中断不再写成「转种流程中断」，按模式区分「候选提交流程中断」与「转种流程中断」；新增 2 条纯函数测试，GUI 测试 23→25 条、Rust 全量 1102→1104 条。
+
+### Fix — Python 维护锁按 PID 存活判定陈旧锁（2026-12-22）
+
+- `scripts/coverage_lock.py` 的 `_is_stale` 原先只看锁文件是否超过 2 小时未更新；Rust `lock.rs::is_stale_with_liveness` 还会在锁未超时但记录的 PID 已不存在时提前接管。现在两侧对齐：Windows 用 `tasklist`、Linux 查 `/proc/<pid>`，探测失败或 PID 仍存活时保守等待满 2 小时（避免 PID 复用误抢活锁）。
+- 新增 3 条回归测试覆盖「死 PID 提前接管」「活 PID 不抢」「各平台探测失败关闭」，并把 `test_takeover_rechecks_and_keeps_fresh_lock` 的新持有者夹具改为当前进程 PID（与 Rust 对应测试一致）；Python 维护脚本测试从 187 条增至 190 条。
+
+### Fix — 体检不把撞锁跳过轮与后续结束行错配（2026-12-22）
+
+- `doctor.rs` 的 `parse_followup_runs` 遇到「回访跳过」时清空待配对开始行：撞锁跳过轮本来不写「回访结束」，此前若日志里随后出现孤立的结束行，会被错配成一次真实回访结果。新增单测覆盖；同步校正测试基线文档（上一轮新增 `doctor` 单测后基线仍写 1100/940，现与实测 1102/942 对齐）。
+
+### Fix — Python 维护脚本心跳与锁接管/释放串行化（2026-12-22）
+
+- `scripts/coverage_lock.py` 的心跳刷新原来只做「复核 token → `os.utime`」，与接管/释放用的 `.takeover` 边车锁不在同一临界区；旧持有者可能在复核通过后、刷新前被接管，随后把新持有者的锁续命。现在心跳也在边车锁内复核 token 并刷新时间（与 Rust `lock.rs` 的 `touch_owned` 对齐），边车被占用时跳过本轮、不中断心跳，接管与释放仍失败关闭。
+- 新增两条回归测试覆盖「心跳复核期间接管被边车挡住」和「边车忙时跳过本轮、释放后恢复刷新」，Python 维护脚本测试从 185 条增至 187 条；`ruff check scripts` 通过。
+
 ### Fix — 后台回访撞运行锁不再记失败（2026-12-22）
 
 - `scripts/bsend-followup.ps1` 识别 bsend 的“已有长任务在跑”错误：写“回访跳过：另一个长任务正在占用运行锁，本轮不记失败”并 `exit=0`，不写“回访结束 exit=”行，`doctor` 继续看上一次真正跑完的回访。背景是 2026-12-22 11:08 计划任务 `BoxSend Followup` 撞上另一个长任务占锁，被记成 `exit=1`，体检和计划任务状态都误报失败。
