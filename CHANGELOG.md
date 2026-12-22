@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Performance — coverage.json 落盘改紧凑 JSON（2026-12-22）
+
+- `ContentIndex::save` 从带缩进的 `serde_json::to_string_pretty` 改为紧凑 `serde_json::to_vec`；仍是明文 JSON、字段名不变，Rust 与 Python 脚本照常用 `json.loads` 读。原有 `persistence_roundtrip` 单测补断言落盘文本不含换行缩进。
+- 用真实索引跑 `coverage-bench`：`src_bytes=23689140 out_bytes=15447848 contents=4131 members=43288 load_ms=94 save_ms=49 merge_ms=117 idle_changed=false`，文件缩小约 8.24 MB（34.8%），整份写盘量同步下降；12-09 同基准记录的保存 125 ms 因机器状态不同只作量级参考。尚未改动的部分是 `coverage.json` 仍然整份读写。
+
 ### Feature — GUI 草稿页支持候选审阅与确认候选（2026-12-22）
 
 - 转种草稿卡片新增「候选审阅」按钮：候选审阅复用候选模式字段构造（`review_reseed_with_options_candidate`）和候选门禁（`review_gate_results_candidate`），只有站点页面明写只能进候选区的页面才能审阅通过；普通上传页点它会直接被门禁拦下，不会把正式页面降级成候选。

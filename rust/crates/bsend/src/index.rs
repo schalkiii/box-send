@@ -429,12 +429,14 @@ impl ContentIndex {
                 .unwrap_or_else(|| Path::new("."));
             crate::lock::ensure_state_lock_owned(dir)?;
         }
-        let body = serde_json::to_string_pretty(&IndexFileRef {
+        // 落盘用紧凑 JSON：字段名和值仍是明文，Python/手工工具照常用 json.loads 读；
+        // 23.6 MB 的缩进格式去掉空白后约 15.4 MB，少占磁盘也少一次整份写盘。
+        let body = serde_json::to_vec(&IndexFileRef {
             contents: &self.contents,
         })
         .context("索引序列化失败")?;
         // 统一走 lib::atomic_write（tmp + rename），与报告/配置/缓存同一套实现
-        crate::atomic_write(&self.path, body.as_bytes())
+        crate::atomic_write(&self.path, &body)
     }
 
     /// v1/v2 hash → contentKey 的映射（检索命中后反查内容用）
@@ -1553,7 +1555,7 @@ mod tests {
         let e = idx2.contents.values().next().unwrap();
         assert_eq!(e.coverage["hdsky"].status, CoverageStatus::Assisted);
         assert_eq!(e.tracker_hosts, vec!["hdsky.me"]);
-        // 落盘是明文 JSON 且字段名是驼峰（方案文档的格式，人也要能直接看）
+        // 落盘是紧凑明文 JSON 且字段名是驼峰（方案文档的格式，人也要能直接看）
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
             text.contains("\"assisted\""),
@@ -1561,6 +1563,10 @@ mod tests {
             &text[..text.len().min(200)]
         );
         assert!(text.contains("\"manifestDigest\""));
+        assert!(
+            !text.contains('\n'),
+            "紧凑 JSON 不应带缩进换行，避免整份写盘多出无用空白"
+        );
         // 坏文件容错（不炸，给空索引；复制成 .corrupt 留证，主文件仍留在原处等人工恢复）
         std::fs::write(&path, b"not json").unwrap();
         let corrupt = ContentIndex::load(&path);
