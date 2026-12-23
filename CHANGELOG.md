@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 肉丝审核回访 404 归为「站上已找不到」（2026-12-23）
+
+- `reseed/spa.rs` 的 `review_mark` 原来用 `torrent_state()` 读状态，详情接口回 404 时会落进普通接口错误，回访日志写成「打不开或解析失败」、格子停在原状态（2026-12-23 05:08 回访日志里 rousi 10674 即此现场）。现在改走 `torrent_info()`：404 → `NoSuchTorrent` → 回访记为 `gone_from_site`，日志写「站上已找不到」。
+- 新增 mock 服务端回归 `review_404_maps_to_no_such_torrent`（断言请求只到 `/api/v1/session` 与 `/api/v1/torrents/<id>`）；Rust 核心库 943→944 条、全量 1106→1107 条。
+
 ### Test — 回访脚本清理逻辑补自动化回归（2026-12-23）
 
 - 新增 `scripts/tests/test_followup_script_cleanup.py`：断言清理块位于「开始回访」之前且包含 1 天前 `.tmp` / 30 天前 `.log` 两个筛选条件；有 `pwsh` 或 `powershell` 时把脚本里的真实清理片段写进临时目录执行，验证只删 2 天前 `.tmp` 与 40 天前 `.log`、保留当天 `.tmp` 与近期 `.log`（无解释器时跳过）。Python 维护脚本测试 190→192 条。

@@ -384,11 +384,24 @@ pub(crate) fn review_mark(
     detail: &str,
 ) -> Result<Option<(ReviewMark, String)>> {
     let client = PeergoClient::from_config(cfg, site_id)?;
+    review_mark_with_client(&client, detail)
+}
+
+/// 审核回访的实际读取：详情接口 404 必须落成 `NoSuchTorrent`（回访据此记
+/// “站上已找不到”）；`torrent_state` 把 404 当普通接口错误，会让 404 一直
+/// 被当成“打不开”，格子停在原状态。
+fn review_mark_with_client(
+    client: &PeergoClient,
+    detail: &str,
+) -> Result<Option<(ReviewMark, String)>> {
     let id = detail_id(detail).with_context(|| format!("肉丝详情页里没有种子 id：{detail}"))?;
-    let Some(state) = client.torrent_state(&id)? else {
-        bail!("肉丝接口没有返回 state：{detail}");
+    let Some(info) = client.torrent_info(&id)? else {
+        return Err(anyhow::Error::new(NoSuchTorrent {
+            detail_url: detail.to_string(),
+            what: "详情接口返回 HTTP 404".to_string(),
+        }));
     };
-    review_mark_for_state(&state, detail)
+    review_mark_for_state(&info.state, detail)
 }
 
 /// 做种核验用：详情页内容从接口读，不抓 SPA 外壳。
@@ -1155,6 +1168,63 @@ mod tests {
             [
                 "GET /api/v1/session HTTP/1.1",
                 "GET /api/v1/torrents/404 HTTP/1.1"
+            ]
+        );
+    }
+
+    #[test]
+    fn review_404_maps_to_no_such_torrent() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            let mut request_lines = Vec::new();
+            for (status, body) in [
+                (
+                    200,
+                    r#"{"csrf_token":"csrf-test","user":{"username":"tester"}}"#,
+                ),
+                (
+                    404,
+                    r#"{"error":"该种子不存在、尚未发布或已经停止公开访问"}"#,
+                ),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0u8; 4096];
+                let n = stream.read(&mut request).unwrap();
+                request_lines.push(
+                    String::from_utf8_lossy(&request[..n])
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .to_string(),
+                );
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+            request_lines
+        });
+
+        let client =
+            PeergoClient::new(&format!("http://{addr}"), None, "bsend-test", None).unwrap();
+        let error =
+            review_mark_with_client(&client, "https://rousi.pro/torrents/10674").unwrap_err();
+        assert!(
+            error.downcast_ref::<NoSuchTorrent>().is_some(),
+            "回访 404 必须归到站上已找不到：{error:#}"
+        );
+        let request_lines = handle.join().unwrap();
+        assert_eq!(
+            request_lines,
+            [
+                "GET /api/v1/session HTTP/1.1",
+                "GET /api/v1/torrents/10674 HTTP/1.1"
             ]
         );
     }
