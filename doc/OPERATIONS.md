@@ -18,7 +18,7 @@ Windows 下通常展开成 `C:\Users\<用户名>\AppData\Local\BoxSend`。程序
 
 - **所有 target-dir 配置失效是有意的**：`--target-dir`、`CARGO_TARGET_DIR`、`build.target-dir`、`build.build-dir` 一律忽略并打 warning（`this cargo always uses ./target`）。仓库根 `.cargo/config.toml` 的 `Z:/rust_target` 对它无效，**不要当成待修 bug**。
 - **中间产物按项目隔离**：`~/.cargo/targets/<仓库名>-<hash>/`（hash 取自 `.git` 目录，box-send 是 `box-send-7f18939d`）；依赖统一建在 `shared-deps/`，多项目复用；最终二进制照常出现在 `./target`。
-- **缓存目录本体在 Z 盘**：`~/.cargo/targets` 是指向 `Z:\rust_target\cargo-fork` 的 junction。Z 是 USB 外接盘（JMicron 桥 2.8 TB 机械盘，与 qB 做种数据同一物理盘），小文件元数据 I/O 慢；本机实测单测目标重编约 14 分钟、全量 test 约 36 分钟，其中测试执行本身不到 1 分钟，其余都是 Z 盘 I/O。**不要按 12-22 的「GUI 编译停滞」模式误诊**——fork 在位时 `CARGO_TARGET_DIR=D:/…` 通道同样无效。
+- **fork 缓存必须在 C 盘（2026-12-23 实测）**：`~/.cargo/targets` 是指向 `C:\rust_cargo_fork_targets` 的 junction。曾试过指到 Z 盘（USB 外接盘，JMicron 桥 2.8 TB 机械盘，与 qB 做种数据同一物理盘）——小文件 I/O 慢到编译停滞（rustc 零 CPU 38–54 分钟无进展，一天两次）、fork GC 撤销的产物与 `.d` 元数据失配（`os error 3`）、写 28 MB 要 20 分钟；迁回 C 盘空目录后冷缓存全量重建 + 全量门禁 17m22s 完成。**Z 盘只给原版 cargo 的 `Z:\rust_target` 用**（仓库 `.cargo/config.toml` 的 target-dir 只有原版认）。原版 cargo 可用副本在 `D:\rust_orig_bin\cargo.exe`（直接跑 `cargo.rustup.exe` 会报 unknown proxy name，rustup 代理按文件名分发）。**不要按 12-22 的「GUI 编译停滞」模式误诊**——fork 在位时 `CARGO_TARGET_DIR=D:/…` 通道同样无效。
 - **fork 自带自动 GC**：项目缓存按「最近一天最大构建的 2 倍」限额，依赖共享区 50 GB/7 天，无需手工 `cargo clean`；可用 `~/.cargo/config.toml` 的 `[build.gc]` 调（`max-size = "none"` 关闭）。fork 每天后台自更新，`CARGO_FORK_AUTO_UPDATE=0` 关闭。
 - **要回官方 cargo**：`cargo.rustup.exe` 改回 `cargo.exe` 即可（或重跑官方 rustup 安装器），此时仓库 `.cargo/config.toml` 的 `Z:/rust_target` 重新生效，`CARGO_TARGET_DIR` 临时通道也恢复。
 - 换回官方版还是保留 fork 是环境选型，两边都支持：fork 省磁盘（依赖复用+自动 GC）但缓存落 Z 盘慢；官方版可指 C/D 盘快通道但多项目重复构建占空间。改这个选型前先跟用户确认。
