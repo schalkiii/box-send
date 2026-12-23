@@ -4,7 +4,7 @@
 
 ## 1. 当前基线
 
-截至 2026-12-20：
+截至 2026-12-23：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
 - 本机 Rust 门禁跑 `cargo test --workspace`，1107 条通过（2026-12-23 核对）；GUI 26 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 192 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
@@ -125,7 +125,7 @@
 
 ## 3. 代码和工程待处理
 
-- **同一清单拆成两个内容键时会重复排草稿**：2026-12-20 查清《伪装者》同时落在 `m:6670376785b4a878`（LongPT 51992）和 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`（gtk 57036），两键的 `manifestDigest` 相同但覆盖记录分开存，旧逻辑只查当前键导致已发过的站又出草稿。`report.rs` 的 `rebuild_qb_gap_drafts` 已按 `manifest_digest` 汇总同清单兄弟条目的 tracker 和覆盖状态，并加单测 `qb_gap_drafts_skip_sites_covered_on_same_manifest_twin`；2026-12-20 CI run `50645768233` 已全部通过，等本机重编 release 替换旧二进制。
+- **同一清单拆成两个内容键时会重复排草稿**：2026-12-20 查清《伪装者》同时落在 `m:6670376785b4a878`（LongPT 51992）和 `h:0ff0f3d0c6adf41ea59a5eb1fa783c884b69f7ad`（gtk 57036），两键的 `manifestDigest` 相同但覆盖记录分开存，旧逻辑只查当前键导致已发过的站又出草稿。`report.rs` 的 `rebuild_qb_gap_drafts` 已按 `manifest_digest` 汇总同清单兄弟条目的 tracker 和覆盖状态，并加单测 `qb_gap_drafts_skip_sites_covered_on_same_manifest_twin`；2026-12-20 CI run `50645768233` 已全部通过；2026-12-23 已重编并替换本机 release 二进制（旧版备份 `bsend.exe.bak-20261223`，含 doctor 撞锁跳过解析修复）。
 - **IMDb 判重把同名其他版本误拦**：`reseed/post.rs` 的预检命中 IMDb 后直接当重复，没有核对目标条目总大小，导致 gtk《广告狂人》这类“同片不同文件”被拦住。2026-12-21 已补目标详情页大小核对：大小不同列为其他版本继续，读不出大小仍保守阻断；新单测 `imdb_hit_compares_target_size_to_allow_other_versions` 随后端 CI 验证。
 - **站点候选填表按站接入**：青蛙 `offers.php` 候选（2026-12-20）和北洋园 `isoffer=1`、`waitcheck`（audiences 等）已有受控候选路径；其他 NexusPHP 站如果也回 `torrent_too_large` 要求走 `offers.php`，还没有通用字段映射，需要逐站接入并用 CLI `--candidate --yes` 或 GUI「候选审阅 → 确认候选」验证。
 - **发布窗口已代码级拦截，账号权限仍要人工看**：gtk、LongPT、樱花统一按北京时间周六 12:00–周日 23:59 进 `G1 发布窗口`，窗口外真发、预检和候选提交都阻断；账号等级、站点临时公告和窗口规则变更仍要 preflight 人工核对。
@@ -138,7 +138,7 @@
 - **回访 Cookie 过期时间不能直接当凭证失效**：2026-12-22 查明 ptlgs 的 `c_secure_*` 已过浏览器侧过期时间，但服务器仍接受；`cookie_header_for` 已改为非空过期 cookie 照发，ptlgs 8 条待审格子演练全部读到“未审”详情页（`errors=0`）。xingyunge 的保存 cookie 发给服务器后仍跳登录页，需要用户重新登录该站刷新 `cookies.json`。覆盖层仍按 `bsend-state.lock` 和原子写保护；后续如果更多站出现过期凭证被拒，仍需区分“过期时间不可靠”和“会话真的失效”。
 - **异步回访有积压**：按 2026-12-20 22:05 `bsend doctor --json` 口径（当前 release），待核验 120 条（`pendingTotal`，含已挂回 qB 的待审格与等确认格）、覆盖记录里等审核或候选 102 个站点格子（`reviewWaiting`），其中 0 个还没挂回 qB（`reviewWithoutSeed`；青蛙候选提交本来就不上传种子，已不再算漏挂）；站上已找不到或审核没过等人工决定的格子 0 条（`reviewNeedsHuman`，11 条历史格子已写明“人工已确认不重发”）；qB 里 40,418 条种子，另有 7 条种子被 qB 报文件读取句柄无效（体检已列出）。后台回访最近一次 `exit=0`；qB 5.3.0 晚间重启后 tracker 回报队列约 20.9 万条，新挂回种子的 tracker 回包和做种确认要等队列消化后复核；HTTP 500/502/522、tracker 未回包和站点限流仍会留下待复核项。
 - **后台回访曾静默失败**：计划任务 `BoxSend Followup` 在编译目录迁到 `Z:\rust_target` 后一直 `exit=1`（脚本写死找 `rust\target`，且报错在建日志之前）。2026-12-14 已改成共用 `scripts/find-bsend.ps1` 并先建日志再找 exe。2026-12-15 05:08 计划任务首次按新脚本跑：日志开头是“开始回访 … exe=Z:\rust_target\release\bsend.exe”，找 exe 已正常；这次 `exit=1` 是 qB WebUI 当时不回包（9091 端口在听、TCP 能连，HTTP 请求挂住，`os error 10053`），05:18 恢复，手工空跑 0.6 秒 `exit=0`。已给 qB 登录加传输层重试（只对请求没通试 3 次，间隔 15 秒；超时、连不上、连接被重置；密码错和 HTTP 错误不重试），体检的失败建议也会写明“qB WebUI 暂时卡住”。下一次计划任务仍要确认“回访结束 exit=0”。
-- **GUI 自动化仍偏少**：已有 23 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
+- **GUI 自动化仍偏少**：已有 26 条不依赖窗口的纯状态/配置/文件测试；真实窗口渲染和按钮可用性仍靠手工，不把纯状态测试当成窗口验证。
 - **本机跑不了行覆盖率**：Windows GNU 工具链缺 profiler runtime，`cargo llvm-cov` 报 `can't find crate for profiler_builtins`；覆盖率以 CI 的 77% 门槛为准。
 - **Swift/.NET 遗留包**：本机没有 Swift，`dotnet` 只有运行时没有 SDK；只做静态核对，真实链路未跑。
 - **图床孤儿图**：Pixhost 没有删除接口，上传成功到写缓存之间崩溃仍可能留孤儿图；当前只能靠上传缓存和清单对账，不能假装消除。
