@@ -32,11 +32,11 @@
 - qB 校验 100%、`stalledUP`、只挂目标站 tracker；tracker 仍 `status=1`，页面仍“未审”，覆盖 `published_awaiting_review`。
 - 验证边界：Python/libtorrent 全量生成 8 MiB 种并被站点接受；`bsend` 没有在 bsend 内对这条 116GB 内容完成整条 hash 自检（回放到约 60GB 因工具超时中断），不能写成“bsend 全量验证通过”。2026-12-18 用户明确不做这种 116GB 级整条回放自检；`.pad` 重建规则由单测覆盖，8 MiB 重建已由站点接受作为实际链路证据。
 
-### 2.4 青蛙 Poirot 合集：候选已提交，等站点审核（2026-12-20）
+### 2.4 青蛙 Poirot 合集：候选已被站点拒绝（2026-12-23 更新）
 
 - 站点回 `torrent_too_large`，要求走 `offers.php` 候选。程序现在支持青蛙的 `offers.php?add_offer=1` → `?new_offer=1` 候选表单：预检不要求 MediaInfo/BDInfo，提交只填标题、海报、简介，不上传种子文件。
-- 2026-12-20 已用 `reseed --site qingwa --only Poirot --candidate --yes` 真提交，候选详情页 https://qingwapt.com/offers.php?id=1119&off_details=1 ，列表显示 `[待定]`、0 票、添加者 Schalkiii，过期时间 2026-12-23 12:42；覆盖记 `candidate_pending`，没有挂 qB，不算正式发布。
-- 回包没有跳候选页时，程序会只读回查 `offers.php` 列表，按标题精确匹配 `off_details=1` 链接补回候选地址；找不到才落未确认，避免重复提交。候选通过后按已有 `followup`/挂回流程补种子并做种。2026-12-22 回访补丁能识别候选详情页状态「待定」并保持 `candidate_pending`，不再把无下载链接的候选页报成解析失败；真实页面 dry-run 结果为 `errors=0`、`still_pending=1`。
+- 2026-12-20 已用 `reseed --site qingwa --only Poirot --candidate --yes` 真提交，候选详情页 https://qingwapt.com/offers.php?id=1119&off_details=1 ；2026-12-23 复核：候选 72 小时过期（12-23 12:42），站点状态栏红字「拒绝」。回访代码已补「候选被拒 → 审核不通过」映射（`candidate_offer_detail_status` 识别「拒绝」终态，2026-12-23 提交 `190076e`），下一轮正式回访会把格子从 `candidate_pending` 落到 `published_review_rejected`，不再每轮报解析失败。是否重走候选或放弃由人工决定；不自动重发。
+- 回包没有跳候选页时，程序会只读回查 `offers.php` 列表，按标题精确匹配 `off_details=1` 链接补回候选地址；找不到才落未确认，避免重复提交。2026-12-22 回访补丁能识别候选详情页状态「待定」并保持 `candidate_pending`；2026-12-23 再补「拒绝」终态映射。
 
 ### 2.5 tracker 按种子/入口拒绝当前客户端（2026-12-20 复核）
 

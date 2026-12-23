@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fix — 候选被站点拒绝后回访正确落审核不通过（2026-12-23）
+
+- 青蛙 Poirot 合集候选 1119（2026-12-20 提交）72 小时过期被站点拒绝：候选详情页状态栏红字「拒绝」，但 `candidate_offer_detail_status` 的状态白名单只有「待定/待审核/候选」，「拒绝」落回普通解析失败，格子无限停在 `candidate_pending`，回访每轮都报「打不开详情页，不算结论」。现在「拒绝」作为终态被识别，回访按 `published_review_rejected` 落格子；「通过」仍返回 None 留给正常详情页/下载链路（当前无现场，保守不接）。
+- 新增回归测试 `candidate_offer_rejected_maps_to_review_rejected`（候选待审→审核不通过、已是不通过则 Keep）与 `candidate_offer_detail_page_status_is_recognized` 的拒绝分支；核心库 949→950、全量 1112→1113。
+
+## [Unreleased]
+
 ### Fix — throttle 跨实例限流地板测试不再对墙钟流逝敏感（2026-12-23）
 
 - `state_file_carries_last_request_and_rate_limit_between_instances` 原先断言第二个实例读回的等待落在 `[59s, 60s]`，隐含「两个实例之间墙钟流逝不超过 1 秒」的假设；本机在 cargo 编译负载 + USB 盘 I/O 饱和下实测流逝 ~2.15 秒，等待被算成 57.85s 而误报失败。现在测试记录起点时刻，下界按真实流逝时间收缩（保留 200ms 容差），上界仍锁 60s：测试意图（限流地板跨实例延续、不当首访放行）不变，对慢机器不再脆弱。
