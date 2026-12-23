@@ -87,13 +87,14 @@ python scripts\replay-reseed.py --draft 56 --expect 'source_sel[4] = 10' --expec
 
 本地 Windows GNU 工具链不能跑 `cargo llvm-cov`：报 `can't find crate for profiler_builtins`，这是工具链没编 profiler runtime，不是测试失败。要看数字以 CI 覆盖率为准；本地继续用“测试数 / 模块行数”和“具体未覆盖路径”衡量缺口，不能把测试数当成行覆盖率。
 
-**当前基线（2026-12-23 核对）**：`cargo test --workspace` 共 **1109 条**全绿，GUI 26 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
-（核心库 946、`coverage_e2e` 61、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
+**当前基线（2026-12-23 核对）**：`cargo test --workspace` 共 **1110 条**全绿，GUI 26 条也能直接编译运行，不再需要 `--exclude bsend-gui`。
+（核心库 947、`coverage_e2e` 61、`fixture_secrets` 1、`other_version` 2、`skip_keywords` 2、
 CLI 50、`cli_smoke` 21、GUI 26）；Python **201 条**；`cargo fmt --all -- --check` 和
 `cargo clippy --workspace --all-targets -- -D warnings` 都通过。GUI 的 26 条是不依赖窗口的纯状态、配置和后台任务测试；CLI 参数定义在 `cli.rs`，命令处理在 `commands.rs`。
 
 最近补的保护，按行为归类：
 
+- **肉丝发后自检 404 说明**：发后自检改走 `torrent_info()`（旧的 `torrent_state()` 已删除），详情接口 404 单独写“找不到这条种子（HTTP 404）：发布可能还没生效或已被删除，稍后回访再核对”，不再和超时、断连混成“状态读不到”；mock 服务端覆盖 404 与 200（`state=approved`）两种回包，以及详情页缺 id 时不查接口。
 - **覆盖备份体检**：`doctor::backup_summary` 只统计 `coverage.json.bak-*` 普通文件（不算 `coverage.json`、目录和其他前缀），目录不存在返回 `None`；`backup_advice` 在 30 份或 512 MB 门槛以下保持安静，达到门槛的提示含份数、体积和 `prune-coverage-backups.py --keep 20 --older-than 7` + `--apply` 清理入口；真实数据目录 `doctor --json` 读到 `coverageBackupCount=152`、`coverageBackupBytes=3480383909`、提示行给出 3.2 GB。
 - **LongPT 音频档**：MediaInfo 写 `Dolby TrueHD with Dolby Atmos`、标题只写 `TrueHD` 时，`audiocodec_sel` 优先选 `TrueHD Atmos`（9）；没有 Atmos 证据或站点没有 Atmos 档时回退普通 `TrueHD`（19）。
 - **青蛙候选详情页回访**：`offers.php?id=…&off_details=1` 的候选详情页在通过前没有下载链接；解析失败时先识别页面标题“候选详情”和状态栏“待定/待审核/候选”，映射为候选待审并保持 `candidate_pending`，普通详情页或状态变成“通过”仍按原逻辑处理；真实页面 dry-run 结果为 `errors=0`、`still_pending=1`。

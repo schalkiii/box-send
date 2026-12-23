@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 肉丝发后自检把 404 与读取失败分开（2026-12-23）
+
+- `reseed/spa.rs::verify_posted_state` 原先走 `torrent_state()`，详情接口回 404 时只写“肉丝接口状态读不到：接口请求失败（HTTP 404）”，和超时、断连混在一起；现在改走 `torrent_info()`（与审核回访同一条路径），404 单独写“肉丝接口上找不到这条种子（详情接口 HTTP 404）：发布可能还没生效或已被删除，稍后回访再核对”，200 仍写接口状态。`PeergoClient::torrent_state()` 没有调用方后已删除。
+- 新增 mock 服务端单测 `posted_state_note_reports_404_as_missing_and_reads_state`：断言 404 与 200（`state=approved`）两种回包、详情页缺 id 时不查接口；Rust 核心库 946→947 条、全量 1109→1110 条。
+
 ### Feature — 体检统计覆盖备份并给清理提示（2026-12-23）
 
 - `bsend doctor` 新增覆盖备份体检：`doctor::backup_summary` 扫描数据目录里的 `coverage.json.bak-*` 普通文件，统计份数和体积；`doctor::backup_advice` 在达到 30 份或 512 MB 时给出清理提示（先跑 `scripts\prune-coverage-backups.py --keep 20 --older-than 7` 演练，再加 `--apply`），没到门槛时不输出、`advice` 为 `null`。JSON 新增 `coverageBackupCount`、`coverageBackupBytes`、`coverageBackupAdvice`；终端在计划任务段后多打一行提示。
