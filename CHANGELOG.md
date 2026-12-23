@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Feature — 体检统计覆盖备份并给清理提示（2026-12-23）
+
+- `bsend doctor` 新增覆盖备份体检：`doctor::backup_summary` 扫描数据目录里的 `coverage.json.bak-*` 普通文件，统计份数和体积；`doctor::backup_advice` 在达到 30 份或 512 MB 时给出清理提示（先跑 `scripts\prune-coverage-backups.py --keep 20 --older-than 7` 演练，再加 `--apply`），没到门槛时不输出、`advice` 为 `null`。JSON 新增 `coverageBackupCount`、`coverageBackupBytes`、`coverageBackupAdvice`；终端在计划任务段后多打一行提示。
+- 真实数据目录实测：`coverageBackupCount=152`、`coverageBackupBytes=3480383909`，提示写出“152 份、3.2 GB”；新增 2 条核心库单测（只统计 `coverage.json.bak-*` 普通文件、目录缺失返回 `None`、份数/体积两个门槛），Rust 核心库 944→946 条、全量 1107→1109 条。
+
 ### Feature — 覆盖备份清理脚本（2026-12-23）
 
 - 新增 `scripts/prune-coverage-backups.py`：`coverage.json` 每次改写前都会另存一份 `coverage.json.bak-*`，只增不减，本机数据目录已堆到 152 份、3.2 GB。脚本默认只演练，按「无条件保留最新 N 份（默认 20）+ 可选 `--older-than` 天」列出将删的备份，`--apply` 才真正删除；只让时间戳自动命名的备份（`coverage.json.bak-YYYYmmdd-HHMMSS[-n]`）参与清理，手工命名备份默认保护（`--include-named` 才一并处理）；目录里没有 `coverage.json` 时直接拒绝，避免指错目录；只删普通文件，不碰 `coverage.json` 本身；`--json` 给脚本消费。
