@@ -1033,34 +1033,31 @@ impl QBittorrent {
         }))
     }
 
-    /// 单条种子的完整 info 对象（progress/state/up_limit/…）
-    fn torrent_info(&self, hash: &str) -> Option<Value> {
-        let resp = self
-            .client
-            .get(format!(
-                "{}/api/v2/torrents/info?hashes={}",
-                self.base_url, hash
-            ))
-            .headers(self.referer_headers())
-            .send()
-            .ok()?;
-        let st = resp.status().as_u16();
-        if st != 200 {
-            self.session_died(st);
-            return None;
-        }
-        let text = resp.text().ok()?;
-        let Value::Array(arr) = serde_json::from_str(&text).ok()? else {
-            return None;
-        };
-        arr.into_iter().next()
+    /// 单条种子的完整 info 对象（progress/state/up_limit/…）。
+    /// 请求失败必须返回 Err：2026-12-21 现场证明 qB 忙碌时 info 查询超时，
+    /// 旧版把 `.ok()?` 静默折成 None，回访层会把 21 条做种中的种子记成
+    /// 「下载器里已找不到」。None 只留给「HTTP 200 且确实没有这条」。
+    fn torrent_info(&self, hash: &str) -> Result<Option<Value>> {
+        let path = format!("/api/v2/torrents/info?hashes={hash}");
+        let value = self.get_json(&path)?;
+        let arr = value
+            .as_array()
+            .ok_or_else(|| anyhow!("{path} 回包不是数组"))?;
+        Ok(arr
+            .iter()
+            .find(|t| {
+                t.get("hash")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|h| h.eq_ignore_ascii_case(hash))
+            })
+            .cloned())
     }
 
     /// 单条种子的记账（save_path/name/category…）：推种前按 hash 现场取，
     /// 保证「沿用已有种子的保存路径」用的是下载器当前值而不是索引里的旧值
     pub fn torrent_meta(&self, hash: &str) -> Result<Option<LocalTorrent>> {
         self.login()?;
-        Ok(self.torrent_info(hash).and_then(|v| parse_torrent(&v)))
+        Ok(self.torrent_info(hash)?.and_then(|v| parse_torrent(&v)))
     }
 
     /// 全部种子的 v1 info hash 集合（小写）。上传前断言新种 hash 不在下载器里用。
@@ -1219,20 +1216,22 @@ impl QBittorrent {
             .collect()
     }
 
-    /// 单条种子的落地路径（qB 的 content_path：多文件=内容根目录，单文件=文件全路径）
-    pub fn torrent_content_path(&self, hash: &str) -> Option<String> {
-        self.torrent_info(hash).and_then(|v| {
+    /// 单条种子的落地路径（qB 的 content_path：多文件=内容根目录，单文件=文件全路径）。
+    /// 查询失败返回 Err；调用方多在「能失败就整体失败」的链路上，不该静默当没有。
+    pub fn torrent_content_path(&self, hash: &str) -> Result<Option<String>> {
+        self.login()?;
+        Ok(self.torrent_info(hash)?.and_then(|v| {
             v.get("content_path")
                 .and_then(|c| c.as_str())
                 .map(|s| s.to_string())
                 .filter(|s| !s.is_empty())
-        })
+        }))
     }
 
     /// 单条种子的完成度与状态（辅种等校验用；比整表拉一遍省）
     pub fn torrent_progress(&self, hash: &str) -> Result<Option<(f64, String)>> {
         self.login()?;
-        Ok(self.torrent_info(hash).map(|t| {
+        Ok(self.torrent_info(hash)?.map(|t| {
             (
                 t.get("progress").and_then(|v| v.as_f64()).unwrap_or(0.0),
                 t.get("state")
@@ -1456,7 +1455,9 @@ impl QBittorrent {
                 already: false,
             };
         }
-        let Some(t) = self.torrent_info(hash) else {
+        // 回查失败按「查不到」处理：verify 只补提示信息，不因为一次查询失败
+        // 把刚加的种子判成失败（失败路径由调用方依据 add 响应判定）。
+        let Some(t) = self.torrent_info(hash).ok().flatten() else {
             return AddTorrentResult {
                 id: hash.to_string(),
                 note: String::new(),
@@ -2125,6 +2126,44 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("HTTP 500"), "{err}");
+    }
+
+    #[test]
+    fn torrent_progress_fails_closed_on_qb_trouble() {
+        // 2026-12-21 现场：qB 忙碌时 info 查询失败，旧版 `.ok()?` 把失败折成
+        // None，回访层把 21 条做种中的种子误记「下载器里已找不到」。
+        // 现在 HTTP 错误必须带 Err 上抛，由调用方记“查下载器进度失败”。
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let base = mock_qb(seen, |_, path| {
+            if path.starts_with("/api/v2/auth/login") {
+                return (200, "Ok.".into());
+            }
+            if path.contains("hashes=busy") {
+                return (500, "server busy".into());
+            }
+            if path.contains("hashes=ok") {
+                return (
+                    200,
+                    json!([{"hash": "ok", "progress": 1.0, "state": "stalledUP"}]).to_string(),
+                );
+            }
+            if path.contains("hashes=absent") {
+                return (200, json!([{"hash": "someone-else"}]).to_string());
+            }
+            (404, String::new())
+        });
+        let qb = test_client(&base);
+        let err = qb.torrent_progress("busy").unwrap_err().to_string();
+        assert!(err.contains("HTTP 500"), "查询失败必须报错：{err}");
+        let ok = qb
+            .torrent_progress("ok")
+            .expect("正常查询")
+            .expect("应找到");
+        assert_eq!(ok, (1.0, "stalledUP".to_string()));
+        assert!(
+            qb.torrent_progress("absent").expect("正常查询").is_none(),
+            "200 且列表里确实没有这条才是 None"
+        );
     }
 
     #[test]
@@ -2867,7 +2906,10 @@ mod tests {
             )
         });
         assert_eq!(
-            test_client(&good).torrent_content_path("a").as_deref(),
+            test_client(&good)
+                .torrent_content_path("a")
+                .expect("能查到")
+                .as_deref(),
             Some("/downloads/Pack")
         );
 
@@ -2877,7 +2919,12 @@ mod tests {
             }
             (200, json!([{"hash":"a","content_path":""}]).to_string())
         });
-        assert_eq!(test_client(&empty).torrent_content_path("a"), None);
+        assert_eq!(
+            test_client(&empty)
+                .torrent_content_path("a")
+                .expect("能查到"),
+            None
+        );
     }
 
     #[test]

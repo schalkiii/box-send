@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fix — qB 单条查询失败不再误记「种子已不在下载器」（2026-12-23）
+
+- `QBittorrent::torrent_info` 旧版把请求失败（超时/连接重置/HTTP 错误）用 `.ok()?` 静默折成 `None`；2026-12-21 23:08 计划回访撞上 qB 忙碌期，21 条正在做种（progress=100%）的 sbpt/longpt/yinghua/qingwa 格子被误记「下载器里已找不到这条挂回种子」。现在 `torrent_info` 走 `get_json` 失败必返 `Err`，回访层按「查下载器进度失败」记 errors、格子不动；`None` 只留给 HTTP 200 且列表确实没有这条。
+- 同步收紧 `torrent_meta` / `torrent_progress` / `torrent_content_path` 的失败语义：`torrent_content_path` 从 `Option` 改 `Result<Option>`，调用方不再把「查不到」与「查询失败」混写；`verify` 回查失败仅影响提示，不影响 add 结论。
+- 新增回归测试 `torrent_progress_fails_closed_on_qb_trouble`（HTTP 500 必须 Err、200 且列表含该 hash 才 Some、200 但列表无该 hash 才 None）；核心库 948→949、全量 1111→1112。
+- 运行态修复：21 个被误记的格子 note 已改为「查询曾失败被误记缺失；已核实种子在 qB 做种」，保留 verifyHash 供下轮回访正常核验；qB 里 6 条外接盘掉线残留的 `error` 态种子已通过 start 端点恢复做种（`doctor` 的 `torrentErrors` 归零）。
+
 版本以 git tag 为准（Rust workspace 当前 `0.2.2`）。这里只记**用户可见和行为变化**；逐条排查过程、当时测试条数和旧站点结论在 `doc/archive/CHANGELOG-DETAIL-2026-12-04.md`，现役规则看 `doc/ARCHITECTURE.md`、`doc/OPERATIONS.md`、`doc/SITES.md`。
 
 ## [Unreleased]

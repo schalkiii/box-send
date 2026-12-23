@@ -7,7 +7,7 @@
 截至 2026-12-23：
 
 - 分支 `master`，最新提交以 `git log -1 --oneline` 为准，推送状态以 `git status -sb` 为准。
-- 本机 Rust 门禁跑 `cargo test --workspace`，1111 条通过（2026-12-23 核对）；GUI 26 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 201 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
+- 本机 Rust 门禁跑 `cargo test --workspace`，1112 条通过（2026-12-23 核对）；GUI 26 条也能直接编译运行，不再因 `-lktmw32` 排除。Python 201 条；`cargo fmt --all -- --check` 和 `cargo clippy --workspace --all-targets -- -D warnings` 通过。测试分层见 `TESTING.md`。
 - 配置 148 个站、自动发种白名单 45 个（2026-12-17 用户确认加入 rousi；2026-12-05 移除 cspt/iloli）；发种统计以 `bsend status` 和 `bsend stats` 为准，不在文档里写死。
 - 肉丝（rousi）已从 `assist.reseedPausedSites` 移出并加入 `assist.autoReseedSites`，不再暂停；10571 等已有做种记录不变。
 

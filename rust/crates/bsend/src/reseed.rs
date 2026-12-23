@@ -2896,7 +2896,7 @@ fn local_media_file(cfg: &Config, entry: &crate::index::ContentEntry) -> Option<
         if !complete {
             return None;
         }
-        qb.torrent_content_path(hash).or_else(|| {
+        qb.torrent_content_path(hash).ok().flatten().or_else(|| {
             qb.torrent_meta(hash)
                 .ok()
                 .flatten()
