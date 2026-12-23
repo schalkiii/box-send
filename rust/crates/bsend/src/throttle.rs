@@ -510,6 +510,7 @@ mod tests {
     #[test]
     fn state_file_carries_last_request_and_rate_limit_between_instances() {
         let path = state_path("carry");
+        let started = Instant::now();
         {
             let t = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
                 .with_state_path(&path);
@@ -520,13 +521,16 @@ mod tests {
             t.note_rate_limited("hdsky");
         }
         std::thread::sleep(Duration::from_millis(30));
-        // 下一个进程读回上次请求时间和 60 秒限流地板，不能把 hdsky 当首访立刻放行
+        // 下一个进程读回上次请求时间和 60 秒限流地板，不能把 hdsky 当首访立刻放行。
+        // 高负载机器上两个实例之间可能隔好几秒，下界按真实流逝时间收缩。
         let t = SiteThrottle::new(Duration::from_secs(8), Duration::ZERO, 10, 10, 10)
             .with_state_path(&path);
+        let elapsed = started.elapsed();
         let wait = t.acquire_dur("hdsky", BudgetKind::Search).unwrap();
         assert!(
-            wait >= Duration::from_secs(59) && wait <= Duration::from_secs(60),
-            "got {wait:?}"
+            wait >= Duration::from_secs(60).saturating_sub(elapsed + Duration::from_millis(200))
+                && wait <= Duration::from_secs(60),
+            "got {wait:?}, elapsed {elapsed:?}"
         );
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
