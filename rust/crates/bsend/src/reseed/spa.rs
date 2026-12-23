@@ -368,12 +368,22 @@ pub(crate) fn download_for_detail(cfg: &Config, site_id: &str, detail: &str) -> 
 /// 返回给日志的说明；接口读不到时只提示，不推翻发布结论。
 pub(super) fn verify_posted_state(cfg: &Config, site_id: &str, detail: &str) -> Option<String> {
     let client = PeergoClient::from_config(cfg, site_id).ok()?;
+    posted_state_note(&client, detail)
+}
+
+/// 发后自检的接口状态说明。走 `torrent_info` 而不是旧的 `torrent_state`：
+/// 详情接口 404 是「站上还没有这条种子」（发布可能还没生效），要单独说清，
+/// 不能和超时、断连这类“读不到”混成同一句话。
+fn posted_state_note(client: &PeergoClient, detail: &str) -> Option<String> {
     let id = detail_id(detail)?;
-    match client.torrent_state(&id) {
-        Ok(Some(state)) => Some(format!("肉丝接口状态：{state}")),
-        Ok(None) => Some("肉丝接口没返回 state".to_string()),
-        Err(error) => Some(format!("肉丝接口状态读不到：{error:#}")),
-    }
+    Some(match client.torrent_info(&id) {
+        Ok(Some(info)) => format!("肉丝接口状态：{}", info.state),
+        Ok(None) => {
+            "肉丝接口上找不到这条种子（详情接口 HTTP 404）：发布可能还没生效或已被删除，稍后回访再核对"
+                .to_string()
+        }
+        Err(error) => format!("肉丝接口状态读不到：{error:#}"),
+    })
 }
 
 /// 审核回访用：把接口 `state` 翻译成回访能识别的审核标记。
@@ -388,8 +398,8 @@ pub(crate) fn review_mark(
 }
 
 /// 审核回访的实际读取：详情接口 404 必须落成 `NoSuchTorrent`（回访据此记
-/// “站上已找不到”）；`torrent_state` 把 404 当普通接口错误，会让 404 一直
-/// 被当成“打不开”，格子停在原状态。
+/// “站上已找不到”）；若把 404 当普通接口错误，会让 404 一直被当成
+/// “打不开”，格子停在原状态。
 fn review_mark_with_client(
     client: &PeergoClient,
     detail: &str,
@@ -1227,6 +1237,56 @@ mod tests {
                 "GET /api/v1/torrents/10674 HTTP/1.1"
             ]
         );
+    }
+
+    #[test]
+    fn posted_state_note_reports_404_as_missing_and_reads_state() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            for (status, body) in [
+                (
+                    200,
+                    r#"{"csrf_token":"csrf-test","user":{"username":"tester"}}"#,
+                ),
+                (
+                    404,
+                    r#"{"error":"该种子不存在、尚未发布或已经停止公开访问"}"#,
+                ),
+                (
+                    200,
+                    r#"{"id":10674,"title":"Bitter Moon","state":"approved"}"#,
+                ),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).unwrap();
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+
+        let client =
+            PeergoClient::new(&format!("http://{addr}"), None, "bsend-test", None).unwrap();
+        let missing = posted_state_note(&client, "https://rousi.pro/torrents/10674").unwrap();
+        assert!(missing.contains("HTTP 404"), "{missing}");
+        assert!(missing.contains("找不到"), "{missing}");
+        assert!(missing.contains("稍后回访再核对"), "{missing}");
+
+        let present = posted_state_note(&client, "https://rousi.pro/torrents/10674").unwrap();
+        assert_eq!(present, "肉丝接口状态：approved");
+        assert!(
+            posted_state_note(&client, "https://rousi.pro/").is_none(),
+            "详情页里没有种子 id 时不查接口"
+        );
+        handle.join().unwrap();
     }
 
     #[test]

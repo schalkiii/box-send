@@ -291,15 +291,6 @@ impl PeergoClient {
         self.get_bytes(&format!("/api/v1/torrents/{id}/download"))
     }
 
-    /// 读取接口里的种子状态；发后核对用，不下载文件。
-    pub fn torrent_state(&self, id: &str) -> Result<Option<String>> {
-        let value = self.get_json(&format!("/api/v1/torrents/{id}"))?;
-        Ok(value
-            .get("state")
-            .and_then(Value::as_str)
-            .map(str::to_string))
-    }
-
     /// 读取详情接口；只有 404 返回 None。200 但回包缺 id/标题属于接口结构错误，
     /// 必须上抛，不能和“站上已删除”混在一起。
     pub fn torrent_info(&self, id: &str) -> Result<Option<TorrentInfo>> {
