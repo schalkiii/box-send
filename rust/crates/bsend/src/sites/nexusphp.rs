@@ -1554,7 +1554,8 @@ pub fn review_mark(html: &str, torrent_name: &str) -> Option<(ReviewMark, String
 }
 
 /// 候选详情页状态（只认带 `off_details=1` 且 `<title>` 写明“候选详情”的页面）。
-/// 返回状态栏里的“待定/待审核/候选”等原文；其它状态返回 None，仍按普通解析失败处理。
+/// 返回状态栏里的“待定/待审核/候选”等原文；“拒绝”是终态也返回（回访据此落
+/// 审核不通过）；“通过”返回 None，留给正常详情页/下载链路处理。
 fn candidate_offer_detail_status(detail_url: &str, html: &str) -> Option<String> {
     let url = Url::parse(detail_url).ok()?;
     if !url.path().ends_with("offers.php") {
@@ -1581,6 +1582,11 @@ fn candidate_offer_detail_status(detail_url: &str, html: &str) -> Option<String>
         if row.contains(status) {
             return Some(status.to_string());
         }
+    }
+    // 候选被站点拒绝（红字“拒绝”）是终态：候选区不会再放行，回访要能落
+    // 审核不通过，不能一直停在候选待审（青蛙 1119 现场：72 小时过期被拒）。
+    if row.contains("拒绝") || row.contains("拒絕") {
+        return Some("拒绝".to_string());
     }
     None
 }
@@ -2506,6 +2512,13 @@ mod tests {
         // 状态变成“通过”时不再标候选，留给正常详情页/下载链路处理。
         let approved = html.replace("待定", "通过");
         assert_eq!(candidate_offer_detail_status(url, &approved), None);
+        // 候选被站点拒绝是终态：返回“拒绝”，回访据此落审核不通过
+        // （青蛙 1119：72 小时过期被拒，红字“拒绝”）。
+        let rejected = html.replace("待定", "拒绝");
+        assert_eq!(
+            candidate_offer_detail_status(url, &rejected).as_deref(),
+            Some("拒绝")
+        );
     }
 
     #[test]

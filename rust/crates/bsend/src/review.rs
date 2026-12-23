@@ -215,6 +215,11 @@ fn seen_from_error(error: anyhow::Error) -> Seen {
         return Seen::Gone(ns.what.clone());
     }
     if let Some(page) = error.downcast_ref::<CandidateOfferPage>() {
+        // 候选被站点拒绝是终态：回访按审核不通过落格子（published_review_rejected），
+        // 不再停在候选待审；其余候选状态（待定/待审核/候选）仍是候选待审。
+        if page.status.contains("拒绝") || page.status.contains("拒絕") {
+            return Seen::Rejected(format!("候选被拒：状态为「{}」", page.status));
+        }
         return Seen::Candidate(format!("候选详情页：状态为「{}」", page.status));
     }
     Seen::Unreachable(format!("{error:#}"))
@@ -2774,6 +2779,25 @@ mod tests {
             decide(CoverageStatus::PendingReview, &seen),
             Action::Mark(CoverageStatus::CandidatePending)
         );
+    }
+
+    #[test]
+    fn candidate_offer_rejected_maps_to_review_rejected() {
+        // 青蛙 1119 现场：候选 72 小时过期被站点拒绝（红字“拒绝”），
+        // 回访要落审核不通过，不能一直停在候选待审。
+        let err = anyhow::Error::new(CandidateOfferPage {
+            detail_url: "https://qingwapt.com/offers.php?id=1119&off_details=1".to_string(),
+            status: "拒绝".to_string(),
+        });
+        let seen = seen_from_error(err);
+        assert_eq!(seen, Seen::Rejected("候选被拒：状态为「拒绝」".into()));
+        // 候选待审 → 审核不通过
+        assert_eq!(
+            decide(CoverageStatus::CandidatePending, &seen),
+            Action::Mark(CoverageStatus::ReviewRejected)
+        );
+        // 已经是审核不通过就不再改
+        assert_eq!(decide(CoverageStatus::ReviewRejected, &seen), Action::Keep);
     }
 
     #[test]
