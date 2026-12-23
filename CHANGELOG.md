@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fix — 覆盖备份体检只统计自动命名备份（2026-12-23）
+
+- 体检原先把手工命名的 `coverage.json.bak-*`（如 `-reattach`、`-before-rousi-whitelist`）也计入份数和体积，但清理脚本默认不删这些，导致按提示清完自动备份后体检提示会一直挂着。现在 `doctor::backup_summary` 只认时间戳自动命名（`coverage.json.bak-YYYYmmdd-HHMMSS[-序号]`，与 `scripts/prune-coverage-backups.py` 同一口径），手工命名备份不计入。
+- 单测改为只统计自动命名备份，并新增命名判定用例（带序号、手工标签、位数不对、非数字后缀等）；真实数据目录 `doctor --json` 实测 `coverageBackupCount=131`、`coverageBackupBytes=3008121449`（2.8 GB，原口径为 152 份/3480383909 字节）；核心库 947→948 条、全量 1110→1111 条。按提示清理后剩 20 份自动备份，低于 30 份门槛，提示自动消失。
+
 ### Fix — 肉丝发后自检把 404 与读取失败分开（2026-12-23）
 
 - `reseed/spa.rs::verify_posted_state` 原先走 `torrent_state()`，详情接口回 404 时只写“肉丝接口状态读不到：接口请求失败（HTTP 404）”，和超时、断连混在一起；现在改走 `torrent_info()`（与审核回访同一条路径），404 单独写“肉丝接口上找不到这条种子（详情接口 HTTP 404）：发布可能还没生效或已被删除，稍后回访再核对”，200 仍写接口状态。`PeergoClient::torrent_state()` 没有调用方后已删除。
