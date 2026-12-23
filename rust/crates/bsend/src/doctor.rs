@@ -349,14 +349,34 @@ pub struct BackupSummary {
 const BACKUP_COUNT_ADVICE: usize = 30;
 const BACKUP_BYTES_ADVICE: u64 = 512 * 1024 * 1024;
 
+/// 和 `scripts/prune-coverage-backups.py` 同一口径的时间戳自动命名判断：
+/// `coverage.json.bak-YYYYmmdd-HHMMSS`，同秒重名再带 `-序号`。
+/// 手工命名的备份（如 `coverage.json.bak-20261223-before-rousi-whitelist`）脚本默认不删，
+/// 这里也不计入清理提示，否则清完自动备份后提示还会一直挂着。
+fn is_auto_backup_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("coverage.json.bak-") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('-').collect();
+    if parts.len() < 2 || parts.len() > 3 {
+        return false;
+    }
+    let digits = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+    digits(parts[0], 8)
+        && digits(parts[1], 6)
+        && (parts.len() == 2
+            || (!parts[2].is_empty() && parts[2].bytes().all(|b| b.is_ascii_digit())))
+}
+
 /// 扫描数据目录里的 `coverage.json.bak-*` 普通文件；不算 `coverage.json` 本身、
-/// 不算目录、不跟符号链接。目录读不到时返回 `None`，体检其余部分照常。
+/// 不算目录、不跟符号链接；手工命名的备份不计入（清理脚本默认也不删它们）。
+/// 目录读不到时返回 `None`，体检其余部分照常。
 pub fn backup_summary(dir: &Path) -> Option<BackupSummary> {
     let mut summary = BackupSummary { count: 0, bytes: 0 };
     for entry in std::fs::read_dir(dir).ok()? {
         let Ok(entry) = entry else { continue };
         let name = entry.file_name();
-        if !name.to_string_lossy().starts_with("coverage.json.bak-") {
+        if !is_auto_backup_name(&name.to_string_lossy()) {
             continue;
         }
         // `DirEntry::metadata` 判断的是链接本身，不会跟随符号链接。
@@ -385,7 +405,7 @@ pub fn backup_advice(summary: Option<&BackupSummary>) -> Option<String> {
         return None;
     }
     Some(format!(
-        "覆盖备份 {} 份、{}：coverage.json.bak-* 只增不减，先跑 scripts\\prune-coverage-backups.py --keep 20 --older-than 7 演练，确认后再加 --apply 清理",
+        "覆盖记录自动备份 {} 份、{}：coverage.json.bak-* 只增不减，先跑 scripts\\prune-coverage-backups.py --keep 20 --older-than 7 演练，确认后再加 --apply 清理",
         summary.count,
         backup_size_text(summary.bytes)
     ))
@@ -689,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn backup_summary_counts_only_bak_files() {
+    fn backup_summary_counts_only_auto_bak_files() {
         let dir = temp_dir("backups");
         std::fs::write(dir.join("coverage.json"), b"{}").unwrap();
         std::fs::write(dir.join("coverage.json.bak-20261220-010000"), b"12345").unwrap();
@@ -697,13 +717,28 @@ mod tests {
         std::fs::write(dir.join("other.bak-123"), b"1234567").unwrap();
         std::fs::create_dir(dir.join("coverage.json.bak-dir")).unwrap();
         let summary = backup_summary(&dir).expect("数据目录应能扫描");
-        assert_eq!(summary.count, 2, "只算 coverage.json.bak-* 普通文件");
-        assert_eq!(summary.bytes, 8);
+        assert_eq!(
+            summary.count, 1,
+            "只算时间戳自动命名的 coverage.json.bak-* 普通文件"
+        );
+        assert_eq!(summary.bytes, 5);
         assert!(
             backup_summary(&dir.join("missing")).is_none(),
             "目录不存在时返回 None，不挡体检"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn auto_backup_name_accepts_timestamp_and_sequence_only() {
+        assert!(is_auto_backup_name("coverage.json.bak-20261220-010000"));
+        assert!(is_auto_backup_name("coverage.json.bak-20261220-010000-1"));
+        assert!(!is_auto_backup_name("coverage.json.bak-20261123-reattach"));
+        assert!(!is_auto_backup_name("coverage.json.bak-before-rousi"));
+        assert!(!is_auto_backup_name("coverage.json"));
+        assert!(!is_auto_backup_name("coverage.json.bak-2026122-010000"));
+        assert!(!is_auto_backup_name("coverage.json.bak-20261220-01000x"));
+        assert!(!is_auto_backup_name("coverage.json.bak-20261220-010000-x"));
     }
 
     #[test]
