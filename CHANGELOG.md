@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Feature — 覆盖备份清理脚本（2026-12-23）
+
+- 新增 `scripts/prune-coverage-backups.py`：`coverage.json` 每次改写前都会另存一份 `coverage.json.bak-*`，只增不减，本机数据目录已堆到 152 份、3.2 GB。脚本默认只演练，按「无条件保留最新 N 份（默认 20）+ 可选 `--older-than` 天」列出将删的备份，`--apply` 才真正删除；只让时间戳自动命名的备份（`coverage.json.bak-YYYYmmdd-HHMMSS[-n]`）参与清理，手工命名备份默认保护（`--include-named` 才一并处理）；目录里没有 `coverage.json` 时直接拒绝，避免指错目录；只删普通文件，不碰 `coverage.json` 本身；`--json` 给脚本消费。
+- 实测演练本机数据目录：152 份备份共 3.2 GB（自动命名 131、手工命名 21），`--keep 20 --older-than 7` 预计删除 111 份、释放 2.4 GB（未执行 `--apply`）。
+- 新增 `scripts/tests/test_prune_coverage_backups.py` 9 条测试：演练不删盘、`--apply` 只删超过保留份数的旧备份、`--older-than` 保留未到期备份、手工命名保护与 `--include-named`、默认保留 20 份、缺 `coverage.json` 的目录拒绝且不删文件、负数参数报错、人读/`--apply` 文案切换；Python 维护脚本测试 192→201 条。
+
 ### Docs — 校正 ROADMAP 基线日期与计数（2026-12-23）
 
 - 顶部基线日期改为 2026-12-23；「等本机重编 release」更新为已重编并备份旧版的记录；GUI 纯测试数 23→26。

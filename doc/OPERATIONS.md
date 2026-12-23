@@ -26,7 +26,7 @@ Windows 下通常展开成 `C:\Users\<用户名>\AppData\Local\BoxSend`。程序
 | `cookies.json.bak` | 上一次保存前的 Cookie 备份；只在当前文件损坏时用来恢复 | 保留 |
 | `cookies.json.corrupt-*` | 恢复时隔离出来的损坏 Cookie 文件 | 保留，程序不会自动删 |
 | `coverage.json.corrupt` | 解析失败时隔离出来的坏文件 | 保留，程序不会自动覆盖 |
-| `coverage.json.bak-*` | 覆盖记录的自动备份 | 留最近几份 |
+| `coverage.json.bak-*` | 覆盖记录的自动备份（改前另存，只增不减） | 留最近几份，旧的用 `scripts/prune-coverage-backups.py` 演练/清理；手工命名的默认不删 |
 | `qb-sync/` | qB 增量同步快照和游标；游标里有 WebUI 会话 SID | 可整个删掉，下次自动全量重建；不要外传 |
 | `startup.log` | 旧 Windows 界面留下的日志 | 现在的界面不写，可以删 |
 
@@ -284,6 +284,7 @@ pwsh scripts/seeding-audit.ps1 -Json -OutFile audit.json
 - `scripts/set-cell-status.py`：按内容键 + 站点改覆盖记录里那一格的状态、链接、hash 和说明；真实写入先拿 `bsend-state.lock`、再读文件、备份和写回，避免和回访/发种并发覆盖；写回先写同目录临时文件再替换原文件，备份名同秒重复时自动追加序号。`--dry-run` 只预览，不拿锁、不备份、不写回，另一个长任务占锁时也能直接跑。
 - `scripts/set-cell-note.py`：按内容键 + 站点改覆盖记录里那一格的说明（区间替换、保持原换行），同样先拿同一把锁，改完用同目录临时文件原子替换并自动备份；备份名同秒重复时自动追加序号。
 - `scripts/coverage_lock.py`：上面两个改格子脚本共用的跨进程锁，锁文件和 bsend/GUI 同名同目录；持锁期间每 60 秒刷新锁文件时间，长任务不会因为超过 2 小时被当成崩溃残留；刷新前会复核 token，锁被接管后旧进程不再续命。行为测试在 `scripts/tests/test_coverage_lock.py`，跑 `python -m unittest discover -s scripts/tests -p "test_*.py" -v`。
+- `scripts/prune-coverage-backups.py`：清理 `coverage.json.bak-*` 旧备份；默认演练不删，`--apply` 才删。只让时间戳自动命名的备份参与清理（`coverage.json.bak-YYYYmmdd-HHMMSS[-n]`），手工命名的（如 `coverage.json.bak-20261223-before-...`）默认保护，加 `--include-named` 才一并处理；`--keep N` 无条件保留最新 N 份（默认 20），`--older-than D` 要求其余备份也超过 D 天没改过才删；目录里没有 `coverage.json` 时拒绝执行，避免指错目录误删；只删普通文件，不碰 `coverage.json` 本身。2026-12-23 演练本机数据目录：152 份备份共 3.2 GB（自动命名 131、手工命名 21），`--keep 20 --older-than 7` 预计删除 111 份、释放 2.4 GB（未加 `--apply` 实删）。
 - `healthcheck.ps1`：看运行健不健康。
 - `scripts/requirements.txt`：维护脚本的第三方依赖清单。主发种链路是 Rust；Python 工具只依赖 `requests`，本机手工跑脚本前先执行 `python -m pip install -r scripts/requirements.txt`。CI 也用同一份清单装环境，避免“CI 能过、本机缺包”。
 
