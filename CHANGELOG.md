@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fix — throttle 跨实例限流地板测试不再对墙钟流逝敏感（2026-12-23）
+
+- `state_file_carries_last_request_and_rate_limit_between_instances` 原先断言第二个实例读回的等待落在 `[59s, 60s]`，隐含「两个实例之间墙钟流逝不超过 1 秒」的假设；本机在 cargo 编译负载 + USB 盘 I/O 饱和下实测流逝 ~2.15 秒，等待被算成 57.85s 而误报失败。现在测试记录起点时刻，下界按真实流逝时间收缩（保留 200ms 容差），上界仍锁 60s：测试意图（限流地板跨实例延续、不当首访放行）不变，对慢机器不再脆弱。
+- 该失败是本机重门禁（全量 `cargo test --workspace`）中唯一非确定性用例，修掉后门禁可恢复全绿基线。
+
+### Docs — 记录本机 cargo fork 构建链与慢构建归因（2026-12-23）
+
+- 本机 `cargo` 已于 12-23 03:01 被 huacnlee/cargo fork 替换（原版留作 `cargo.rustup.exe`）：有意忽略所有 target-dir 配置（`--target-dir`/`CARGO_TARGET_DIR`/`build.target-dir`），项目中间产物放 `~/.cargo/targets/<项目>-<hash>/`、依赖共享复用并自动 GC、二进制仍落 `./target`。`doc/OPERATIONS.md` 新增 1.0 节「构建链」记录行为、实测耗时（单测目标重编 ~14 分钟、全量 test ~36 分钟，瓶颈是缓存所在的 Z 盘 USB 小文件 I/O，非测试执行）、GC 配置与回退官方版的方法；`AGENTS.md` 构建目录条目同步补充，并标注 12-22 的「GUI 编译停滞 D 盘临时通道」对 fork 无效，防止按旧模式误诊。
+
+## [Unreleased]
+
 ### Fix — qB 单条查询失败不再误记「种子已不在下载器」（2026-12-23）
 
 - `QBittorrent::torrent_info` 旧版把请求失败（超时/连接重置/HTTP 错误）用 `.ok()?` 静默折成 `None`；2026-12-21 23:08 计划回访撞上 qB 忙碌期，21 条正在做种（progress=100%）的 sbpt/longpt/yinghua/qingwa 格子被误记「下载器里已找不到这条挂回种子」。现在 `torrent_info` 走 `get_json` 失败必返 `Err`，回访层按「查下载器进度失败」记 errors、格子不动；`None` 只留给 HTTP 200 且列表确实没有这条。

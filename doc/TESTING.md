@@ -95,6 +95,7 @@ CLI 50、`cli_smoke` 21、GUI 26）；Python **201 条**；`cargo fmt --all -- -
 最近补的保护，按行为归类：
 
 - **qB 单条查询失败不误记缺失**：`QBittorrent::torrent_info` 走 `get_json`，请求失败（超时/连接重置/HTTP 错误）必返 `Err`，回访层按「查下载器进度失败」记 errors、格子不动；`None` 只留给 HTTP 200 且列表确实没有这条。2026-12-21 23:08 现场证明旧版 `.ok()?` 会把失败折成 None，21 条做种中的 sbpt/longpt/yinghua/qingwa 格子被误记「下载器里已找不到挂回种子」。回归测试 `torrent_progress_fails_closed_on_qb_trouble` 覆盖 HTTP 500 报错、200 命中、200 列表无该 hash 三种回包；`torrent_content_path` 同步改 `Result<Option>`。
+- **throttle 跨实例测试对慢机器健壮**：`state_file_carries_last_request_and_rate_limit_between_instances` 记录起点时刻、下界按真实墙钟流逝收缩（上界仍锁 60s 地板），不再隐含「两个实例间隔不超过 1 秒」的假设；2026-12-23 本机在编译负载 + USB 盘 I/O 饱和下实测间隔 ~2.15 秒导致旧断言误报。
 - **肉丝发后自检 404 说明**：发后自检改走 `torrent_info()`（旧的 `torrent_state()` 已删除），详情接口 404 单独写“找不到这条种子（HTTP 404）：发布可能还没生效或已被删除，稍后回访再核对”，不再和超时、断连混成“状态读不到”；mock 服务端覆盖 404 与 200（`state=approved`）两种回包，以及详情页缺 id 时不查接口。
 - **覆盖备份体检**：`doctor::backup_summary` 只统计时间戳自动命名的 `coverage.json.bak-YYYYmmdd-HHMMSS[-序号]` 普通文件（不算 `coverage.json`、目录、手工命名备份和其他前缀，与清理脚本同一口径），目录不存在返回 `None`；`is_auto_backup_name` 覆盖带序号、手工标签、位数不对、非数字后缀；`backup_advice` 在 30 份或 512 MB 门槛以下保持安静，达到门槛的提示含份数、体积和 `prune-coverage-backups.py --keep 20 --older-than 7` + `--apply` 清理入口；真实数据目录 `doctor --json` 读到 `coverageBackupCount=131`、`coverageBackupBytes=3008121449`，提示行给出 2.8 GB。
 - **LongPT 音频档**：MediaInfo 写 `Dolby TrueHD with Dolby Atmos`、标题只写 `TrueHD` 时，`audiocodec_sel` 优先选 `TrueHD Atmos`（9）；没有 Atmos 证据或站点没有 Atmos 档时回退普通 `TrueHD`（19）。

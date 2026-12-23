@@ -12,6 +12,17 @@
 
 Windows 下通常展开成 `C:\Users\<用户名>\AppData\Local\BoxSend`。程序没有 `~/.boxsend` 这种默认路径，找不到文件先来这里看。
 
+### 1.0 构建链：本机 cargo 是 huacnlee/cargo fork（2026-12-23）
+
+`cargo --version` 显示 `(huacnlee/cargo …)` 就是在用这个 fork（12-23 03:01 装在 `C:\CommonTools\scoop\persist\rustup\.cargo\bin\cargo.exe`，原版留作同目录 `cargo.rustup.exe`）。行为与官方 cargo 的差别只有构建产物布局：
+
+- **所有 target-dir 配置失效是有意的**：`--target-dir`、`CARGO_TARGET_DIR`、`build.target-dir`、`build.build-dir` 一律忽略并打 warning（`this cargo always uses ./target`）。仓库根 `.cargo/config.toml` 的 `Z:/rust_target` 对它无效，**不要当成待修 bug**。
+- **中间产物按项目隔离**：`~/.cargo/targets/<仓库名>-<hash>/`（hash 取自 `.git` 目录，box-send 是 `box-send-7f18939d`）；依赖统一建在 `shared-deps/`，多项目复用；最终二进制照常出现在 `./target`。
+- **缓存目录本体在 Z 盘**：`~/.cargo/targets` 是指向 `Z:\rust_target\cargo-fork` 的 junction。Z 是 USB 外接盘（JMicron 桥 2.8 TB 机械盘，与 qB 做种数据同一物理盘），小文件元数据 I/O 慢；本机实测单测目标重编约 14 分钟、全量 test 约 36 分钟，其中测试执行本身不到 1 分钟，其余都是 Z 盘 I/O。**不要按 12-22 的「GUI 编译停滞」模式误诊**——fork 在位时 `CARGO_TARGET_DIR=D:/…` 通道同样无效。
+- **fork 自带自动 GC**：项目缓存按「最近一天最大构建的 2 倍」限额，依赖共享区 50 GB/7 天，无需手工 `cargo clean`；可用 `~/.cargo/config.toml` 的 `[build.gc]` 调（`max-size = "none"` 关闭）。fork 每天后台自更新，`CARGO_FORK_AUTO_UPDATE=0` 关闭。
+- **要回官方 cargo**：`cargo.rustup.exe` 改回 `cargo.exe` 即可（或重跑官方 rustup 安装器），此时仓库 `.cargo/config.toml` 的 `Z:/rust_target` 重新生效，`CARGO_TARGET_DIR` 临时通道也恢复。
+- 换回官方版还是保留 fork 是环境选型，两边都支持：fork 省磁盘（依赖复用+自动 GC）但缓存落 Z 盘慢；官方版可指 C/D 盘快通道但多项目重复构建占空间。改这个选型前先跟用户确认。
+
 | 文件 | 用途 | 能不能手改 |
 | --- | --- | --- |
 | `boxsend.json` | 主配置，程序只读 | 改前备份；负数会被改成 0 或下限 |
