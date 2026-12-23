@@ -448,6 +448,11 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
     // 计划任务是后台那条链路本身：任务被禁用、上次结果非 0，日志里看不出来。
     let scheduled = scheduled_followup_status();
     let scheduled_note = bsend::doctor::scheduled_task_advice(scheduled.as_ref(), now);
+    // 覆盖记录每次改写前都会另存一份 `coverage.json.bak-*`，只增不减；只读统计份数和体积，
+    // 超过门槛才提示清理入口（脚本默认演练，提醒里写清先演练再加 --apply）。
+    let state_path = cfg.coverage_state_path();
+    let backup_summary = state_path.parent().and_then(bsend::doctor::backup_summary);
+    let backup_note = bsend::doctor::backup_advice(backup_summary.as_ref());
     let summary = bsend::doctor::summarize_log(&logs, now, WAKE_WINDOW_SECS);
     // 种子数没查到时不猜唤醒影响范围：拿 0 条去算会写出误导性结论。
     let advice = if torrent_count_note.is_some() {
@@ -643,6 +648,9 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             "scheduledLastResult": scheduled.as_ref().map(|s| s.last_result),
             "scheduledNextRun": scheduled.as_ref().map(|s| s.next_run),
             "scheduledAdvice": scheduled_note,
+            "coverageBackupCount": backup_summary.as_ref().map(|s| s.count),
+            "coverageBackupBytes": backup_summary.as_ref().map(|s| s.bytes),
+            "coverageBackupAdvice": backup_note,
             "pendingTotal": pending_total,
             "reviewWaiting": review_cells,
             "reviewWithoutSeed": review_without_hash,
@@ -737,6 +745,9 @@ pub(super) fn cmd_doctor(cfg: &Config, json: bool) -> Result<()> {
             }
         }
         None => println!("\n计划任务 BoxSend Followup：读不到状态（任务没装或不在 Windows）"),
+    }
+    if let Some(note) = &backup_note {
+        println!("\n{note}");
     }
     if checks.is_empty() {
         println!("\n待核验种子：没有（覆盖记录里没有“校验中”或“候选待审”的格子）");

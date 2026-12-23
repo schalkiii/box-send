@@ -337,6 +337,60 @@ pub fn scheduled_task_advice(status: Option<&ScheduledTaskStatus>, now: i64) -> 
     None
 }
 
+/// 覆盖记录自动备份的体检：`coverage.json.bak-*` 只增不减（每次改写前另存一份），
+/// 长期运行会堆到上百份、几 GB，占用数据目录。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupSummary {
+    pub count: usize,
+    pub bytes: u64,
+}
+
+/// 超过份数或体积门槛就提示清理；每份约 15–23 MB，30 份/512 MB 已值得看一眼。
+const BACKUP_COUNT_ADVICE: usize = 30;
+const BACKUP_BYTES_ADVICE: u64 = 512 * 1024 * 1024;
+
+/// 扫描数据目录里的 `coverage.json.bak-*` 普通文件；不算 `coverage.json` 本身、
+/// 不算目录、不跟符号链接。目录读不到时返回 `None`，体检其余部分照常。
+pub fn backup_summary(dir: &Path) -> Option<BackupSummary> {
+    let mut summary = BackupSummary { count: 0, bytes: 0 };
+    for entry in std::fs::read_dir(dir).ok()? {
+        let Ok(entry) = entry else { continue };
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with("coverage.json.bak-") {
+            continue;
+        }
+        // `DirEntry::metadata` 判断的是链接本身，不会跟随符号链接。
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_file() {
+            summary.count += 1;
+            summary.bytes = summary.bytes.saturating_add(meta.len());
+        }
+    }
+    Some(summary)
+}
+
+fn backup_size_text(bytes: u64) -> String {
+    const MIB: f64 = 1024.0 * 1024.0;
+    if bytes as f64 >= 1024.0 * MIB {
+        format!("{:.1} GB", bytes as f64 / (1024.0 * MIB))
+    } else {
+        format!("{:.1} MB", bytes as f64 / MIB)
+    }
+}
+
+/// 备份超过门槛时的清理提示；平时返回 `None`，不打扰正常体检输出。
+pub fn backup_advice(summary: Option<&BackupSummary>) -> Option<String> {
+    let summary = summary?;
+    if summary.count < BACKUP_COUNT_ADVICE && summary.bytes < BACKUP_BYTES_ADVICE {
+        return None;
+    }
+    Some(format!(
+        "覆盖备份 {} 份、{}：coverage.json.bak-* 只增不减，先跑 scripts\\prune-coverage-backups.py --keep 20 --older-than 7 演练，确认后再加 --apply 清理",
+        summary.count,
+        backup_size_text(summary.bytes)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,5 +686,52 @@ mod tests {
 
         // 非 Windows 或读不到时没有结论，不硬报错。
         assert!(scheduled_task_advice(None, 0).is_none());
+    }
+
+    #[test]
+    fn backup_summary_counts_only_bak_files() {
+        let dir = temp_dir("backups");
+        std::fs::write(dir.join("coverage.json"), b"{}").unwrap();
+        std::fs::write(dir.join("coverage.json.bak-20261220-010000"), b"12345").unwrap();
+        std::fs::write(dir.join("coverage.json.bak-20261223-reattach"), b"123").unwrap();
+        std::fs::write(dir.join("other.bak-123"), b"1234567").unwrap();
+        std::fs::create_dir(dir.join("coverage.json.bak-dir")).unwrap();
+        let summary = backup_summary(&dir).expect("数据目录应能扫描");
+        assert_eq!(summary.count, 2, "只算 coverage.json.bak-* 普通文件");
+        assert_eq!(summary.bytes, 8);
+        assert!(
+            backup_summary(&dir.join("missing")).is_none(),
+            "目录不存在时返回 None，不挡体检"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn backup_advice_triggers_on_count_or_size() {
+        assert!(backup_advice(None).is_none());
+        assert!(
+            backup_advice(Some(&BackupSummary {
+                count: 29,
+                bytes: 500 * 1024 * 1024,
+            }))
+            .is_none(),
+            "未到门槛时保持安静"
+        );
+        let text = backup_advice(Some(&BackupSummary {
+            count: 152,
+            bytes: 3_436_000_000,
+        }))
+        .unwrap();
+        assert!(text.contains("152 份"), "{text}");
+        assert!(text.contains("GB"), "{text}");
+        assert!(text.contains("prune-coverage-backups.py"), "{text}");
+        assert!(text.contains("--apply"), "{text}");
+        let big = backup_advice(Some(&BackupSummary {
+            count: 25,
+            bytes: 600 * 1024 * 1024,
+        }))
+        .unwrap();
+        assert!(big.contains("25 份"), "{big}");
+        assert!(big.contains("MB"), "{big}");
     }
 }
